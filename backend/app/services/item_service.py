@@ -1,0 +1,487 @@
+"""记录相关的核心业务逻辑。"""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+from fastapi import HTTPException, status
+from sqlalchemy import Select, func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.time import local_today
+from app.db.base import utcnow
+from app.models import Item, ItemStatus, LogKind, Priority, Project, Tag, UpdateLog, User
+from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, PRIORITY_LABELS
+from app.schemas.item import ItemBatchRequest, ItemCreate, ItemUpdate
+from app.services import ticket_sync
+
+STALE_DAYS_DEFAULT = 14
+
+
+@dataclass
+class ItemFilters:
+    """列表查询条件。全部可选，组合即筛选器。"""
+
+    q: str | None = None
+    project_id: int | None = None
+    type: list[str] = field(default_factory=list)
+    status: list[str] = field(default_factory=list)
+    priority: list[str] = field(default_factory=list)
+    assignee_id: int | None = None
+    reporter_id: int | None = None
+    tag_id: int | None = None
+    due_before: date | None = None
+    due_after: date | None = None
+    overdue_only: bool = False
+    stale_only: bool = False
+    created_after: datetime | None = None
+    created_before: datetime | None = None
+    completed_after: datetime | None = None
+    completed_before: datetime | None = None
+    include_deleted: bool = False
+    deleted: bool | None = None
+    sort: str = "-updated_at"
+
+
+def apply_filters(stmt: Select, filters: ItemFilters, stale_days: int = STALE_DAYS_DEFAULT) -> Select:
+    if filters.deleted is True:
+        # 回收站视图：只看已删除的
+        stmt = stmt.where(Item.deleted_at.is_not(None))
+    elif not filters.include_deleted:
+        stmt = stmt.where(Item.deleted_at.is_(None))
+    if filters.q:
+        stmt = apply_keyword(stmt, filters.q)
+    if filters.project_id is not None:
+        stmt = stmt.where(Item.project_id == filters.project_id)
+    if filters.type:
+        stmt = stmt.where(Item.type.in_(filters.type))
+    if filters.status:
+        stmt = stmt.where(Item.status.in_(filters.status))
+    if filters.priority:
+        stmt = stmt.where(Item.priority.in_(filters.priority))
+    if filters.assignee_id is not None:
+        stmt = stmt.where(Item.assignee_id == filters.assignee_id)
+    if filters.reporter_id is not None:
+        stmt = stmt.where(Item.reporter_id == filters.reporter_id)
+    if filters.tag_id is not None:
+        stmt = stmt.where(Item.tags.any(Tag.id == filters.tag_id))
+    if filters.due_before is not None:
+        stmt = stmt.where(Item.due_date.is_not(None), Item.due_date <= filters.due_before)
+    if filters.due_after is not None:
+        stmt = stmt.where(Item.due_date.is_not(None), Item.due_date >= filters.due_after)
+    if filters.overdue_only:
+        stmt = stmt.where(
+            Item.due_date.is_not(None),
+            Item.due_date < local_today(),
+            Item.status.not_in(list(CLOSED_STATUSES)),
+        )
+    if filters.stale_only:
+        threshold = utcnow() - timedelta(days=stale_days)
+        stmt = stmt.where(Item.last_activity_at < threshold, Item.status.not_in(list(CLOSED_STATUSES)))
+    if filters.created_after is not None:
+        stmt = stmt.where(Item.created_at >= filters.created_after)
+    if filters.created_before is not None:
+        stmt = stmt.where(Item.created_at <= filters.created_before)
+    if filters.completed_after is not None:
+        stmt = stmt.where(Item.completed_at.is_not(None), Item.completed_at >= filters.completed_after)
+    if filters.completed_before is not None:
+        stmt = stmt.where(Item.completed_at.is_not(None), Item.completed_at <= filters.completed_before)
+    return stmt
+
+
+def apply_keyword(stmt: Select, keyword: str) -> Select:
+    """关键词检索。
+
+    中文场景下子串匹配（LIKE）比需要分词的全文本检索更可靠，
+    因此第一版统一走 LIKE，待数据量上来再切 Meilisearch / OpenSearch。
+    """
+    pattern = f"%{keyword.strip()}%"
+    return stmt.where(
+        or_(
+            Item.title.ilike(pattern),
+            Item.description.ilike(pattern),
+            Item.raw_text.ilike(pattern),
+            Item.source.ilike(pattern),
+            Item.external_ref.ilike(pattern),
+        )
+    )
+
+
+SORT_FIELDS = {
+    "created_at": Item.created_at,
+    "updated_at": Item.updated_at,
+    "last_activity_at": Item.last_activity_at,
+    "due_date": Item.due_date,
+    "priority": Item.priority,
+    "id": Item.id,
+}
+
+
+def apply_sort(stmt: Select, sort: str) -> Select:
+    descending = sort.startswith("-")
+    key = sort.lstrip("-+")
+    column = SORT_FIELDS.get(key, Item.updated_at)
+    order = column.desc() if descending else column.asc()
+    # 次级排序保证分页稳定
+    return stmt.order_by(order, Item.id.desc())
+
+
+def list_items(db: Session, filters: ItemFilters, page: int = 1, page_size: int = 20) -> tuple[list[Item], int]:
+    count_stmt = apply_filters(select(func.count(Item.id.distinct())).select_from(Item), filters)
+    total = db.execute(count_stmt).scalar_one()
+
+    stmt = apply_filters(select(Item), filters)
+    stmt = apply_sort(stmt, filters.sort)
+    stmt = stmt.options(selectinload(Item.tags))
+    stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    return list(db.execute(stmt).unique().scalars()), total
+
+
+def get_item(db: Session, item_id: int, include_deleted: bool = False) -> Item:
+    stmt = select(Item).where(Item.id == item_id)
+    if not include_deleted:
+        stmt = stmt.where(Item.deleted_at.is_(None))
+    item = db.execute(stmt).unique().scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="记录不存在")
+    return item
+
+
+def _resolve_tags(db: Session, tag_ids: list[int]) -> list[Tag]:
+    if not tag_ids:
+        return []
+    tags = list(db.execute(select(Tag).where(Tag.id.in_(tag_ids))).scalars())
+    missing = set(tag_ids) - {tag.id for tag in tags}
+    if missing:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"标签不存在: {sorted(missing)}")
+    return tags
+
+
+def create_item(db: Session, payload: ItemCreate, actor: User) -> Item:
+    ensure_project(db, payload.project_id)
+    ensure_assignee(db, payload.assignee_id)
+
+    data = payload.model_dump(exclude={"tag_ids"})
+    item = Item(**data)
+    if item.reporter_id is None:
+        item.reporter_id = actor.id
+    item.last_activity_at = utcnow()
+    if item.status in CLOSED_STATUSES:
+        item.completed_at = utcnow()
+    item.tags = _resolve_tags(db, payload.tag_ids)
+
+    db.add(item)
+    db.flush()
+
+    db.add(
+        UpdateLog(
+            item_id=item.id,
+            author_id=actor.id,
+            kind=LogKind.SYSTEM,
+            body=f"创建了记录 {item.code}",
+            occurred_at=item.created_at,
+        )
+    )
+    db.commit()
+    db.refresh(item)
+    if item.external_ref:
+        _notify_external(db, item, "created")
+    return item
+
+
+TRACKED_FIELDS = (
+    "title",
+    "type",
+    "description",
+    "project_id",
+    "source",
+    "raw_text",
+    "reporter_id",
+    "assignee_id",
+    "priority",
+    "due_date",
+    "external_ref",
+)
+
+# 字段变更写进时间线时用中文名，避免时间线上出现一排英文字段名
+FIELD_LABELS = {
+    "title": "标题",
+    "type": "类型",
+    "description": "描述",
+    "project_id": "项目",
+    "source": "来源",
+    "raw_text": "原文",
+    "reporter_id": "提出人",
+    "assignee_id": "负责人",
+    "priority": "优先级",
+    "due_date": "截止日期",
+    "external_ref": "外部编号",
+    "status": "状态",
+    "tags": "标签",
+}
+
+
+def _field_names(fields: list[str]) -> list[str]:
+    return [FIELD_LABELS.get(name, name) for name in fields]
+
+
+def _notify_external(db: Session, item: Item, event: str) -> None:
+    """状态变化推给外部工单系统。没绑外部编号或没配同步地址时是空操作。"""
+    ticket_sync.notify(db, item, event=event)
+
+
+def update_item(db: Session, item: Item, payload: ItemUpdate, actor: User) -> Item:
+    changes: list[str] = []
+    data = payload.model_dump(exclude_unset=True, exclude={"tag_ids", "status"})
+
+    if "project_id" in data:
+        ensure_project(db, data["project_id"])
+    if "assignee_id" in data:
+        ensure_assignee(db, data["assignee_id"])
+    if "reporter_id" in data:
+        ensure_assignee(db, data["reporter_id"])
+
+    for field_name in TRACKED_FIELDS:
+        if field_name in data and getattr(item, field_name) != data[field_name]:
+            changes.append(field_name)
+            setattr(item, field_name, data[field_name])
+
+    if payload.tag_ids is not None:
+        item.tags = _resolve_tags(db, payload.tag_ids)
+        changes.append("tags")
+
+    if payload.status is not None and payload.status != item.status:
+        changes.append("status")
+        _apply_status(item, payload.status)
+
+    if changes:
+        item.last_activity_at = utcnow()
+        db.add(
+            UpdateLog(
+                item_id=item.id,
+                author_id=actor.id,
+                kind=LogKind.FIELD_CHANGE,
+                body=f"更新了字段：{', '.join(_field_names(changes))}",
+                meta={"fields": changes},
+                occurred_at=item.last_activity_at,
+            )
+        )
+    db.commit()
+    db.refresh(item)
+    if {"status", "external_ref"} & set(changes):
+        _notify_external(db, item, "updated")
+    return item
+
+
+def _apply_status(item: Item, new_status: str) -> None:
+    item.status = new_status
+    if new_status in CLOSED_STATUSES:
+        item.completed_at = utcnow()
+    else:
+        item.completed_at = None
+
+
+def batch_update(
+    db: Session,
+    item_ids: list[int],
+    payload: ItemBatchRequest,
+    actor: User,
+) -> tuple[int, list[int]]:
+    """批量改状态 / 改负责人 / 加减标签。
+
+    每条记录各写一条字段变更日志，保证批量操作也能在时间线上追溯。
+    返回 (改动条数, 不存在的 ID)。
+    """
+    ensure_assignee(db, payload.assignee_id)
+    add_tags = _resolve_tags(db, payload.add_tag_ids)
+    remove_tag_ids = set(payload.remove_tag_ids)
+    if remove_tag_ids:
+        _resolve_tags(db, list(remove_tag_ids))  # 校验存在性，结果不用
+
+    unique_ids = list(dict.fromkeys(item_ids))
+    found = list(
+        db.execute(
+            select(Item).where(Item.id.in_(unique_ids), Item.deleted_at.is_(None)).options(selectinload(Item.tags))
+        )
+        .unique()
+        .scalars()
+    )
+    missing = sorted(set(unique_ids) - {item.id for item in found})
+
+    now = utcnow()
+    updated = 0
+    touched: list[Item] = []
+    for item in found:
+        changes: list[str] = []
+
+        if payload.status is not None and payload.status != item.status:
+            _apply_status(item, payload.status)
+            changes.append("status")
+            status_changed = True
+        else:
+            status_changed = False
+
+        if payload.clear_assignee and item.assignee_id is not None:
+            item.assignee_id = None
+            changes.append("assignee_id")
+        elif payload.assignee_id is not None and item.assignee_id != payload.assignee_id:
+            item.assignee_id = payload.assignee_id
+            changes.append("assignee_id")
+
+        if add_tags:
+            existing_ids = {tag.id for tag in item.tags}
+            for tag in add_tags:
+                if tag.id not in existing_ids:
+                    item.tags.append(tag)
+            if len({tag.id for tag in item.tags}) != len(existing_ids):
+                changes.append("tags")
+
+        if remove_tag_ids:
+            before = len(item.tags)
+            item.tags = [tag for tag in item.tags if tag.id not in remove_tag_ids]
+            if len(item.tags) != before:
+                changes.append("tags")
+
+        if not changes:
+            continue
+
+        item.last_activity_at = now
+        if status_changed:
+            touched.append(item)
+        db.add(
+            UpdateLog(
+                item_id=item.id,
+                author_id=actor.id,
+                kind=LogKind.FIELD_CHANGE,
+                body=f"批量更新了字段：{', '.join(_field_names(list(dict.fromkeys(changes))))}",
+                meta={"fields": list(dict.fromkeys(changes)), "batch": True},
+                occurred_at=now,
+            )
+        )
+        updated += 1
+
+    db.commit()
+    for item in touched:
+        _notify_external(db, item, "status_changed")
+    return updated, missing
+
+
+def change_status(
+    db: Session,
+    item: Item,
+    new_status: str,
+    actor: User,
+    note: str | None = None,
+    *,
+    notify_external: bool = True,
+) -> Item:
+    """改状态并留痕。
+
+    `notify_external=False` 用于"外部系统推过来的变化"：那边已经是新的，
+    再反向推一次会让两边互相触发。
+    """
+    if new_status == item.status:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="状态未发生变化")
+
+    previous = item.status
+    _apply_status(item, new_status)
+    item.last_activity_at = utcnow()
+
+    label_from = ITEM_STATUS_LABELS.get(previous, previous)
+    label_to = ITEM_STATUS_LABELS.get(new_status, new_status)
+    body = note or f"状态从「{label_from}」变更为「{label_to}」"
+
+    db.add(
+        UpdateLog(
+            item_id=item.id,
+            author_id=actor.id,
+            kind=LogKind.STATUS_CHANGE,
+            body=body,
+            meta={"from": previous, "to": new_status},
+            occurred_at=item.last_activity_at,
+        )
+    )
+    db.commit()
+    db.refresh(item)
+    if notify_external:
+        _notify_external(db, item, "status_changed")
+    return item
+
+
+def add_log(db: Session, item: Item, body: str, actor: User | None, kind: str = LogKind.COMMENT) -> UpdateLog:
+    log = UpdateLog(
+        item_id=item.id,
+        author_id=actor.id if actor else None,
+        kind=kind,
+        body=body,
+        occurred_at=utcnow(),
+    )
+    item.last_activity_at = log.occurred_at
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+    return log
+
+
+def soft_delete(db: Session, item: Item) -> None:
+    item.deleted_at = utcnow()
+    db.commit()
+
+
+def restore(db: Session, item: Item) -> Item:
+    item.deleted_at = None
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def _bucket_key(item: Item, group_by: str) -> tuple[str, str]:
+    """返回 (分组键, 展示名)。"""
+    if group_by == "assignee":
+        if item.assignee_id:
+            return str(item.assignee_id), item.assignee.display_name if item.assignee else "未知成员"
+        return "unassigned", "未指派"
+    if group_by == "priority":
+        return item.priority, PRIORITY_LABELS.get(item.priority, item.priority)
+    if group_by == "project":
+        if item.project_id:
+            return str(item.project_id), item.project.name if item.project else "未知项目"
+        return "none", "未归类"
+    return item.status, ITEM_STATUS_LABELS.get(item.status, item.status)
+
+
+def board_columns(items: list[Item], group_by: str = "status") -> list[dict]:
+    """把记录分组为看板列。空分组也保留，避免看板列忽隐忽现。"""
+    empty_buckets: dict[str, str] = {}
+    if group_by == "status":
+        empty_buckets = {status: ITEM_STATUS_LABELS[status] for status in ItemStatus}
+    elif group_by == "priority":
+        empty_buckets = {priority: PRIORITY_LABELS[priority] for priority in Priority}
+
+    buckets: dict[str, dict] = {key: {"key": key, "label": label, "items": []} for key, label in empty_buckets.items()}
+    for item in items:
+        key, label = _bucket_key(item, group_by)
+        buckets.setdefault(key, {"key": key, "label": label, "items": []})
+        buckets[key]["items"].append(item)
+    return list(buckets.values())
+
+
+def ensure_project(db: Session, project_id: int | None) -> Project | None:
+    if project_id is None:
+        return None
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="项目不存在")
+    return project
+
+
+def ensure_assignee(db: Session, user_id: int | None) -> None:
+    if user_id is None:
+        return
+    if db.get(User, user_id) is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="负责人不存在")
+
+
+def counts_by(db: Session, column, filters: ItemFilters) -> dict[str, int]:
+    """按某个维度分组计数，供统计接口复用同一套筛选口径。"""
+    stmt = apply_filters(select(column, func.count(Item.id)).select_from(Item), filters).group_by(column)
+    return {str(key): count for key, count in db.execute(stmt).all()}

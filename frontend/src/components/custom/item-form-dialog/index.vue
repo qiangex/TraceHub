@@ -1,0 +1,239 @@
+<script setup lang="ts">
+import {
+  NAlert,
+  NButton,
+  NDatePicker,
+  NForm,
+  NFormItem,
+  NInput,
+  NModal,
+  NRadioButton,
+  NRadioGroup,
+  NSelect,
+  NSpin,
+} from 'naive-ui'
+import { computed, reactive, ref, watch } from 'vue'
+
+import { ITEM_STATUSES, ITEM_TYPES, PRIORITIES } from '@/constants'
+import { createItem, fetchItemDetail, fetchSimilarItems, updateItem } from '@/service/api'
+import { useMetaStore } from '@/store/modules/meta'
+import type { Item, ItemDetail, ItemPayload, SimilarHit } from '@/typings/api'
+import { itemChangedBus } from '@/utils/event-bus'
+import { message } from '@/utils/feedback'
+
+/** 列表里传进来的是摘要（没有描述 / 来源 / 外部编号），所以详情字段都按可选处理。 */
+export type FormItem = Item & Partial<ItemDetail>
+
+const props = defineProps<{ item?: FormItem | null; defaultProjectId?: number | null }>()
+const emit = defineEmits<{ saved: [Item] }>()
+const visible = defineModel<boolean>({ required: true })
+
+const meta = useMetaStore()
+const submitting = ref(false)
+const loadingDetail = ref(false)
+const similar = ref<SimilarHit[]>([])
+
+const form = reactive<ItemPayload>({
+  title: '',
+  type: 'requirement',
+  description: '',
+  project_id: null,
+  source: '',
+  assignee_id: null,
+  status: 'pending',
+  priority: 'medium',
+  due_date: null,
+  external_ref: null,
+  tag_ids: [],
+})
+
+const isEdit = computed(() => Boolean(props.item))
+
+/**
+ * 列表拿到的是摘要，编辑时再拉一次详情，
+ * 否则保存会把描述、来源、外部编号这几项清空。
+ */
+async function reset() {
+  const target = props.item
+
+  Object.assign(form, {
+    title: target?.title ?? '',
+    type: target?.type ?? 'requirement',
+    description: target?.description ?? '',
+    project_id: target?.project_id ?? props.defaultProjectId ?? null,
+    source: target?.source ?? '',
+    assignee_id: target?.assignee?.id ?? null,
+    status: target?.status ?? 'pending',
+    priority: target?.priority ?? 'medium',
+    due_date: target?.due_date ?? null,
+    external_ref: target?.external_ref ?? null,
+    tag_ids: target?.tags.map((tag) => tag.id) ?? [],
+  })
+  similar.value = []
+
+  if (!target || target.description !== undefined) return
+
+  loadingDetail.value = true
+  try {
+    const detail = await fetchItemDetail(target.id)
+    Object.assign(form, {
+      title: detail.title,
+      description: detail.description ?? '',
+      source: detail.source ?? '',
+      external_ref: detail.external_ref ?? null,
+      tag_ids: detail.tags.map((tag) => tag.id),
+    })
+  } finally {
+    loadingDetail.value = false
+  }
+}
+
+watch(visible, (open) => {
+  if (open) reset()
+})
+
+/** 标题失焦时查一次重，把可能的重复项提示出来。 */
+async function checkSimilar() {
+  if (isEdit.value || form.title.trim().length < 4) {
+    similar.value = []
+    return
+  }
+  try {
+    similar.value = await fetchSimilarItems(form.title.trim(), props.item?.id)
+  } catch {
+    similar.value = []
+  }
+}
+
+async function submit() {
+  if (!form.title.trim()) {
+    message()?.warning('请填写标题')
+    return
+  }
+
+  submitting.value = true
+  try {
+    const payload: ItemPayload = {
+      ...form,
+      title: form.title.trim(),
+      description: form.description || null,
+      source: form.source || null,
+      external_ref: form.external_ref?.trim() || null,
+    }
+    const saved = props.item ? await updateItem(props.item.id, payload) : await createItem(payload)
+    message()?.success(props.item ? '已保存' : `已创建 ${saved.code}`)
+    itemChangedBus.emit({ id: saved.id, code: saved.code })
+    emit('saved', saved)
+    visible.value = false
+  } finally {
+    submitting.value = false
+  }
+}
+</script>
+
+<template>
+  <NModal v-model:show="visible" preset="card" :title="isEdit ? `编辑 ${item?.code}` : '新建记录'" style="max-width: 620px">
+    <NSpin :show="loadingDetail">
+      <NForm label-placement="left" label-width="76" size="medium">
+        <NFormItem label="标题" required>
+          <NInput
+            v-model:value="form.title"
+            maxlength="120"
+            show-count
+            placeholder="一句话说清是什么"
+            @blur="checkSimilar"
+          />
+        </NFormItem>
+
+        <NAlert v-if="similar.length" class="mb-4" type="warning" title="可能已有重复记录" :bordered="false">
+          <div v-for="hit in similar" :key="hit.item.id" class="text-xs leading-relaxed">
+            <RouterLink :to="`/items/${hit.item.id}`" target="_blank">
+              {{ hit.item.code }} · {{ hit.item.title }}
+            </RouterLink>
+            <span class="text-muted">（相似度 {{ Math.round(hit.score * 100) }}%）</span>
+          </div>
+        </NAlert>
+
+        <NFormItem label="类型">
+          <NRadioGroup v-model:value="form.type">
+            <NRadioButton v-for="entry in ITEM_TYPES" :key="entry.value" :value="entry.value">
+              {{ entry.label }}
+            </NRadioButton>
+          </NRadioGroup>
+        </NFormItem>
+
+        <NFormItem label="描述">
+          <NInput v-model:value="form.description" type="textarea" :rows="3" placeholder="支持 Markdown" />
+        </NFormItem>
+
+        <NFormItem label="项目">
+          <NSelect
+            v-model:value="form.project_id"
+            :options="meta.projectOptions"
+            clearable
+            filterable
+            placeholder="归属项目"
+          />
+        </NFormItem>
+
+        <NFormItem label="负责人">
+          <NSelect
+            v-model:value="form.assignee_id"
+            :options="meta.userOptions"
+            clearable
+            filterable
+            placeholder="指派给谁"
+          />
+        </NFormItem>
+
+        <NFormItem label="优先级">
+          <NRadioGroup v-model:value="form.priority">
+            <NRadioButton v-for="entry in PRIORITIES" :key="entry.value" :value="entry.value">
+              {{ entry.label }}
+            </NRadioButton>
+          </NRadioGroup>
+        </NFormItem>
+
+        <NFormItem label="截止日期">
+          <NDatePicker
+            v-model:formatted-value="form.due_date"
+            value-format="yyyy-MM-dd"
+            type="date"
+            clearable
+            class="w-full"
+          />
+        </NFormItem>
+
+        <NFormItem v-if="isEdit" label="状态">
+          <NSelect
+            v-model:value="form.status"
+            :options="ITEM_STATUSES.map((entry) => ({ label: entry.label, value: entry.value }))"
+          />
+        </NFormItem>
+
+        <NFormItem label="标签">
+          <NSelect v-model:value="form.tag_ids" :options="meta.tagOptions" multiple clearable filterable />
+        </NFormItem>
+
+        <NFormItem label="来源">
+          <NInput v-model:value="form.source" maxlength="120" placeholder="谁提的、哪个群、哪次会议" />
+        </NFormItem>
+
+        <NFormItem v-if="isEdit" label="外部编号">
+          <NInput
+            v-model:value="form.external_ref"
+            maxlength="128"
+            placeholder="对接的工单编号，如 jira:PROJ-128、zentao:3412"
+          />
+        </NFormItem>
+      </NForm>
+    </NSpin>
+
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <NButton @click="visible = false">取消</NButton>
+        <NButton type="primary" :loading="submitting" @click="submit">{{ isEdit ? '保存' : '创建' }}</NButton>
+      </div>
+    </template>
+  </NModal>
+</template>

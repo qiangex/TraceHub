@@ -1,0 +1,32 @@
+"""v1 路由聚合。"""
+
+from fastapi import APIRouter
+
+from app.api.v1 import (
+    ai,
+    attachments,
+    auth,
+    calendar,
+    integrations,
+    items,
+    projects,
+    reminders,
+    search,
+    stats,
+    tags,
+    users,
+)
+
+api_router = APIRouter()
+api_router.include_router(auth.router)
+api_router.include_router(users.router)
+api_router.include_router(projects.router)
+api_router.include_router(tags.router)
+api_router.include_router(items.router)
+api_router.include_router(search.router)
+api_router.include_router(stats.router)
+api_router.include_router(reminders.router)
+api_router.include_router(attachments.router)
+api_router.include_router(ai.router)
+api_router.include_router(calendar.router)
+api_router.include_router(integrations.router)

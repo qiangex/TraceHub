@@ -1,0 +1,47 @@
+[project]
+name = "tracehub-api"
+version = "0.1.0"
+description = "TraceHub - 需求与整改问题台账"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14.0",
+    "pydantic-settings>=2.6.0",
+    # 生产路径（PostgreSQL）所需的驱动；SQLite 开发时不加载
+    "psycopg[binary]>=3.2.0",
+    "pyjwt>=2.10.0",
+    "bcrypt>=4.2.0",
+    "python-multipart>=0.0.17",
+    "httpx>=0.28.0",
+    # zoneinfo 的兜底数据库：slim 镜像里没有系统时区文件时用它加载 Asia/Shanghai
+    "tzdata>=2024.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# Alembic 自动生成的迁移文件不参与风格检查
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

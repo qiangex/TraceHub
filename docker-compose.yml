@@ -1,0 +1,59 @@
+# 生产路径依赖：PostgreSQL + pgvector。
+# 开发期直接用 SQLite 即可，不需要启动本文件。
+#
+#   docker compose up -d db          # 只起数据库
+#   docker compose --profile app up -d   # 数据库 + 后端
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: tracehub-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tracehub
+      POSTGRES_PASSWORD: tracehub
+      POSTGRES_DB: tracehub
+    ports:
+      - "5432:5432"
+    volumes:
+      - tracehub-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracehub -d tracehub"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    # 默认不随 `up` 启动，需要时加 --profile app
+    profiles: ["app"]
+    build:
+      context: ./backend
+    container_name: tracehub-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://tracehub:tracehub@db:5432/tracehub
+      SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
+      STORAGE_DIR: /app/data/uploads
+      TZ: ${TZ:-Asia/Shanghai}
+      TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      INGEST_TOKEN: ${INGEST_TOKEN:?生产环境必须通过环境变量提供 INGEST_TOKEN}
+      CALENDAR_TOKEN: ${CALENDAR_TOKEN:-}
+    ports:
+      - "18080:8000"
+    volumes:
+      - tracehub-uploads:/app/data/uploads
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+volumes:
+  tracehub-pgdata:
+  tracehub-uploads:

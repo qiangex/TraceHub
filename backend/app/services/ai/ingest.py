@@ -1,0 +1,151 @@
+"""把自然语言 / 外部系统消息归一化为记录。
+
+这是 docs/design.md 第九节说的"录入入口归一化"：网页、IM 机器人、Git 事件、
+AI 解析都走这里，新增入口只需要加一个适配器。
+"""
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import Item, Project, Tag, User
+from app.schemas.ai import ParseResultOut, SimilarHit
+from app.schemas.item import ItemBrief, ItemCreate
+from app.services import item_service, tag_service
+from app.services.ai.parser import ParseResult, build_draft
+from app.services.ai.reports import summarize_item, weekly_report
+from app.services.search_service import similar_items
+
+__all__ = [
+    "build_context",
+    "ingest_text",
+    "parse_to_draft",
+    "summarize_item",
+    "weekly_report",
+]
+
+
+def build_context(db: Session, project_id: int | None = None) -> dict:
+    """把库里已有的项目 / 成员 / 标签名喂给解析器，提高命中率。"""
+    projects = list(db.execute(select(Project)).scalars())
+    users = list(db.execute(select(User).where(User.is_active.is_(True))).scalars())
+    tags = list(db.execute(select(Tag)).scalars())
+
+    if project_id is not None:
+        projects = [project for project in projects if project.id == project_id]
+
+    return {
+        "projects": [project.name for project in projects],
+        "users": [user.display_name for user in users] + [user.username for user in users],
+        "tags": [tag.name for tag in tags],
+    }
+
+
+def _resolve_project(db: Session, name: str | None, fallback_id: int | None) -> Project | None:
+    if name:
+        project = db.execute(select(Project).where(Project.name == name)).scalar_one_or_none()
+        if project:
+            return project
+    return db.get(Project, fallback_id) if fallback_id else None
+
+
+def _resolve_user(db: Session, name: str | None) -> User | None:
+    if not name:
+        return None
+    return db.execute(select(User).where((User.display_name == name) | (User.username == name))).scalar_one_or_none()
+
+
+def parse_to_draft(
+    db: Session,
+    text: str,
+    *,
+    project_id: int | None = None,
+    use_llm: bool = True,
+    with_similar: bool = True,
+) -> ParseResultOut:
+    """解析文本为草稿，并把名称解析成 ID，附带可能的重复项。"""
+    context = build_context(db, project_id)
+    result: ParseResult = build_draft(text, context, use_llm=use_llm)
+
+    project = _resolve_project(db, result.project_name, project_id)
+    assignee = _resolve_user(db, result.assignee_name)
+
+    tags: list[Tag] = []
+    for name in result.tag_names:
+        tag = db.execute(select(Tag).where(Tag.name == name)).scalar_one_or_none()
+        if tag:
+            tags.append(tag)
+
+    similar: list[SimilarHit] = []
+    if with_similar:
+        hits = similar_items(
+            db,
+            result.title,
+            project_id=project.id if project else project_id,
+            limit=3,
+            threshold=0.5,
+        )
+        similar = [SimilarHit(item=ItemBrief.model_validate(hit["item"]), score=hit["score"]) for hit in hits]
+
+    return ParseResultOut(
+        type=result.type,
+        title=result.title,
+        description=result.description,
+        due_date=result.due_date,
+        priority=result.priority,
+        project_id=project.id if project else None,
+        project_name=project.name if project else result.project_name,
+        assignee_id=assignee.id if assignee else None,
+        assignee_name=assignee.display_name if assignee else result.assignee_name,
+        tag_ids=[tag.id for tag in tags],
+        tag_names=[tag.name for tag in tags] or result.tag_names,
+        matched=result.matched,
+        confidence=result.confidence,
+        source=result.source,
+        similar=similar,
+    )
+
+
+def ingest_text(
+    db: Session,
+    text: str,
+    actor: User,
+    *,
+    project_id: int | None = None,
+    use_llm: bool = True,
+    source: str | None = None,
+    auto_create: bool = True,
+) -> tuple[ParseResultOut, Item | None]:
+    """解析文本并（可选）直接落库。返回草稿与创建出的记录。"""
+    draft = parse_to_draft(db, text, project_id=project_id, use_llm=use_llm)
+    if not auto_create:
+        return draft, None
+
+    # 解析出的新标签按需创建，避免用户还要先手工建标签
+    existing_names = {tag.name for tag in tag_service.list_tags(db)}
+    tag_ids = list(draft.tag_ids)
+    for name in draft.tag_names:
+        if name in existing_names:
+            continue
+        tag_ids.append(tag_service.get_or_create_by_name(db, name).id)
+        existing_names.add(name)
+    db.commit()
+
+    payload = ItemCreate(
+        title=draft.title,
+        type=draft.type,
+        description=draft.description,
+        project_id=draft.project_id,
+        assignee_id=draft.assignee_id,
+        priority=draft.priority,
+        due_date=draft.due_date,
+        source=source or "ai",
+        raw_text=text,
+        tag_ids=tag_ids,
+        ai_meta={
+            "confidence": draft.confidence,
+            "source": draft.source,
+            "matched": draft.matched,
+        },
+    )
+    item = item_service.create_item(db, payload, actor)
+    return draft, item

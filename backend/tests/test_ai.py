@@ -1,0 +1,145 @@
+"""自然语言解析与 AI 接口。"""
+
+from datetime import date
+
+from app.services.ai.parser import parse_due_date, parse_text
+
+
+def test_detect_issue_type_and_priority():
+    result = parse_text("登录页在 Safari 上报错，尽快修复")
+    assert result.type == "issue"
+    assert result.priority == "high"
+    assert "type" in result.matched
+
+
+def test_detect_requirement_type():
+    result = parse_text("希望新增一个按项目筛选的导出功能")
+    assert result.type == "requirement"
+
+
+def test_type_is_decided_by_keyword_count_not_first_match():
+    """项目名里的"改版"不该盖过真正的问题描述。"""
+    result = parse_text("官网改版：登录页在安卓上偶现白屏，下周四前让张工看下")
+    assert result.type == "issue"
+
+
+def test_requirement_wins_when_it_has_more_signals():
+    result = parse_text("官网改版要支持暗色模式，新增主题切换")
+    assert result.type == "requirement"
+
+
+def test_missing_thing_is_an_issue_not_a_request():
+    """邮件里最常见的写法："报表缺少汇总行，希望周三前加上"。"""
+    result = parse_text("导出的报表缺少汇总行，希望下周三前加上，谢谢。")
+    assert result.type == "issue"
+
+
+def test_title_drops_leading_project_name():
+    """项目名已经单独存了，标题里不必再重复一遍。"""
+    result = parse_text("官网改版：登录页白屏", projects=["官网改版"])
+    assert result.project_name == "官网改版"
+    assert result.title == "登录页白屏"
+
+
+def test_title_keeps_text_when_only_project_name_given():
+    """整句话只有项目名时不能把标题擦成空。"""
+    result = parse_text("官网改版", projects=["官网改版"])
+    assert result.title
+
+
+def test_ambiguous_text_falls_back_to_followup():
+    result = parse_text("关于那个事的进展")
+    assert result.type == "followup"
+    assert result.confidence < 0.5
+
+
+def test_parse_relative_dates():
+    today = date(2026, 10, 15)  # 周四
+    assert parse_due_date("明天给他", today) == date(2026, 10, 16)
+    assert parse_due_date("3 天内处理", today) == date(2026, 10, 18)
+    assert parse_due_date("下周五前完成", today) == date(2026, 10, 23)
+    assert parse_due_date("本周内反馈", today) == date(2026, 10, 18)
+    assert parse_due_date("10月20日之前", today) == date(2026, 10, 20)
+    assert parse_due_date("没有任何时间信息") is None
+
+
+def test_past_month_day_rolls_to_next_year():
+    today = date(2026, 10, 15)
+    assert parse_due_date("1月5日", today) == date(2027, 1, 5)
+
+
+def test_parse_matches_project_and_assignee():
+    result = parse_text(
+        "官网改版需要加一个导出功能，让管理员负责，下周三前给",
+        projects=["官网改版"],
+        users=["管理员"],
+    )
+    assert result.project_name == "官网改版"
+    assert result.assignee_name == "管理员"
+    assert result.due_date is not None
+
+
+def test_title_strips_politeness_prefix():
+    result = parse_text("麻烦帮忙看一下登录页白屏的问题")
+    assert result.title.startswith("看一下登录页白屏") or result.title.startswith("登录页白屏")
+
+
+def test_parse_endpoint_returns_draft(client, auth_headers, project):
+    response = client.post(
+        "/api/v1/ai/parse",
+        json={"text": "客户 A 交付需要加导出功能，下周五前给管理员", "use_llm": False},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
+    draft = response.json()
+    assert draft["type"] == "requirement"
+    assert draft["source"] == "rule"
+    assert draft["due_date"] is not None
+    assert draft["title"]
+
+
+def test_quick_add_creates_item(client, auth_headers, project):
+    response = client.post(
+        "/api/v1/ai/quick-add",
+        json={"text": "登录页报错需要尽快修复", "project_id": project.id, "use_llm": False},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201, response.text
+    item = response.json()
+    assert item["type"] == "issue"
+    assert item["priority"] == "high"
+    assert item["project_id"] == project.id
+    assert item["raw_text"] == "登录页报错需要尽快修复"
+    assert item["ai_meta"]["confidence"] > 0
+
+
+def test_ai_status_reports_disabled_without_key(client, auth_headers):
+    status_body = client.get("/api/v1/ai/status", headers=auth_headers).json()
+    assert status_body["enabled"] is False
+    assert status_body["fallback"] == "内置规则解析"
+
+
+def test_similar_endpoint_finds_duplicate(client, auth_headers):
+    client.post("/api/v1/items", json={"title": "登录页在 Safari 上白屏"}, headers=auth_headers)
+    hits = client.get("/api/v1/ai/similar?title=登录页在 Safari 上白屏", headers=auth_headers).json()
+    assert len(hits) == 1
+    assert hits[0]["score"] > 0.9
+
+
+def test_summarize_falls_back_without_model(client, auth_headers):
+    item = client.post("/api/v1/items", json={"title": "A"}, headers=auth_headers).json()
+    client.post(f"/api/v1/items/{item['id']}/logs", json={"body": "已联系客户"}, headers=auth_headers)
+
+    response = client.post(f"/api/v1/ai/items/{item['id']}/summarize", headers=auth_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "fallback"
+    assert "已联系客户" in body["summary"]
+
+
+def test_weekly_report_counts(client, auth_headers):
+    client.post("/api/v1/items", json={"title": "本周新增"}, headers=auth_headers)
+    report = client.get("/api/v1/ai/weekly-report?days=7", headers=auth_headers).json()
+    assert report["stats"]["created"] == 1
+    assert report["source"] == "fallback"
+    assert report["text"]

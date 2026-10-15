@@ -1,0 +1,100 @@
+"""记录（需求 / 整改问题 / 待跟进）。
+
+全系统只有这一张主表，用 type 区分类型，这是 docs/design.md 的核心决定。
+"""
+
+from datetime import date, datetime
+
+from sqlalchemy import (
+    JSON,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Table,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin, utcnow
+from app.models.enums import ItemStatus, ItemType, Priority
+
+# 可移植 JSON：PostgreSQL 上用 JSONB，其他库用 JSON
+JSONType = JSON().with_variant(JSONB, "postgresql")
+
+item_tags = Table(
+    "item_tags",
+    Base.metadata,
+    Column("item_id", ForeignKey("items.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Item(Base, TimestampMixin):
+    __tablename__ = "items"
+    __table_args__ = (
+        Index("ix_items_project_status", "project_id", "status"),
+        Index("ix_items_assignee_status", "assignee_id", "status"),
+        Index("ix_items_due_date", "due_date"),
+        Index("ix_items_last_activity", "last_activity_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[str] = mapped_column(String(16), default=ItemType.REQUIREMENT, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    # 来源与原文 —— AI 解析的原料，见 docs/design.md 第九节
+    source: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    reporter_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    assignee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    status: Mapped[str] = mapped_column(String(24), default=ItemStatus.PENDING, nullable=False, index=True)
+    priority: Mapped[str] = mapped_column(String(8), default=Priority.MEDIUM, nullable=False, index=True)
+
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # 外部系统编号，为后期工具对接预留
+    external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+
+    # AI 解析出的附加信息（置信度、命中关键词等）
+    ai_meta: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
+
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+
+    project = relationship("Project", back_populates="items", lazy="joined")
+    reporter = relationship("User", foreign_keys=[reporter_id], lazy="joined")
+    assignee = relationship("User", foreign_keys=[assignee_id], lazy="joined")
+    tags = relationship("Tag", secondary=item_tags, lazy="selectin")
+    logs = relationship(
+        "UpdateLog",
+        back_populates="item",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="UpdateLog.occurred_at.desc()",
+    )
+    attachments = relationship("Attachment", back_populates="item", cascade="all, delete-orphan", passive_deletes=True)
+
+    @property
+    def code(self) -> str:
+        """对外展示编号，如 TH-128。"""
+        return f"TH-{self.id}"
+
+    @property
+    def is_closed(self) -> bool:
+        from app.models.enums import CLOSED_STATUSES
+
+        return self.status in CLOSED_STATUSES
