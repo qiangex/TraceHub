@@ -123,8 +123,18 @@ itemChangedBus.on(reload);
 
 <template>
   <div class="flex flex-col">
-    <PageHeader title="记录台账" :subtitle="`${ledger.activeViewLabel.value} · 共 ${pagination.itemCount} 条`">
+    <PageHeader>
+      <template #left>
+        <span class="text-12px text-muted">
+          {{ ledger.activeViewLabel.value }} · 共 {{ pagination.itemCount }} 条
+        </span>
+        <NSelect v-model:value="ledger.filters.sort" class="w-140px" size="small" :options="sortOptions" />
+      </template>
       <template #actions>
+        <NButton quaternary @click="router.push({ name: 'documents' })">
+          <template #icon><SvgIcon icon="mdi:file-document-import-outline" /></template>
+          导入文档
+        </NButton>
         <NButton quaternary @click="ledger.subscribeCalendar">
           <template #icon><SvgIcon icon="mdi:calendar-check-outline" /></template>
           日历订阅
@@ -157,11 +167,6 @@ itemChangedBus.on(reload);
       />
 
       <div class="card min-w-0 flex-1 overflow-hidden">
-        <div class="flex items-center justify-between gap-16px border-b border-line px-20px py-12px">
-          <span class="text-13px text-muted">共 {{ pagination.itemCount }} 条</span>
-          <NSelect v-model:value="ledger.filters.sort" class="w-148px" size="small" :options="sortOptions" />
-        </div>
-
         <!-- 选中记录后才出现，平时不占位置 -->
         <BatchBar
           v-if="checkedIds.length"

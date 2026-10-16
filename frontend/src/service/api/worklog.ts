@@ -1,0 +1,63 @@
+import { parseFilename, toQueryParams } from '../request/shared';
+import { request } from '../request';
+
+/** 报工明细 */
+export function fetchWorklogs(filters: Api.Worklog.Filters = {}) {
+  return request<Api.Common.PageResult<Api.Worklog.Item>>({
+    url: '/worklogs',
+    method: 'get',
+    params: toQueryParams(filters)
+  });
+}
+
+/** 新增报工 */
+export function createWorklog(payload: Api.Worklog.Payload) {
+  return request<Api.Worklog.Item>({ url: '/worklogs', method: 'post', data: payload });
+}
+
+/** 修改报工 */
+export function updateWorklog(id: number, payload: Api.Worklog.UpdatePayload) {
+  return request<Api.Worklog.Item>({ url: `/worklogs/${id}`, method: 'patch', data: payload });
+}
+
+/** 删除报工 */
+export function deleteWorklog(id: number) {
+  return request<void>({ url: `/worklogs/${id}`, method: 'delete' });
+}
+
+/** 按月份 / 人 / 项目汇总 */
+export function fetchWorklogSummary(filters: Api.Worklog.Filters = {}) {
+  return request<Api.Worklog.Summary>({
+    url: '/worklogs/summary',
+    method: 'get',
+    params: toQueryParams(filters)
+  });
+}
+
+/** 生成上报清单 */
+export function fetchWorklogReport(filters: Api.Worklog.Filters = {}) {
+  return request<Api.Worklog.Report>({
+    url: '/worklogs/report',
+    method: 'get',
+    params: toQueryParams(filters)
+  });
+}
+
+/** 导出报工 CSV，文件名用后端 Content-Disposition 里给的那个 */
+export async function exportWorklogs(filters: Api.Worklog.Filters = {}) {
+  const { data, error, response } = await request<Blob, 'blob'>({
+    url: '/worklogs/export',
+    method: 'get',
+    params: toQueryParams(filters),
+    responseType: 'blob'
+  });
+
+  if (error) {
+    return { blob: null, filename: null };
+  }
+
+  return {
+    blob: data,
+    filename: parseFilename(response?.headers?.['content-disposition']) ?? 'worklog.csv'
+  };
+}

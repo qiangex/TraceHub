@@ -4,6 +4,7 @@
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     Column,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Table,
     Text,
@@ -62,6 +64,9 @@ class Item(Base, TimestampMixin):
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    # 估点（计划人天）。从需求文档 / 工作量评估表里带出来的，和实际报工对账用。
+    estimated_days: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+
     # 外部系统编号，为后期工具对接预留
     external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
 
@@ -83,11 +88,28 @@ class Item(Base, TimestampMixin):
         order_by="UpdateLog.occurred_at.desc()",
     )
     attachments = relationship("Attachment", back_populates="item", cascade="all, delete-orphan", passive_deletes=True)
+    worklogs = relationship(
+        "Worklog",
+        back_populates="item",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="Worklog.work_date.desc()",
+    )
 
     @property
     def code(self) -> str:
         """对外展示编号，如 TH-128。"""
         return f"TH-{self.id}"
+
+    @property
+    def actual_days(self) -> float:
+        """已报工的人天合计。只在详情里用，列表不要碰这个属性，会触发懒加载。"""
+        total = sum((log.days for log in self.worklogs), Decimal("0"))
+        return float(round(total, 2))
+
+    @property
+    def worklog_count(self) -> int:
+        return len(self.worklogs)
 
     @property
     def is_closed(self) -> bool:

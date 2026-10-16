@@ -46,19 +46,23 @@ async function ask(text?: string) {
 function viewInLedger() {
   if (!answer.value) return;
 
-  router.push({ name: 'ledger', query: answer.value.query as Record<string, string> });
+  router.push({ name: 'records_ledger', query: answer.value.query as Record<string, string> });
 }
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <PageHeader title="智能问答" subtitle="用一句话问，回答会附上检索条件和支撑记录" />
+  <!-- 没提问时整块垂直居中，像一个搜索页；出结果后收成顶部一条，把地方让给答案 -->
+  <div class="h-full flex flex-col" :class="!answer && 'justify-center'">
+    <div v-if="!answer" class="mx-auto w-full max-w-720px">
+      <h2 class="mt-0 mb-6px text-center text-17px font-600 text-ink">问一句试试</h2>
+      <p class="mt-0 mb-16px text-center text-13px text-muted">回答会附上检索条件和支撑记录，可以逐条核对</p>
+    </div>
 
-    <div class="card-pad mb-16px">
+    <div class="card-pad" :class="answer ? 'mb-16px' : 'mx-auto w-full max-w-720px'">
       <NInput
         v-model:value="question"
         type="textarea"
-        :rows="2"
+        :autosize="{ minRows: 2, maxRows: 5 }"
         maxlength="500"
         placeholder="例如：上周客户 A 项目提的那些问题处理完了吗"
         @keyup.ctrl.enter="ask()"
@@ -84,7 +88,10 @@ function viewInLedger() {
       </div>
     </div>
 
-    <NSpin :show="asking">
+    <!-- 首次提问时还没有答案，给一条占位，避免只转圈不显示东西 -->
+    <div v-if="asking && !answer" class="card-pad text-center text-13px text-muted">正在检索…</div>
+
+    <NSpin v-else-if="answer" :show="asking">
       <template v-if="answer">
         <section class="card mb-16px overflow-hidden">
           <header class="flex flex-wrap items-center gap-8px border-b border-line px-20px py-12px">
@@ -123,8 +130,6 @@ function viewInLedger() {
           </div>
         </section>
       </template>
-
-      <NEmpty v-else class="py-64px" description="提一个问题，比如「测试项目还有哪些没闭环的问题」" />
     </NSpin>
   </div>
 </template>

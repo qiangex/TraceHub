@@ -23,6 +23,7 @@ class ItemCreate(BaseModel):
     status: ItemStatus = ItemStatus.PENDING
     priority: Priority = Priority.MEDIUM
     due_date: date | None = None
+    estimated_days: float | None = Field(default=None, ge=0, le=3650, description="估点（计划人天）")
     external_ref: str | None = Field(default=None, max_length=128)
     tag_ids: list[int] = Field(default_factory=list)
     ai_meta: dict | None = None
@@ -40,6 +41,7 @@ class ItemUpdate(BaseModel):
     status: ItemStatus | None = None
     priority: Priority | None = None
     due_date: date | None = None
+    estimated_days: float | None = Field(default=None, ge=0, le=3650, description="估点（计划人天）")
     external_ref: str | None = Field(default=None, max_length=128)
     tag_ids: list[int] | None = None
 
@@ -100,6 +102,7 @@ class ItemBrief(BaseModel):
     project: ProjectOut | None = None
     assignee: UserBrief | None = None
     due_date: date | None = None
+    estimated_days: float | None = None
     tags: list[TagOut] = Field(default_factory=list)
     last_activity_at: datetime
     created_at: datetime
@@ -146,6 +149,9 @@ class ItemDetail(ItemBrief):
     completed_at: datetime | None = None
     external_ref: str | None = None
     ai_meta: dict | None = None
+    # 工时小结：明细在 worklogs 接口里拿，这里只给估点 / 实际 / 差额三个数
+    actual_days: float = 0
+    worklog_count: int = 0
     logs: list[LogOut] = Field(default_factory=list)
     attachments: list[AttachmentOut] = Field(default_factory=list)
 

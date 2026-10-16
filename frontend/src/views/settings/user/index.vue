@@ -1,28 +1,22 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue';
+import { h, onMounted, ref } from 'vue';
 import { NButton } from 'naive-ui';
 import { useLoading } from '@sa/hooks';
 import { USER_ROLES, labelOf } from '@/constants/business';
-import { createUser, fetchUsers, updateUser } from '@/service/api';
+import { fetchUsers, updateUser } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import UserFormDialog from './modules/user-form-dialog.vue';
 
-/** 成员管理：成员负责记录，只有管理员能新增和停用账号。 */
+/** 成员管理：成员负责记录，只有管理员能新增、编辑和停用账号。 */
 const authStore = useAuthStore();
 const metaStore = useMetaStore();
 const { loading, startLoading, endLoading } = useLoading();
 
 const users = ref<Api.User.User[]>([]);
-const form = reactive<Api.User.CreatePayload>({
-  username: '',
-  display_name: '',
-  password: '',
-  role: 'member',
-  email: ''
-});
-
-const roleOptions = USER_ROLES.map(entry => ({ label: entry.label, value: entry.value }));
+const formVisible = ref(false);
+const editing = ref<Api.User.User | null>(null);
 
 async function load() {
   startLoading();
@@ -34,18 +28,18 @@ async function load() {
   }
 }
 
-async function create() {
-  if (!form.username || !form.display_name || !form.password) {
-    window.$message?.warning('账号、姓名、密码都需要填写');
-    return;
-  }
+function openCreate() {
+  editing.value = null;
+  formVisible.value = true;
+}
 
-  const { error } = await createUser({ ...form, email: form.email || undefined });
+function openEdit(user: Api.User.User) {
+  editing.value = user;
+  formVisible.value = true;
+}
 
-  if (error) return;
-
-  window.$message?.success('已创建');
-  Object.assign(form, { username: '', display_name: '', password: '', role: 'member', email: '' });
+/** 成员改完，下拉选项和列表都得跟着更新 */
+async function handleSaved() {
   await metaStore.load(true);
   await load();
 }
@@ -62,6 +56,11 @@ async function toggleActive(user: Api.User.User) {
 
 function rowKey(row: Api.User.User) {
   return row.id;
+}
+
+/** 当前登录账号：停用自己会把所有人锁在门外，按钮直接不给点（后端也会拦） */
+function isSelf(row: Api.User.User) {
+  return String(row.id) === authStore.userInfo.userId;
 }
 
 const columns: NaiveUI.TableColumn<Api.User.User>[] = [
@@ -87,14 +86,27 @@ const columns: NaiveUI.TableColumn<Api.User.User>[] = [
         {
           title: '操作',
           key: 'actions',
-          width: 90,
+          width: 130,
           align: 'right' as const,
           render: (row: Api.User.User) =>
-            h(
-              NButton,
-              { size: 'small', quaternary: true, onClick: () => toggleActive(row) },
-              { default: () => (row.is_active ? '停用' : '启用') }
-            )
+            h('div', { class: 'flex justify-end gap-4px' }, [
+              h(
+                NButton,
+                { size: 'small', quaternary: true, title: '编辑', onClick: () => openEdit(row) },
+                { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
+              ),
+              h(
+                NButton,
+                {
+                  size: 'small',
+                  quaternary: true,
+                  disabled: isSelf(row),
+                  title: isSelf(row) ? '不能停用当前登录的账号' : row.is_active ? '停用' : '启用',
+                  onClick: () => toggleActive(row)
+                },
+                { default: () => (row.is_active ? '停用' : '启用') }
+              )
+            ])
         }
       ]
     : [])
@@ -105,23 +117,20 @@ onMounted(load);
 
 <template>
   <div class="flex flex-col">
-    <PageHeader title="成员管理" subtitle="成员负责记录，管理员可以维护账号" />
-
-    <div class="card-pad">
-      <div v-if="authStore.isAdmin" class="mb-16px flex flex-wrap items-center gap-10px">
-        <NInput v-model:value="form.username" class="w-140px" placeholder="账号" />
-        <NInput v-model:value="form.display_name" class="w-140px" placeholder="姓名" />
-        <NInput v-model:value="form.password" class="w-140px" type="password" placeholder="初始密码" />
-        <NSelect v-model:value="form.role" class="w-120px" :options="roleOptions" />
-        <NButton type="primary" @click="create">
+    <PageHeader>
+      <template #actions>
+        <NButton v-if="authStore.isAdmin" type="primary" @click="openCreate">
           <template #icon><SvgIcon icon="mdi:plus" /></template>
           新增成员
         </NButton>
-      </div>
-      <p v-else class="mt-0 mb-16px text-13px text-muted">只有管理员可以新增成员</p>
+      </template>
+    </PageHeader>
 
-      <NDataTable size="small" :columns="columns" :data="users" :loading="loading" :row-key="rowKey" />
+    <div class="card overflow-hidden">
+      <NDataTable size="small" :bordered="false" :columns="columns" :data="users" :loading="loading" :row-key="rowKey" />
     </div>
+
+    <UserFormDialog v-model:visible="formVisible" :user="editing" @saved="handleSaved" />
   </div>
 </template>
 

@@ -1,0 +1,223 @@
+"""Word（.docx）与 Excel（.xlsx）解析。
+
+这两个格式需要第三方库，所以是**可选依赖**：没装就返回一条明确的提示，
+而不是让整个导入入口 500。老格式（.doc / .xls）是二进制，读不出来，直接提示另存为。
+"""
+
+import io
+import re
+
+from app.models.enums import ItemStatus
+from app.schemas.document import ParsedEntry
+from app.services.documents.days import extract_days
+from app.services.documents.md import clean_inline, make_title
+
+OLD_FORMAT_HINT = "老格式的 {ext} 是二进制文件，读不出内容。请在 Office / WPS 里另存为 {new} 再上传。"
+MISSING_DEP_HINT = "服务端没有安装 {package}，暂时无法解析 {ext} 文件。"
+
+# 只有序号、没有正文的段落（①②、3、）——是排版残留，不该变成一条记录
+MARKER_ONLY_RE = re.compile(r"^\s*(?:[①-⑳]|\d{1,2})\s*[、.．,)）]?\s*$")
+
+
+def docx_lines(source: bytes) -> list[str]:
+    """取出 Word 里的段落文本。表格也一并摊平 —— 需求文档常把条目放进表格。"""
+    from docx import Document
+
+    document = Document(io.BytesIO(source))
+    lines: list[str] = [paragraph.text for paragraph in document.paragraphs]
+    for table in document.tables:
+        for row in table.rows:
+            cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+            if cells:
+                lines.append("；".join(dict.fromkeys(cells)))
+    return lines
+
+
+def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
+    """解析 .docx：段落即候选条目，短的、没有人天的段落当分组标题。"""
+    try:
+        lines = docx_lines(source)
+    except ImportError:
+        return [], [MISSING_DEP_HINT.format(package="python-docx", ext="docx")]
+    except Exception:  # noqa: BLE001 - 损坏 / 加密文档不该让整个导入 500
+        return [], ["这个 Word 读不出来，可能已损坏或加了密码，请另存一份再试。"]
+
+    entries: list[ParsedEntry] = []
+    group: str | None = None
+    for raw in lines:
+        text = clean_inline(raw)
+        if not text:
+            continue
+        if MARKER_ONLY_RE.match(text):
+            continue
+
+        days = extract_days(text)
+        if days is None and len(text) <= 20 and _looks_like_heading(text.strip()):
+            group = text.strip("：: ")
+            continue
+
+        entries.append(
+            ParsedEntry(
+                title=make_title(text),
+                description=text,
+                raw_text=text,
+                status=ItemStatus.PENDING,
+                estimated_days=days,
+                days=days,
+                group=group,
+                matched=["docx", "days"] if days is not None else ["docx"],
+                confidence=0.6 if days is not None else 0.4,
+                warning=None if days is not None else "没识别到人天，需要手工补估点",
+            )
+        )
+
+    warnings: list[str] = []
+    if not entries:
+        warnings.append("这个 Word 里没读到可识别的条目，确认一下正文是不是放在了文本框或图片里。")
+    return entries, warnings
+
+
+def _looks_like_heading(text: str) -> bool:
+    """短、没有句末标点的段落基本都是分组标题（「新增需求」「BUG修复（需尽快完成）」）。"""
+    sentence_ends = ("。", "？", "！", "?", "!", "；", ";", "，", ",")
+    return text.endswith(("：", ":")) or not text.endswith(sentence_ends)
+
+
+HEADER_KEYS = {
+    "module": ("工作内容", "模块", "工作项"),
+    "sub": ("子模块", "拆分项", "子项", "明细"),
+    "days": ("工作量", "人天", "工时"),
+    "note": ("备注", "说明"),
+}
+
+
+def _cell_text(value: object) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _parse_days_cell(value: object) -> float | None:
+    text = _cell_text(value)
+    if not text:
+        return None
+    match = re.search(r"[0-9]+(?:\.[0-9]+)?", text)
+    if not match:
+        return extract_days(text)
+    try:
+        return float(match.group(0))
+    except ValueError:
+        return None
+
+
+def xlsx_rows(source: bytes) -> list[list[str]]:
+    """把第一个工作表读成二维文本数组。"""
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(io.BytesIO(source), data_only=True, read_only=True)
+    try:
+        rows = [[_cell_text(cell) for cell in row] for row in workbook.active.iter_rows(values_only=True)]
+    finally:
+        workbook.close()
+    return rows
+
+
+def parse_xlsx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
+    """解析 .xlsx：按「工作内容 / 子模块 / 工作量（人天）」这类表头逐行映射。
+
+    一条记录对应一个**工作内容拆分**，它下面的子模块并进描述里；
+    这是工作量评估表的常见排版（模块行写人天，子项行留空）。
+
+    已知边界：段落式需求文档里，「一件事的描述被写成好几段」时会被切成多条。
+    这种文档本来就该走 `mode=ai` 让大模型先归并，规则层只负责把能确定的切出来，
+    切不准的会在预览里带上「需要确认」。
+    """
+    try:
+        rows = xlsx_rows(source)
+    except ImportError:
+        return [], [MISSING_DEP_HINT.format(package="openpyxl", ext="xlsx")]
+    except Exception:  # noqa: BLE001 - 损坏 / 加密表格不该让整个导入 500
+        return [], ["这个 Excel 读不出来，可能已损坏或加了密码，请另存一份再试。"]
+
+    warnings: list[str] = []
+    header_row, columns = _find_header(rows)
+    if header_row is None or "days" not in columns:
+        return [], ["没找到「工作内容 / 工作量（人天）」这类表头，无法确定哪一列是人天。"]
+
+    entries: list[ParsedEntry] = []
+    current: dict | None = None
+
+    def flush() -> None:
+        nonlocal current
+        if current is None:
+            return
+        description = "\n".join(current["details"]).strip() or current["title"]
+        entries.append(
+            ParsedEntry(
+                title=current["title"],
+                description=description,
+                raw_text="\n".join(current["raw"]),
+                status=ItemStatus.PENDING,
+                estimated_days=current["days"],
+                days=current["days"],
+                matched=["xlsx"],
+                confidence=0.7,
+            )
+        )
+        current = None
+
+    for row in rows[header_row + 1 :]:
+        values = [_cell_text(cell) for cell in row]
+        if not any(values):
+            continue
+        if any("合计" in value for value in values):
+            continue
+
+        module = _pick(values, columns.get("module"))
+        sub = _pick(values, columns.get("sub"))
+        days = _parse_days_cell(_pick(values, columns.get("days"), raw=True))
+        note = _pick(values, columns.get("note"))
+
+        if module and days is not None:
+            flush()
+            current = {
+                "title": module,
+                "days": days,
+                "details": [sub] if sub else [],
+                "raw": [value for value in values if value],
+            }
+            if note:
+                current["details"].append(f"备注：{note}")
+        elif sub:
+            if current is None:
+                current = {"title": sub, "days": None, "details": [], "raw": [value for value in values if value]}
+            else:
+                current["details"].append(sub)
+            if note:
+                current["details"].append(f"备注：{note}")
+
+    flush()
+    if not entries:
+        warnings.append("表里没有解析出条目。")
+    return entries, warnings
+
+
+def _pick(values: list[str], index: int | None, raw: bool = False):
+    if index is None or index >= len(values):
+        return None if raw else ""
+    return values[index]
+
+
+def _find_header(rows: list[list[str]]) -> tuple[int | None, dict[str, int]]:
+    """在前若干行里找表头，并标出每类信息在第几列。"""
+    for row_index, row in enumerate(rows[:10]):
+        columns: dict[str, int] = {}
+        for column_index, cell in enumerate(row):
+            for key, keys in HEADER_KEYS.items():
+                if key in columns:
+                    continue
+                if any(requested in cell for requested in keys):
+                    columns[key] = column_index
+        if "days" in columns and ("module" in columns or "sub" in columns):
+            return row_index, columns
+    return None, {}

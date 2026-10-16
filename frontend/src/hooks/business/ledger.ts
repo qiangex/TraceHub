@@ -159,7 +159,7 @@ export function useLedger(reload: () => Promise<void>) {
     filters.sort = '-updated_at';
     quickView.value = LedgerView.All;
     extraRange.value = {};
-    void router.replace({ name: 'ledger', query: {} });
+    void router.replace({ name: 'records_ledger', query: {} });
   }
 
   async function exportCsv() {

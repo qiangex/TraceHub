@@ -160,8 +160,20 @@ declare namespace Api {
   这样从列表点进详情后左侧菜单仍然停在列表项上。
 - **需要特殊路由**（免登录、外链、异常页）改 `router/routes/builtin.ts`，并在 `meta` 上标
   `constant` / `hideInMenu`。
-- 菜单命名**统一四个字左右**（待办中心 / 记录台账 / 项目看板 / 智能问答 / 周报汇总 / 项目管理 / 系统设置），
-  不要出现两个字的一级菜单。
+- **菜单按工作流分层，目录即分组**：`views/records/ledger/index.vue` → 路由名 `records_ledger`。
+  纯分组目录（`records` / `summary` / `settings`）**不放 `index.vue`**，它只当父菜单；
+  分组本身也要在 `businessRouteMeta` 里给 `icon` / `order`，否则排序会飘。
+- 菜单命名：一级用 2–4 个字概括一段工作流（待办中心 / 记录管理 / 报表中心 / 智能问答 / 系统管理），
+  叶子页用"名词 + 用途"（记录台账 / 记录看板 / 周报汇总），别混用"中心 / 台账 / 看板 / 汇总"四个后缀。
+- 同一个分组内的顺序按**主数据在前、业务数据在后**（项目管理 → 记录台账 → 记录看板），
+  分组之间按使用流程（入口 → 记录 → 报表 → 辅助 → 系统管理）。
+- 改了 `businessRouteMeta` 的 `order` / `icon`，**已存在的路由不会跟着变**（生成器只认新条目），
+  要同步改 `src/router/elegant/routes.ts` 里那一条。
+- 改了分组或路由名，**凡是 `{ name: 'xxx' }` 跳转的地方都要跟着改**（`router.push`、`RouterLink`、
+  `hooks/business/*`），漏一处就是运行时报"找不到路由"。
+- **页面骨架用 `<PageHeader>`，标题可选**：标签页 + 面包屑已经说明在哪一页，默认不写 `title`；
+  上下文（当前视图 / 条数 / 时间范围）放 `#left` 插槽，操作按钮放 `#actions`。
+  新建 / 编辑这类偶发表单收进弹窗，不要摊在页面上（见 `settings/tag/modules/tag-form-dialog.vue`）。
 
 ### 3.5 组件分两层
 
@@ -278,14 +290,18 @@ Vue 模板里裸写属性会编译成空字符串：`<div draggable>` 得到的�
 
 1. **类型**：`typings/api/<域>.d.ts` 补 `Api.<域>.*`（全局命名空间，不写 import）。
 2. **接口**：`service/api/<域>.ts` 加函数（一个接口一个函数），在 `service/api/index.ts` 导出。
-3. **页面**：`views/<页面>/index.vue`，私有组件放 `views/<页面>/modules/`。
+3. **页面**：`views/<页面>/index.vue`，私有组件放 `views/<页面>/modules/`；
+   属于某个分组的写到 `views/<分组>/<页面>/index.vue`（分组目录本身不放 `index.vue`）。
 4. **文案**：`locales/langs/zh-cn.ts` 与 `en-us.ts` 的 `route` 表补 `route.<路由名>`（四字菜单名）。
-5. **菜单元信息**：`build/plugins/router.ts` 的 `businessRouteMeta` 补 `icon` / `order`；
+5. **菜单元信息**：`build/plugins/router.ts` 的 `businessRouteMeta` 补 `icon` / `order`（分组和叶子都要）；
    详情页补 `hideInMenu` 配 `activeMenu`。
-6. **权限**：需要限制角色就在 meta 上加 `roles`；只读角色靠 `authStore.canWrite` 控制按钮显隐。
-7. **菜单和标签页**：不用管，`src/router/elegant/**` 由 dev/build 自动生成，标签页标题跟着路由走。
-8. **验证**：`pnpm typecheck && pnpm lint`，再跑第 9 节的浏览器清单。
-9. **顺手看一眼控制台**：`route.xxx` 缺 key、重复请求、自动导入失败都会在这里露出来。
+6. **页面骨架**：用 `<PageHeader>` 开一行工具条（`#left` 放上下文、`#actions` 放按钮），
+   默认不写 `title`；偶发的新建 / 编辑表单写成 `modules/xxx-form-dialog.vue` 弹窗。
+7. **权限**：需要限制角色就在 meta 上加 `roles`；只读角色靠 `authStore.canWrite` 控制按钮显隐。
+8. **菜单和标签页**：不用管，`src/router/elegant/**` 由 dev/build 自动生成，标签页标题跟着路由走。
+   （只有 `activeMenu` 这种字段生成器会沿用旧值，改名后要手动改 `routes.ts`。）
+9. **验证**：`pnpm typecheck && pnpm lint`，再跑第 9 节的浏览器清单。
+10. **顺手看一眼控制台**：`route.xxx` 缺 key、重复请求、自动导入失败都会在这里露出来。
 
 ---
 
@@ -398,6 +414,7 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 | 东八区凌晨的记录被算到前一天 | 业务代码里直接用了 `date.today()` | 走 `core/time.py` 的本地日历日函数 |
 | JSON 字段查询报运算符错误 | 用了通用 `JSON` 类型 | 用 `postgresql.JSONB` |
 | 接口文案没法直接用 | 抛了英文内部错误 | `detail` 写中文人话，它直接展示给用户 |
+| 新增记录字段后 PATCH 改了没反应，接口返回 200 但值不变 | 字段只加进了 `ItemUpdate` 和模型，没进 `item_service.TRACKED_FIELDS`；`update_item` 只回写白名单里的字段，其余的静默丢掉 | 新字段三处一起加：模型列、`ItemUpdate`、`TRACKED_FIELDS`（要在时间线上显示中文名再补 `FIELD_LABELS`），并补一条「改了真的生效」的用例 |
 
 ---
 

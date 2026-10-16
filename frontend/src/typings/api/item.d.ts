@@ -25,6 +25,8 @@ declare namespace Api {
       project?: Api.Project.ListItem | null;
       assignee?: Api.User.Brief | null;
       due_date?: string | null;
+      /** 估点（计划人天） */
+      estimated_days?: number | null;
       tags: Api.Tag.ListItem[];
       last_activity_at: string;
       created_at: string;
@@ -51,6 +53,9 @@ declare namespace Api {
       /** 外部工单编号，格式 <系统>:<编号> */
       external_ref?: string | null;
       ai_meta?: Record<string, unknown> | null;
+      /** 已报工人天合计 */
+      actual_days: number;
+      worklog_count: number;
       logs: Log[];
       attachments: Api.Attachment.ListItem[];
     }
@@ -65,6 +70,7 @@ declare namespace Api {
       status?: Status;
       priority?: Priority;
       due_date?: string | null;
+      estimated_days?: number | null;
       external_ref?: string | null;
       tag_ids?: number[];
     }

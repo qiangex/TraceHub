@@ -34,6 +34,7 @@ const form = reactive<Api.Item.Payload>({
   status: 'pending',
   priority: 'medium',
   due_date: null,
+  estimated_days: null,
   external_ref: null,
   tag_ids: []
 });
@@ -59,6 +60,7 @@ async function reset() {
     status: target?.status ?? 'pending',
     priority: target?.priority ?? 'medium',
     due_date: target?.due_date ?? null,
+    estimated_days: target?.estimated_days ?? null,
     external_ref: target?.external_ref ?? null,
     tag_ids: target?.tags.map(tag => tag.id) ?? []
   });
@@ -76,6 +78,7 @@ async function reset() {
       title: detail.title,
       description: detail.description ?? '',
       source: detail.source ?? '',
+      estimated_days: detail.estimated_days ?? null,
       external_ref: detail.external_ref ?? null,
       tag_ids: detail.tags.map(tag => tag.id)
     });
@@ -208,6 +211,20 @@ async function submit() {
             clearable
             class="w-full"
           />
+        </NFormItem>
+
+        <NFormItem label="估点">
+          <div class="flex w-full items-center gap-8px">
+            <NInputNumber
+              v-model:value="form.estimated_days"
+              class="w-160px"
+              :min="0"
+              :step="0.5"
+              :precision="1"
+              placeholder="计划人天"
+            />
+            <span class="text-12px text-muted">人天，支持 0.5；实际投入在「工时统计」里报</span>
+          </div>
         </NFormItem>
 
         <NFormItem v-if="isEdit" label="状态">

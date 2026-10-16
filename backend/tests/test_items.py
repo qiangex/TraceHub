@@ -32,6 +32,18 @@ def test_update_item_logs_field_change(client, auth_headers):
     assert any(log["kind"] == "field_change" for log in updated["logs"])
 
 
+def test_update_item_estimated_days(client, auth_headers):
+    """估点必须真的能改：漏进 TRACKED_FIELDS 的话接口会静默丢字段，返回 200 但值不变。"""
+    item = create_item(client, auth_headers, estimated_days=3)
+    assert item["estimated_days"] == 3
+
+    response = client.patch(f"/api/v1/items/{item['id']}", json={"estimated_days": 2.5}, headers=auth_headers)
+    assert response.status_code == 200
+    updated = response.json()
+    assert updated["estimated_days"] == 2.5
+    assert any(log["kind"] == "field_change" and "估点" in log["body"] for log in updated["logs"])
+
+
 def test_status_change_sets_completed_at(client, auth_headers):
     item = create_item(client, auth_headers)
     response = client.post(f"/api/v1/items/{item['id']}/status", json={"to": "done"}, headers=auth_headers)

@@ -27,7 +27,7 @@ onMounted(load);
 
 <template>
   <div class="flex flex-col">
-    <PageHeader title="AI 设置" subtitle="大模型接入状态与降级说明" />
+    <PageHeader />
 
     <div class="card-pad max-w-680px">
       <dl class="m-0 grid grid-cols-[88px_1fr] gap-x-16px gap-y-10px text-13px">

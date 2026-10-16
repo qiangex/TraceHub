@@ -91,7 +91,10 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col">
-    <PageHeader title="周报汇总" subtitle="把一段时间的新增、完成、超期汇成草稿，复制出去再用">
+    <PageHeader>
+      <template #left>
+        <span class="text-12px text-muted">{{ startDate }} ~ {{ endDate }}</span>
+      </template>
       <template #actions>
         <NButton :disabled="!report" @click="copyReport">
           <template #icon><SvgIcon icon="mdi:content-copy" /></template>
@@ -178,7 +181,7 @@ onMounted(() => {
               </ol>
 
               <footer v-if="section.lines.length" class="border-t border-line px-20px py-10px">
-                <RouterLink class="text-12px" :to="{ name: 'ledger', query: section.query }">查看全部</RouterLink>
+                <RouterLink class="text-12px" :to="{ name: 'records_ledger', query: section.query }">查看全部</RouterLink>
               </footer>
             </section>
           </div>

@@ -7,6 +7,7 @@ import { formatDateTime } from '@/utils/common';
 import { changeItemStatus, deleteItem, fetchItemDetail } from '@/service/api';
 import ItemAttachmentPanel from './modules/item-attachment-panel.vue';
 import ItemLogPanel from './modules/item-log-panel.vue';
+import ItemWorklogPanel from './modules/item-worklog-panel.vue';
 
 /**
  * 记录详情：一条记录的全部信息、跟进时间线和附件。
@@ -64,7 +65,7 @@ function remove() {
       if (error) return;
 
       window.$message?.success('已移入回收站');
-      router.push({ name: 'ledger' });
+      router.push({ name: 'records_ledger' });
     }
   });
 }
@@ -166,6 +167,8 @@ onMounted(load);
                 <dd class="m-0 break-words">{{ item.external_ref ?? '-' }}</dd>
               </dl>
             </section>
+
+            <ItemWorklogPanel :item-id="item.id" :estimated-days="item.estimated_days" @changed="load" />
 
             <ItemAttachmentPanel :item-id="item.id" :attachments="item.attachments" @changed="load" />
           </aside>

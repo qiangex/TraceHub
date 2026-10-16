@@ -7,6 +7,7 @@ from app.api.v1 import (
     attachments,
     auth,
     calendar,
+    documents,
     integrations,
     items,
     projects,
@@ -15,6 +16,7 @@ from app.api.v1 import (
     stats,
     tags,
     users,
+    worklogs,
 )
 
 api_router = APIRouter()
@@ -30,3 +32,5 @@ api_router.include_router(attachments.router)
 api_router.include_router(ai.router)
 api_router.include_router(calendar.router)
 api_router.include_router(integrations.router)
+api_router.include_router(worklogs.router)
+api_router.include_router(documents.router)

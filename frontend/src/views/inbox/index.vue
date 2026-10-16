@@ -73,7 +73,7 @@ itemChangedBus.on(load);
 
 <template>
   <div class="flex flex-col">
-    <PageHeader title="待办中心" subtitle="与今天有关的记录，按紧要程度从上往下">
+    <PageHeader>
       <template #actions>
         <NButton type="primary" @click="openForm">
           <template #icon><SvgIcon icon="mdi:plus" /></template>
@@ -100,7 +100,7 @@ itemChangedBus.on(load);
           <header class="flex items-baseline gap-10px border-b border-line px-20px py-14px">
             <h3 class="m-0 text-15px font-600 text-ink">{{ bucket.title }}</h3>
             <span class="text-12px text-muted">{{ bucket.hint }}</span>
-            <RouterLink class="ml-auto text-12px" :to="{ name: 'ledger', query: bucket.query }">查看全部</RouterLink>
+            <RouterLink class="ml-auto text-12px" :to="{ name: 'records_ledger', query: bucket.query }">查看全部</RouterLink>
           </header>
 
           <p v-if="!bucket.items.length" class="m-0 py-16px text-center text-12px text-muted">没有</p>

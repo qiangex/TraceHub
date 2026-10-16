@@ -1,0 +1,103 @@
+declare namespace Api {
+  /**
+   * namespace Worklog
+   *
+   * backend api module: "worklogs"
+   *
+   * 工时单位统一是人天（支持 0.5 半日），不是小时。
+   */
+  namespace Worklog {
+    type Kind = 'actual' | 'adjust';
+
+    /** 一条报工明细。 */
+    interface Item {
+      id: number;
+      item_id: number;
+      /** 记录编号 TH-128 */
+      item_code: string;
+      item_title: string;
+      user?: Api.User.Brief | null;
+      work_date: string;
+      days: number;
+      kind: Kind;
+      note?: string | null;
+      created_at: string;
+    }
+
+    interface Payload {
+      item_id: number;
+      work_date: string;
+      days: number;
+      kind?: Kind;
+      note?: string | null;
+      /** 不传则记在当前登录人头上 */
+      user_id?: number | null;
+    }
+
+    interface UpdatePayload {
+      work_date?: string;
+      days?: number;
+      kind?: Kind;
+      note?: string | null;
+      user_id?: number | null;
+    }
+
+    interface Filters {
+      user_id?: number | null;
+      item_id?: number | null;
+      project_id?: number | null;
+      kind?: Kind | null;
+      /** YYYY-MM；给了它就不要再传 date_from / date_to */
+      month?: string | null;
+      date_from?: string | null;
+      date_to?: string | null;
+      page?: number;
+      pageSize?: number;
+    }
+
+    interface SummaryRow {
+      key: string;
+      label: string;
+      days: number;
+      /** 报工笔数 */
+      count: number;
+      /** 涉及记录数 */
+      item_count: number;
+    }
+
+    interface Summary {
+      total_days: number;
+      total_count: number;
+      item_count: number;
+      by_month: SummaryRow[];
+      by_user: SummaryRow[];
+      by_project: SummaryRow[];
+    }
+
+    interface ReportEntry {
+      item_id: number;
+      code: string;
+      title: string;
+      project_name?: string | null;
+      days: number;
+      worklog_count: number;
+      last_work_date: string;
+    }
+
+    interface ReportGroup {
+      user?: Api.User.Brief | null;
+      days: number;
+      entries: ReportEntry[];
+    }
+
+    interface Report {
+      start?: string | null;
+      end?: string | null;
+      total_days: number;
+      total_items: number;
+      groups: ReportGroup[];
+      /** 可直接复制上报的 Markdown 清单 */
+      text: string;
+    }
+  }
+}

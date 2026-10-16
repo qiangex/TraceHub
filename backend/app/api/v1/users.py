@@ -33,5 +33,7 @@ def update_user(user_id: int, payload: UserUpdate, db: DbSession, actor: WriterU
             from fastapi import HTTPException
 
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只能修改自己的信息")
-        payload = payload.model_copy(update={"role": None, "is_active": None})
-    return UserOut.model_validate(user_service.update_user(db, target, payload))
+        # 不是"设成 None"，是根本不带这两个字段：
+        # 带上 None 会被 update_user 当成"改成空值"，role / is_active 是 NOT NULL，直接炸 500。
+        payload = UserUpdate.model_validate(payload.model_dump(exclude={"role", "is_active"}, exclude_unset=True))
+    return UserOut.model_validate(user_service.update_user(db, target, payload, actor))

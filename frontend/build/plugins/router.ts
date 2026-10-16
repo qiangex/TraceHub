@@ -8,22 +8,43 @@ import ElegantVueRouter from '@elegant-router/vue/vite';
  * elegant-router 扫描 src/views 生成路由，标题和 i18n key 自动生成，
  * 但"图标 / 排序 / 是否显示在菜单里"这类信息框架推不出来，在这里集中声明。
  * 新增页面时：先建 src/views/<路由名>/index.vue，再补一张表里的条目。
+ *
+ * 顺序按实际工作流排：入口（待办）→ 记录（收集整理）→ 汇总（上报）→ 辅助（问答）→ 系统管理。
+ * 目录即分组：`views/records/ledger/index.vue` 得到路由名 `records_ledger`，
+ * 分组目录（records / summary / settings 本身）不放 index.vue，只作为父菜单。
  */
 const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
+  // 入口：进来先看待办
   inbox: { icon: 'mdi:clipboard-text-clock-outline', order: 1 },
-  ledger: { icon: 'mdi:format-list-bulleted-square', order: 2 },
-  board: { icon: 'mdi:view-column-outline', order: 3 },
+
+  // 记录：收集与整理
+  records: { icon: 'mdi:inbox-arrow-down-outline', order: 2 },
+  // 组内按"先主数据、后业务数据"排：先有项目，记录才有归属
+  records_projects: { icon: 'mdi:folder-multiple-outline', order: 1 },
+  records_ledger: { icon: 'mdi:format-list-bulleted-square', order: 2 },
+  records_board: { icon: 'mdi:view-column-outline', order: 3 },
+
+  // 汇总：对外上报
+  summary: { icon: 'mdi:chart-box-outline', order: 3 },
+  summary_reports: { icon: 'mdi:file-chart-outline', order: 1 },
+  summary_worklogs: { icon: 'mdi:clock-time-four-outline', order: 2 },
+
+  // 辅助
   qa: { icon: 'mdi:comment-question-outline', order: 4 },
-  reports: { icon: 'mdi:file-chart-outline', order: 5 },
-  projects: { icon: 'mdi:folder-multiple-outline', order: 6 },
-  settings: { icon: 'mdi:cog-outline', order: 7 },
+
+  // 系统管理
+  settings: { icon: 'mdi:cog-outline', order: 5 },
   settings_tag: { order: 1 },
   settings_user: { order: 2 },
   settings_ai: { order: 3 },
+
+  // 文档导入是偶发操作，不占一级菜单：入口在「记录台账」的工具栏，
+  // 进来之后左侧菜单仍然停在"记录台账"上（和详情页一个用法）。
+  documents: { hideInMenu: true, activeMenu: 'records_ledger' },
   // 记录详情从台账点进来，不占菜单位置；进入后让"记录台账"保持选中。
   // 文件是 views/item/[id].vue，框架按"目录名即路由名"生成 item + /item/:id，
   // 所以这里给 item 挂 hideInMenu，别再拆一个 detail 目录，否则会多出一层点不动的分组。
-  item: { hideInMenu: true, activeMenu: 'ledger' }
+  item: { hideInMenu: true, activeMenu: 'records_ledger' }
 };
 
 export function setupElegantRouter() {

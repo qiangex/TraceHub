@@ -1,0 +1,393 @@
+"""工时（人天）的增删改查、汇总与上报清单。
+
+口径只有一个：**人天**。汇总按月份、按人、按项目三个维度切，
+上报清单按记录聚合成「做了什么 + 多少人天」，这是交给领导看的那一份。
+"""
+
+import csv
+import io
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from fastapi import HTTPException, status
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models import Item, Project, User, Worklog
+from app.models.enums import WORKLOG_KIND_LABELS, WorklogKind
+from app.schemas.worklog import WorklogCreate, WorklogUpdate
+from app.services import item_service
+
+# 明细一次最多导出/列出多少条，和记录导出上限保持一个量级
+EXPORT_LIMIT = 5000
+
+
+@dataclass
+class WorklogFilters:
+    """报工筛选条件。全部可选，组合即筛选器。"""
+
+    user_id: int | None = None
+    item_id: int | None = None
+    project_id: int | None = None
+    kind: str | None = None
+    date_from: date | None = None
+    date_to: date | None = None
+    month: str | None = None
+
+
+def month_bounds(month: str) -> tuple[date, date]:
+    """把 `2026-04` 解析成 [2026-04-01, 2026-04-30]。格式不对就报 400。"""
+    try:
+        year, mon = (int(part) for part in month.split("-", 1))
+        start = date(year, mon, 1)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="月份格式应为 YYYY-MM") from exc
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return start, end
+
+
+def period_bounds(
+    date_from: date | None,
+    date_to: date | None,
+    month: str | None,
+) -> tuple[date | None, date | None]:
+    """把 month 与显式的起止日期归一到同一对区间。"""
+    if month:
+        return month_bounds(month)
+    return date_from, date_to
+
+
+def apply_filters(stmt: Select, filters: WorklogFilters) -> Select:
+    if filters.user_id is not None:
+        stmt = stmt.where(Worklog.user_id == filters.user_id)
+    if filters.item_id is not None:
+        stmt = stmt.where(Worklog.item_id == filters.item_id)
+    if filters.project_id is not None:
+        stmt = stmt.where(Worklog.item_id.in_(select(Item.id).where(Item.project_id == filters.project_id)))
+    if filters.kind:
+        stmt = stmt.where(Worklog.kind == filters.kind)
+
+    start, end = period_bounds(filters.date_from, filters.date_to, filters.month)
+    if start is not None:
+        stmt = stmt.where(Worklog.work_date >= start)
+    if end is not None:
+        stmt = stmt.where(Worklog.work_date <= end)
+    return stmt
+
+
+def _base_query(filters: WorklogFilters) -> Select:
+    stmt = select(Worklog).options(selectinload(Worklog.item))
+    return apply_filters(stmt, filters)
+
+
+def list_worklogs(
+    db: Session, filters: WorklogFilters, page: int = 1, page_size: int = 20
+) -> tuple[list[Worklog], int]:
+    total = db.execute(
+        apply_filters(select(func.count(Worklog.id)), filters)
+    ).scalar_one()
+    stmt = (
+        _base_query(filters)
+        .order_by(Worklog.work_date.desc(), Worklog.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return list(db.execute(stmt).unique().scalars()), total
+
+
+def fetch_all(db: Session, filters: WorklogFilters, limit: int = EXPORT_LIMIT) -> list[Worklog]:
+    stmt = _base_query(filters).order_by(Worklog.work_date.desc(), Worklog.id.desc()).limit(limit)
+    return list(db.execute(stmt).unique().scalars())
+
+
+def get_worklog(db: Session, worklog_id: int) -> Worklog:
+    worklog = db.get(Worklog, worklog_id)
+    if worklog is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="报工记录不存在")
+    return worklog
+
+
+def create_worklog(db: Session, payload: WorklogCreate, actor: User) -> Worklog:
+    item_service.get_item(db, payload.item_id)
+    data = payload.model_dump()
+    # 不指定报工人就记在当前登录人头上，这是最常用的场景
+    data["user_id"] = payload.user_id or actor.id
+    worklog = Worklog(**data)
+    db.add(worklog)
+    db.commit()
+    db.refresh(worklog)
+    return worklog
+
+
+def update_worklog(db: Session, worklog: Worklog, payload: WorklogUpdate, actor: User) -> Worklog:
+    data = payload.model_dump(exclude_unset=True)
+    for field_name, value in data.items():
+        setattr(worklog, field_name, value)
+    db.commit()
+    db.refresh(worklog)
+    return worklog
+
+
+def delete_worklog(db: Session, worklog: Worklog) -> None:
+    db.delete(worklog)
+    db.commit()
+
+
+def _round(value: object) -> float:
+    return float(round(Decimal(str(value or 0)), 2))
+
+
+def _group_rows(db: Session, filters: WorklogFilters, label_expr, key_expr) -> list[dict]:
+    """按某个维度汇总：合计人天、报工笔数、涉及记录数。"""
+    stmt = apply_filters(
+        select(
+            key_expr.label("key"),
+            label_expr.label("label"),
+            func.coalesce(func.sum(Worklog.days), 0).label("days"),
+            func.count(Worklog.id).label("count"),
+            func.count(func.distinct(Worklog.item_id)).label("item_count"),
+        ),
+        filters,
+    ).group_by(key_expr, label_expr)
+    rows = db.execute(stmt).all()
+    return [
+        {
+            "key": str(row.key) if row.key is not None else "",
+            "label": row.label or "未归类",
+            "days": _round(row.days),
+            "count": int(row.count),
+            "item_count": int(row.item_count),
+        }
+        for row in rows
+    ]
+
+
+def summary(db: Session, filters: WorklogFilters) -> dict:
+    """按月份 / 按人 / 按项目三个维度汇总。"""
+    total_days = db.execute(apply_filters(select(func.coalesce(func.sum(Worklog.days), 0)), filters)).scalar_one()
+    total_count = db.execute(apply_filters(select(func.count(Worklog.id)), filters)).scalar_one()
+    item_count = db.execute(
+        apply_filters(select(func.count(func.distinct(Worklog.item_id))), filters)
+    ).scalar_one()
+
+    month_expr = func.to_char(Worklog.work_date, "YYYY-MM")
+    by_month = _group_rows(db, filters, month_expr, month_expr)
+    for row in by_month:
+        row["label"] = _month_label(row["key"])
+    by_month.sort(key=lambda row: row["key"], reverse=True)
+
+    user_stmt = (
+        select(
+            Worklog.user_id.label("key"),
+            func.coalesce(User.display_name, "未指派").label("label"),
+            func.coalesce(func.sum(Worklog.days), 0).label("days"),
+            func.count(Worklog.id).label("count"),
+            func.count(func.distinct(Worklog.item_id)).label("item_count"),
+        )
+        .select_from(Worklog)
+        .outerjoin(User, User.id == Worklog.user_id)
+    )
+    user_stmt = apply_filters(user_stmt, filters).group_by(Worklog.user_id, User.display_name)
+    by_user = sorted(
+        (
+            {
+                "key": str(row.key) if row.key is not None else "",
+                "label": row.label or "未指派",
+                "days": _round(row.days),
+                "count": int(row.count),
+                "item_count": int(row.item_count),
+            }
+            for row in db.execute(user_stmt).all()
+        ),
+        key=lambda row: row["days"],
+        reverse=True,
+    )
+
+    project_stmt = (
+        select(
+            Item.project_id.label("key"),
+            func.coalesce(Project.name, "未归类").label("label"),
+            func.coalesce(func.sum(Worklog.days), 0).label("days"),
+            func.count(Worklog.id).label("count"),
+            func.count(func.distinct(Worklog.item_id)).label("item_count"),
+        )
+        .select_from(Worklog)
+        .join(Item, Item.id == Worklog.item_id)
+        .outerjoin(Project, Project.id == Item.project_id)
+    )
+    project_stmt = apply_filters(project_stmt, filters).group_by(Item.project_id, Project.name)
+    by_project = sorted(
+        (
+            {
+                "key": str(row.key) if row.key is not None else "",
+                "label": row.label or "未归类",
+                "days": _round(row.days),
+                "count": int(row.count),
+                "item_count": int(row.item_count),
+            }
+            for row in db.execute(project_stmt).all()
+        ),
+        key=lambda row: row["days"],
+        reverse=True,
+    )
+
+    return {
+        "total_days": _round(total_days),
+        "total_count": int(total_count),
+        "item_count": int(item_count),
+        "by_month": by_month,
+        "by_user": by_user,
+        "by_project": by_project,
+    }
+
+
+def _month_label(value: str) -> str:
+    """2026-04 → 2026年4月。"""
+    try:
+        year, mon = value.split("-")
+        return f"{year}年{int(mon)}月"
+    except (ValueError, AttributeError):
+        return value
+
+
+def report(
+    db: Session,
+    filters: WorklogFilters,
+    start: date | None = None,
+    end: date | None = None,
+    title: str | None = None,
+) -> dict:
+    """生成上报清单：按人分组、组内按记录聚合成「做了什么 + 多少人天」。"""
+    worklogs = fetch_all(db, filters)
+    if not worklogs:
+        return {
+            "start": start,
+            "end": end,
+            "total_days": 0.0,
+            "total_items": 0,
+            "groups": [],
+            "text": "本区间没有报工记录。",
+        }
+
+    grouped: dict[int | None, dict] = {}
+    for worklog in worklogs:
+        person = grouped.setdefault(
+            worklog.user_id,
+            {"user": worklog.user, "days": Decimal("0"), "entries": {}},
+        )
+        person["days"] += worklog.days
+        entry = person["entries"].setdefault(
+            worklog.item_id,
+            {
+                "item_id": worklog.item_id,
+                "code": worklog.item_code,
+                "title": worklog.item_title,
+                "project_name": worklog.item.project.name if worklog.item and worklog.item.project else None,
+                "days": Decimal("0"),
+                "worklog_count": 0,
+                "last_work_date": worklog.work_date,
+            },
+        )
+        entry["days"] += worklog.days
+        entry["worklog_count"] += 1
+        entry["last_work_date"] = max(entry["last_work_date"], worklog.work_date)
+
+    groups = []
+    for person in grouped.values():
+        entries = sorted(person["entries"].values(), key=lambda item: item["last_work_date"], reverse=True)
+        groups.append(
+            {
+                "user": person["user"],
+                "days": _round(person["days"]),
+                "entries": [
+                    {**entry, "days": _round(entry["days"])}
+                    for entry in entries
+                ],
+            }
+        )
+    groups.sort(key=lambda group: group["days"], reverse=True)
+
+    total_days = _round(sum((group["days"] for group in groups), 0))
+    total_items = len({worklog.item_id for worklog in worklogs})
+    return {
+        "start": start,
+        "end": end,
+        "total_days": total_days,
+        "total_items": total_items,
+        "groups": groups,
+        "text": render_report_text(groups, total_days, start, end, title),
+    }
+
+
+def render_report_text(
+    groups: list[dict],
+    total_days: float,
+    start: date | None,
+    end: date | None,
+    title: str | None = None,
+) -> str:
+    """把上报清单渲染成可直接复制的 Markdown。"""
+    heading = title or (f"{_month_label(start.strftime('%Y-%m'))}工时上报" if start else "工时上报")
+    lines = [f"# {heading}", ""]
+    if start and end:
+        lines.append(f"统计区间：{start} ~ {end}，合计 {total_days} 人天。")
+    else:
+        lines.append(f"合计 {total_days} 人天。")
+    lines.append("")
+
+    for group in groups:
+        name = group["user"].display_name if group["user"] else "未指派"
+        lines.append(f"## {name}（{group['days']} 人天）")
+        for index, entry in enumerate(group["entries"], start=1):
+            project = f"〔{entry['project_name']}〕" if entry["project_name"] else ""
+            lines.append(f"{index}、{project}{entry['title']}（{entry['days']} 人天，{entry['code']}）")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+# (表头, 取值函数)
+CSV_COLUMNS = [
+    ("报工日期", lambda log: log.work_date.isoformat()),
+    ("月份", lambda log: log.work_date.strftime("%Y-%m")),
+    ("报工人", lambda log: log.user.display_name if log.user else ""),
+    ("记录编号", lambda log: log.item_code),
+    ("工作内容", lambda log: log.item_title),
+    ("项目", lambda log: log.item.project.name if log.item and log.item.project else "未归类"),
+    ("人天", lambda log: f"{float(log.days):g}"),
+    ("类别", lambda log: WORKLOG_KIND_LABELS.get(log.kind, log.kind)),
+    ("说明", lambda log: log.note or ""),
+]
+
+
+def to_csv(worklogs: list[Worklog]) -> bytes:
+    """CSV 字节流，带 UTF-8 BOM —— 和记录导出同一套写法，Excel 直接打开不乱码。"""
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow([header for header, _getter in CSV_COLUMNS])
+    for worklog in worklogs:
+        writer.writerow([str(getter(worklog)) for _header, getter in CSV_COLUMNS])
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def csv_filename(prefix: str = "worklog") -> str:
+    return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M')}.csv"
+
+
+__all__ = [
+    "EXPORT_LIMIT",
+    "WorklogFilters",
+    "WorklogKind",
+    "create_worklog",
+    "csv_filename",
+    "delete_worklog",
+    "fetch_all",
+    "get_worklog",
+    "list_worklogs",
+    "month_bounds",
+    "period_bounds",
+    "report",
+    "summary",
+    "to_csv",
+    "update_worklog",
+]

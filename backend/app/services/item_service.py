@@ -199,6 +199,7 @@ TRACKED_FIELDS = (
     "assignee_id",
     "priority",
     "due_date",
+    "estimated_days",
     "external_ref",
 )
 
@@ -214,6 +215,7 @@ FIELD_LABELS = {
     "assignee_id": "负责人",
     "priority": "优先级",
     "due_date": "截止日期",
+    "estimated_days": "估点",
     "external_ref": "外部编号",
     "status": "状态",
     "tags": "标签",

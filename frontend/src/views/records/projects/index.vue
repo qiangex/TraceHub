@@ -35,6 +35,11 @@ const metrics = computed(() => {
   ];
 });
 
+/** 概览数字跟着语义色走，超期那项才显红 */
+function metricTone(tone: 'primary' | 'danger') {
+  return tone === 'danger' ? 'text-danger' : 'text-ink';
+}
+
 function ownerName(projectId: number) {
   return projects.value.find(entry => entry.id === projectId)?.owner?.display_name ?? '-';
 }
@@ -93,7 +98,15 @@ onMounted(load);
 
 <template>
   <div class="flex flex-col">
-    <PageHeader title="项目管理" subtitle="按项目看还有多少记录没闭环，点名称直接筛出该项目的记录">
+    <PageHeader>
+      <template #left>
+        <div class="flex flex-wrap items-center gap-x-14px gap-y-6px text-12px text-muted">
+          <span v-for="metric in metrics" :key="metric.label" class="flex items-baseline gap-5px">
+            <span class="text-15px font-600 tabular-nums" :class="metricTone(metric.tone)">{{ metric.value }}</span>
+            {{ metric.label }}
+          </span>
+        </div>
+      </template>
       <template #actions>
         <NButton type="primary" @click="openCreate">
           <template #icon><SvgIcon icon="mdi:plus" /></template>
@@ -102,68 +115,67 @@ onMounted(load);
       </template>
     </PageHeader>
 
-    <div class="grid gap-16px sm:grid-cols-3">
-      <MetricCard v-for="metric in metrics" :key="metric.label" v-bind="metric" />
-    </div>
-
     <NSpin :show="loading">
       <p
         v-if="!summaries.length && !loading"
-        class="mt-16px mb-0 rd-10px border border-dashed border-line py-80px text-center text-14px text-muted"
+        class="m-0 rd-10px border border-dashed border-line py-80px text-center text-14px text-muted"
       >
         还没有项目，先建一个
       </p>
 
-      <div v-else class="card mt-16px overflow-hidden">
-        <div
-          class="th-project-grid items-center gap-16px border-b border-line bg-sunken px-20px py-10px text-12px font-600 text-ink-soft"
-        >
-          <span>项目</span>
-          <span class="text-right">未闭环</span>
-          <span class="text-right">已超期</span>
-          <span>负责人</span>
-          <span class="text-right">操作</span>
-        </div>
-
-        <div
-          v-for="summary in summaries"
-          :key="summary.project_id ?? summary.name"
-          class="th-project-grid items-center gap-16px border-b border-line px-20px py-14px transition-colors last:border-b-0 hover:bg-sunken"
-        >
-          <div class="min-w-0">
-            <RouterLink
-              v-if="summary.project_id"
-              class="text-14px font-500 text-ink transition-colors hover:text-primary"
-              :to="{ name: 'ledger', query: { project_id: summary.project_id } }"
-            >
-              {{ summary.name }}
-            </RouterLink>
-            <span v-else class="text-14px font-500 text-ink">{{ summary.name }}</span>
-            <div class="mt-4px flex flex-wrap items-center gap-8px text-12px text-muted">
-              <span v-if="summary.project_id">共 {{ summary.total }} 条</span>
-              <span v-if="summary.stale" class="text-warn">停滞 {{ summary.stale }}</span>
-            </div>
-          </div>
-
-          <div class="text-right text-14px font-600 tabular-nums text-ink">{{ openCount(summary) }}</div>
+      <!-- 列宽固定，窄屏在卡片内横向滚（和台账的表格一个用法），不把整页撑出横向滚动 -->
+      <div v-else class="card overflow-x-auto">
+        <div class="min-w-560px">
           <div
-            class="text-right text-14px tabular-nums"
-            :class="summary.overdue ? 'font-600 text-danger' : 'text-muted'"
+            class="th-project-grid items-center gap-16px border-b border-line bg-sunken px-20px py-10px text-12px font-600 text-ink-soft"
           >
-            {{ summary.overdue || '-' }}
+            <span>项目</span>
+            <span class="text-right">未闭环</span>
+            <span class="text-right">已超期</span>
+            <span>负责人</span>
+            <span class="text-right">操作</span>
           </div>
-          <div class="truncate text-12px text-muted">{{ ownerName(summary.project_id) }}</div>
 
-          <div class="flex justify-end gap-4px">
-            <template v-if="summary.project_id">
-              <NButton size="small" quaternary title="编辑" @click="openEdit(summary)">
-                <template #icon><SvgIcon icon="mdi:pencil-outline" /></template>
-              </NButton>
-              <NButton size="small" quaternary type="error" title="删除" @click="remove(summary)">
-                <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
-              </NButton>
-            </template>
-            <span v-else class="text-12px text-muted">未归类</span>
+          <div
+            v-for="summary in summaries"
+            :key="summary.project_id ?? summary.name"
+            class="th-project-grid items-center gap-16px border-b border-line px-20px py-14px transition-colors last:border-b-0 hover:bg-sunken"
+          >
+            <div class="min-w-0">
+              <RouterLink
+                v-if="summary.project_id"
+                class="text-14px font-500 text-ink transition-colors hover:text-primary"
+                :to="{ name: 'records_ledger', query: { project_id: summary.project_id } }"
+              >
+                {{ summary.name }}
+              </RouterLink>
+              <span v-else class="text-14px font-500 text-ink">{{ summary.name }}</span>
+              <div class="mt-4px flex flex-wrap items-center gap-8px text-12px text-muted">
+                <span v-if="summary.project_id">共 {{ summary.total }} 条</span>
+                <span v-if="summary.stale" class="text-warn">停滞 {{ summary.stale }}</span>
+              </div>
+            </div>
+
+            <div class="text-right text-14px font-600 tabular-nums text-ink">{{ openCount(summary) }}</div>
+            <div
+              class="text-right text-14px tabular-nums"
+              :class="summary.overdue ? 'font-600 text-danger' : 'text-muted'"
+            >
+              {{ summary.overdue || '-' }}
+            </div>
+            <div class="truncate text-12px text-muted">{{ ownerName(summary.project_id) }}</div>
+
+            <div class="flex justify-end gap-4px">
+              <template v-if="summary.project_id">
+                <NButton size="small" quaternary title="编辑" @click="openEdit(summary)">
+                  <template #icon><SvgIcon icon="mdi:pencil-outline" /></template>
+                </NButton>
+                <NButton size="small" quaternary type="error" title="删除" @click="remove(summary)">
+                  <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
+                </NButton>
+              </template>
+              <span v-else class="text-12px text-muted">未归类</span>
+            </div>
           </div>
         </div>
       </div>

@@ -166,19 +166,23 @@ const routeMap: RouteMap = {
   "403": "/403",
   "404": "/404",
   "500": "/500",
-  "board": "/board",
+  "documents": "/documents",
   "iframe-page": "/iframe-page/:url",
   "inbox": "/inbox",
   "item": "/item/:id",
-  "ledger": "/ledger",
   "login": "/login/:module(pwd-login)?",
-  "projects": "/projects",
   "qa": "/qa",
-  "reports": "/reports",
+  "records": "/records",
+  "records_board": "/records/board",
+  "records_ledger": "/records/ledger",
+  "records_projects": "/records/projects",
   "settings": "/settings",
   "settings_ai": "/settings/ai",
   "settings_tag": "/settings/tag",
-  "settings_user": "/settings/user"
+  "settings_user": "/settings/user",
+  "summary": "/summary",
+  "summary_reports": "/summary/reports",
+  "summary_worklogs": "/summary/worklogs"
 };
 
 /**

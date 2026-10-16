@@ -40,14 +40,14 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
-    name: 'board',
-    path: '/board',
-    component: 'layout.base$view.board',
+    name: 'documents',
+    path: '/documents',
+    component: 'layout.base$view.documents',
     meta: {
-      title: 'board',
-      i18nKey: 'route.board',
-      icon: 'mdi:view-column-outline',
-      order: 3
+      title: 'documents',
+      i18nKey: 'route.documents',
+      hideInMenu: true,
+      activeMenu: 'records_ledger'
     }
   },
   {
@@ -83,18 +83,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'item',
       i18nKey: 'route.item',
       hideInMenu: true,
-      activeMenu: 'ledger'
-    }
-  },
-  {
-    name: 'ledger',
-    path: '/ledger',
-    component: 'layout.base$view.ledger',
-    meta: {
-      title: 'ledger',
-      i18nKey: 'route.ledger',
-      icon: 'mdi:format-list-bulleted-square',
-      order: 2
+      activeMenu: 'records_ledger'
     }
   },
   {
@@ -110,17 +99,6 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
-    name: 'projects',
-    path: '/projects',
-    component: 'layout.base$view.projects',
-    meta: {
-      title: 'projects',
-      i18nKey: 'route.projects',
-      icon: 'mdi:folder-multiple-outline',
-      order: 6
-    }
-  },
-  {
     name: 'qa',
     path: '/qa',
     component: 'layout.base$view.qa',
@@ -132,15 +110,50 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
-    name: 'reports',
-    path: '/reports',
-    component: 'layout.base$view.reports',
+    name: 'records',
+    path: '/records',
+    component: 'layout.base',
     meta: {
-      title: 'reports',
-      i18nKey: 'route.reports',
-      icon: 'mdi:file-chart-outline',
-      order: 5
-    }
+      title: 'records',
+      i18nKey: 'route.records',
+      icon: 'mdi:inbox-arrow-down-outline',
+      order: 2
+    },
+    children: [
+      {
+        name: 'records_board',
+        path: '/records/board',
+        component: 'view.records_board',
+        meta: {
+          title: 'records_board',
+          i18nKey: 'route.records_board',
+          icon: 'mdi:view-column-outline',
+          order: 3
+        }
+      },
+      {
+        name: 'records_ledger',
+        path: '/records/ledger',
+        component: 'view.records_ledger',
+        meta: {
+          title: 'records_ledger',
+          i18nKey: 'route.records_ledger',
+          icon: 'mdi:format-list-bulleted-square',
+          order: 2
+        }
+      },
+      {
+        name: 'records_projects',
+        path: '/records/projects',
+        component: 'view.records_projects',
+        meta: {
+          title: 'records_projects',
+          i18nKey: 'route.records_projects',
+          icon: 'mdi:folder-multiple-outline',
+          order: 1
+        }
+      }
+    ]
   },
   {
     name: 'settings',
@@ -180,6 +193,41 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'settings_user',
           i18nKey: 'route.settings_user',
+          order: 2
+        }
+      }
+    ]
+  },
+  {
+    name: 'summary',
+    path: '/summary',
+    component: 'layout.base',
+    meta: {
+      title: 'summary',
+      i18nKey: 'route.summary',
+      icon: 'mdi:chart-box-outline',
+      order: 3
+    },
+    children: [
+      {
+        name: 'summary_reports',
+        path: '/summary/reports',
+        component: 'view.summary_reports',
+        meta: {
+          title: 'summary_reports',
+          i18nKey: 'route.summary_reports',
+          icon: 'mdi:file-chart-outline',
+          order: 1
+        }
+      },
+      {
+        name: 'summary_worklogs',
+        path: '/summary/worklogs',
+        component: 'view.summary_worklogs',
+        meta: {
+          title: 'summary_worklogs',
+          i18nKey: 'route.summary_worklogs',
+          icon: 'mdi:clock-time-four-outline',
           order: 2
         }
       }

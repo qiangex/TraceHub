@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue';
+import { h, onMounted, ref } from 'vue';
 import { NButton } from 'naive-ui';
 import { useLoading } from '@sa/hooks';
-import { createTag, deleteTag, fetchTags } from '@/service/api';
+import { deleteTag, fetchTags } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import TagFormDialog from './modules/tag-form-dialog.vue';
 
 /**
  * 标签管理：给记录打标签，方便按主题检索。
  *
  * 标签是共用字典，增删之后 metaStore 要强制刷新，否则其他页面的下拉还是旧的。
+ * 新建 / 编辑收在弹窗里，页面只留列表和右上角一个按钮。
  */
 const metaStore = useMetaStore();
 const { loading, startLoading, endLoading } = useLoading();
 
 const tags = ref<Api.Tag.ListItem[]>([]);
-const form = reactive({ name: '', color: '#2563eb' });
+const formVisible = ref(false);
+const editing = ref<Api.Tag.ListItem | null>(null);
 
 async function load() {
   startLoading();
@@ -36,21 +39,14 @@ function rowKey(row: Api.Tag.ListItem) {
   return row.id;
 }
 
-async function create() {
-  const name = form.name.trim();
+function openCreate() {
+  editing.value = null;
+  formVisible.value = true;
+}
 
-  if (!name) {
-    window.$message?.warning('请填写标签名');
-    return;
-  }
-
-  const { error } = await createTag({ name, color: form.color });
-
-  if (error) return;
-
-  window.$message?.success('已创建');
-  form.name = '';
-  await refreshAll();
+function openEdit(tag: Api.Tag.ListItem) {
+  editing.value = tag;
+  formVisible.value = true;
 }
 
 function remove(tag: Api.Tag.ListItem) {
@@ -90,14 +86,21 @@ const columns: NaiveUI.TableColumn<Api.Tag.ListItem>[] = [
   {
     title: '操作',
     key: 'actions',
-    width: 80,
+    width: 110,
     align: 'right',
     render: row =>
-      h(
-        NButton,
-        { size: 'small', quaternary: true, type: 'error', title: '删除', onClick: () => remove(row) },
-        { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-      )
+      h('div', { class: 'flex justify-end gap-4px' }, [
+        h(
+          NButton,
+          { size: 'small', quaternary: true, title: '编辑', onClick: () => openEdit(row) },
+          { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
+        ),
+        h(
+          NButton,
+          { size: 'small', quaternary: true, type: 'error', title: '删除', onClick: () => remove(row) },
+          { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
+        )
+      ])
   }
 ];
 
@@ -106,20 +109,20 @@ onMounted(load);
 
 <template>
   <div class="flex flex-col">
-    <PageHeader title="标签管理" subtitle="给记录打标签，方便按主题检索" />
-
-    <div class="card-pad">
-      <div class="mb-16px flex flex-wrap items-center gap-10px">
-        <NInput v-model:value="form.name" class="w-200px" placeholder="标签名" maxlength="20" />
-        <NColorPicker v-model:value="form.color" :show-alpha="false" :modes="['hex']" class="w-120px" />
-        <NButton type="primary" @click="create">
+    <PageHeader>
+      <template #actions>
+        <NButton type="primary" @click="openCreate">
           <template #icon><SvgIcon icon="mdi:plus" /></template>
           新建标签
         </NButton>
-      </div>
+      </template>
+    </PageHeader>
 
-      <NDataTable size="small" :columns="columns" :data="tags" :loading="loading" :row-key="rowKey" />
+    <div class="card overflow-hidden">
+      <NDataTable size="small" :bordered="false" :columns="columns" :data="tags" :loading="loading" :row-key="rowKey" />
     </div>
+
+    <TagFormDialog v-model:visible="formVisible" :tag="editing" @saved="refreshAll" />
   </div>
 </template>
 

@@ -1,0 +1,133 @@
+"""工时（人天）报工：明细、汇总、上报清单与导出。"""
+
+from app.core.security import hash_password
+from app.models import User, UserRole
+
+API = "/api/v1/worklogs"
+
+
+def _create_item(client, headers, **overrides) -> dict:
+    payload = {"title": "示例需求", "type": "requirement", **overrides}
+    response = client.post("/api/v1/items", json=payload, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _add_worklog(client, headers, item_id: int, days: float, work_date: str, **overrides):
+    payload = {"item_id": item_id, "work_date": work_date, "days": days, **overrides}
+    response = client.post(API, json=payload, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_create_and_list_worklog(client, auth_headers):
+    item = _create_item(client, auth_headers, estimated_days=3)
+    created = _add_worklog(client, auth_headers, item["id"], 1.5, "2026-04-10", note="联调")
+
+    assert created["days"] == 1.5
+    assert created["item_code"] == item["code"]
+    assert created["item_title"] == item["title"]
+    assert created["kind"] == "actual"
+    assert created["user"]["username"] == "admin"
+
+    listed = client.get(API, headers=auth_headers).json()
+    assert listed["total"] == 1
+    assert listed["items"][0]["id"] == created["id"]
+
+
+def test_worklog_filters_by_month_and_item(client, auth_headers):
+    item = _create_item(client, auth_headers)
+    _add_worklog(client, auth_headers, item["id"], 2, "2026-03-31")
+    _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-01")
+
+    april = client.get(API, params={"month": "2026-04"}, headers=auth_headers).json()
+    assert april["total"] == 1
+    assert april["items"][0]["work_date"] == "2026-04-01"
+
+    by_item = client.get(API, params={"item_id": item["id"]}, headers=auth_headers).json()
+    assert by_item["total"] == 2
+
+
+def test_summary_groups_by_month_user_and_project(client, auth_headers, db_session, admin_user, project):
+    other = User(
+        username="lisi",
+        display_name="李四",
+        role=UserRole.MEMBER,
+        hashed_password=hash_password("lisi123"),
+    )
+    db_session.add(other)
+    db_session.commit()
+    db_session.refresh(other)
+
+    item = _create_item(client, auth_headers, project_id=project.id)
+    _add_worklog(client, auth_headers, item["id"], 2, "2026-03-05")
+    _add_worklog(client, auth_headers, item["id"], 3, "2026-04-06")
+    _add_worklog(client, auth_headers, item["id"], 1.5, "2026-04-07", user_id=other.id)
+
+    summary = client.get(f"{API}/summary", headers=auth_headers).json()
+    assert summary["total_days"] == 6.5
+    assert summary["total_count"] == 3
+    assert summary["item_count"] == 1
+
+    by_user = {row["label"]: row["days"] for row in summary["by_user"]}
+    assert by_user == {"管理员": 5.0, "李四": 1.5}
+
+    by_month = {row["key"]: row["days"] for row in summary["by_month"]}
+    assert by_month == {"2026-03": 2.0, "2026-04": 4.5}
+    assert summary["by_month"][0]["label"] == "2026年4月"
+
+    by_project = {row["label"]: row["days"] for row in summary["by_project"]}
+    assert by_project == {project.name: 6.5}
+
+
+def test_report_and_csv_export(client, auth_headers):
+    item = _create_item(client, auth_headers, title="回收站加清空按钮")
+    _add_worklog(client, auth_headers, item["id"], 2, "2026-04-02")
+
+    report = client.get(f"{API}/report", params={"month": "2026-04"}, headers=auth_headers).json()
+    assert report["total_days"] == 2.0
+    assert report["total_items"] == 1
+    assert "回收站加清空按钮" in report["text"]
+    assert "2.0 人天" in report["text"]
+    assert report["groups"][0]["user"]["display_name"] == "管理员"
+    assert report["groups"][0]["entries"][0]["code"] == item["code"]
+
+    export = client.get(f"{API}/export", params={"month": "2026-04"}, headers=auth_headers)
+    assert export.status_code == 200
+    assert export.headers["content-type"].startswith("text/csv")
+    # UTF-8 BOM，Excel 直接打开不乱码
+    assert export.content.startswith(b"\xef\xbb\xbf")
+    body = export.content.decode("utf-8-sig")
+    assert "报工日期" in body
+    assert "回收站加清空按钮" in body
+
+
+def test_item_detail_exposes_estimate_and_actual(client, auth_headers):
+    item = _create_item(client, auth_headers, estimated_days=3)
+    _add_worklog(client, auth_headers, item["id"], 3.5, "2026-04-08")
+
+    detail = client.get(f"/api/v1/items/{item['id']}", headers=auth_headers).json()
+    assert detail["estimated_days"] == 3.0
+    assert detail["actual_days"] == 3.5
+    assert detail["worklog_count"] == 1
+
+
+def test_update_and_delete_worklog(client, auth_headers):
+    item = _create_item(client, auth_headers)
+    worklog = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-09")
+
+    updated = client.patch(f"{API}/{worklog['id']}", json={"days": 2.5}, headers=auth_headers)
+    assert updated.status_code == 200
+    assert updated.json()["days"] == 2.5
+
+    removed = client.delete(f"{API}/{worklog['id']}", headers=auth_headers)
+    assert removed.status_code == 204
+    assert client.get(API, headers=auth_headers).json()["total"] == 0
+
+
+def test_worklog_rejects_unknown_item_and_bad_month(client, auth_headers):
+    missing = client.post(API, json={"item_id": 9999, "work_date": "2026-04-01", "days": 1}, headers=auth_headers)
+    assert missing.status_code == 404
+
+    bad_month = client.get(API, params={"month": "2026/04"}, headers=auth_headers)
+    assert bad_month.status_code == 422

@@ -70,7 +70,18 @@ itemChangedBus.on(load);
 
 <template>
   <div class="h-full flex flex-col">
-    <PageHeader title="项目看板" subtitle="拖动卡片到其他列即可流转状态">
+    <PageHeader>
+      <template #left>
+        <NSelect
+          v-model:value="projectId"
+          class="w-180px"
+          size="small"
+          :options="metaStore.projectOptions"
+          placeholder="全部项目"
+          clearable
+        />
+        <NCheckbox v-model:checked="onlyOpen" size="small">只看未闭环</NCheckbox>
+      </template>
       <template #actions>
         <NButton type="primary" @click="openForm">
           <template #icon><SvgIcon icon="mdi:plus" /></template>
@@ -78,17 +89,6 @@ itemChangedBus.on(load);
         </NButton>
       </template>
     </PageHeader>
-
-    <div class="mb-16px flex flex-wrap items-center gap-12px">
-      <NSelect
-        v-model:value="projectId"
-        class="w-180px"
-        :options="metaStore.projectOptions"
-        placeholder="全部项目"
-        clearable
-      />
-      <NCheckbox v-model:checked="onlyOpen">只看未闭环</NCheckbox>
-    </div>
 
     <!-- content-class 让 NSpin 的内容容器跟着撑满，看板各列才能等高 -->
     <NSpin :show="loading" content-class="h-full">

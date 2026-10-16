@@ -7,12 +7,14 @@ from app.models.enums import (
     LogKind,
     Priority,
     UserRole,
+    WorklogKind,
 )
 from app.models.item import Item, item_tags
 from app.models.project import Project
 from app.models.tag import Tag
 from app.models.update_log import UpdateLog
 from app.models.user import User
+from app.models.worklog import Worklog
 
 __all__ = [
     "Attachment",
@@ -26,5 +28,7 @@ __all__ = [
     "UpdateLog",
     "User",
     "UserRole",
+    "Worklog",
+    "WorklogKind",
     "item_tags",
 ]

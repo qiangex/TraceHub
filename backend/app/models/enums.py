@@ -46,6 +46,17 @@ class LogKind(StrEnum):
     EXTERNAL = "external"  # 外部系统写入（IM / Git 等）
 
 
+class WorklogKind(StrEnum):
+    """报工类别。
+
+    actual 是正常报工；adjust 用于事后修正（报错了冲掉或补齐），
+    保留在明细里可追溯，统计时一并计入。
+    """
+
+    ACTUAL = "actual"  # 实际报工
+    ADJUST = "adjust"  # 事后调整
+
+
 # 中文展示名，供前端与导出复用
 ITEM_TYPE_LABELS = {
     ItemType.REQUIREMENT: "需求",
@@ -62,6 +73,11 @@ ITEM_STATUS_LABELS = {
 }
 
 PRIORITY_LABELS = {Priority.HIGH: "高", Priority.MEDIUM: "中", Priority.LOW: "低"}
+
+WORKLOG_KIND_LABELS = {
+    WorklogKind.ACTUAL: "实际报工",
+    WorklogKind.ADJUST: "事后调整",
+}
 
 # 视为"已结束"的状态
 CLOSED_STATUSES = {ItemStatus.DONE, ItemStatus.WONT_DO}

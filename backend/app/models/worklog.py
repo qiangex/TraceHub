@@ -1,0 +1,47 @@
+"""工时（人天）报工。
+
+单位是**人天**，不是小时 —— 需求文档、问题记录、工作量评估表里一律按天给量
+（`【4天】`、`（0.5天）`、`工作量（人天）`），所以系统只存人天，支持 0.5 这样的半日。
+
+为什么是独立表而不是记录上的一个字段：同一件事会跨月、分批上报，
+上报又必须能按月份落账，所以每次报工都要能落到具体日期上。
+"""
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import Date, ForeignKey, Index, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin
+from app.models.enums import WorklogKind
+
+
+class Worklog(Base, TimestampMixin):
+    __tablename__ = "worklogs"
+    __table_args__ = (
+        Index("ix_worklogs_user_date", "user_id", "work_date"),
+        Index("ix_worklogs_work_date", "work_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    work_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # 人天，精度到 0.5（半日）
+    days: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default=WorklogKind.ACTUAL, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    item = relationship("Item", back_populates="worklogs")
+    user = relationship("User", lazy="joined")
+
+    @property
+    def item_code(self) -> str:
+        """连带把记录编号带出来，省得前端为一行报工再查一次记录。"""
+        return self.item.code if self.item else ""
+
+    @property
+    def item_title(self) -> str:
+        return self.item.title if self.item else ""
