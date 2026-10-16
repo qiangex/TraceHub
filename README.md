@@ -47,35 +47,80 @@
 
 ## 启动
 
-### 后端
+仓库根目录有 `Makefile`，日常三条命令（库、后端、前端各占一个终端窗口）：
 
 ```bash
-# 先起数据库（PostgreSQL 16 + pgvector，宿主端口 55432）
-docker compose up -d postgres
+make db      # 起数据库并等到 healthy（PostgreSQL 16 + pgvector，宿主 55432）
+make api     # 起后端 http://127.0.0.1:18080
+make web     # 起前端 http://localhost:9527
+```
 
+首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 写入演示数据）。`make help` 列出全部命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `make setup` | 首次准备：起库 + 装依赖 + 建表 + 演示数据 |
+| `make db` / `make db-stop` | 起数据库并等到 healthy / 停数据库（数据保留在具名卷里） |
+| `make api` / `make web` | 起后端 18080（带 `--reload`）/ 起前端 9527 |
+| `make migrate` / `make seed` | 建表升级 / 写入演示数据 |
+| `make test` / `make lint` | 后端测试（PG 测试库 `tracehub_test`）/ 后端 ruff 检查 |
+
+`make` 只是把官方命令包了一层，参数都写在 `Makefile` 里，`make -n <目标>` 能看到实际执行什么。
+不想用 make，或者要自己调参数，照下面的手动命令来；**每段都标了在哪个目录跑**，别混着复制。
+
+### 1. 数据库（在仓库根目录）
+
+```bash
+docker compose up -d postgres     # PostgreSQL 16 + pgvector，映射到宿主 55432
+docker compose ps                 # 看状态，healthy 即可
+```
+
+起一次就常驻，重启电脑后再执行一遍这条命令即可。`docker compose stop postgres` 只是停容器，数据保留。
+
+### 2. 后端（在 backend/）
+
+首次准备，只做一次：
+
+```bash
 cd backend
-cp .env.example .env              # 按需修改，默认连 127.0.0.1:55432 的 tracehub 库
-uv sync                           # 安装依赖
+cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
+uv sync                           # 安装依赖（Python 3.12+ 与 uv 需先装好）
 uv run alembic upgrade head       # 建表
-uv run python -m app.seed         # 可选：写入演示数据
+uv run python -m app.seed         # 可选：写入管理员和 4 条演示数据
+```
+
+日常启动，每次就这一条：
+
+```bash
+cd backend
 uv run uvicorn app.main:app --reload --port 18080
 ```
 
-接口文档：<http://127.0.0.1:18080/docs>
+接口文档 <http://127.0.0.1:18080/docs>，健康检查 <http://127.0.0.1:18080/health>。
+默认账号 `admin` / `admin123`（**上线前务必修改**）。
 
-默认账号：`admin` / `admin123`（**上线前务必修改**）。
+### 3. 前端（在 frontend/）
 
-### 前端
+首次准备，只做一次：
 
 ```bash
 cd frontend
-npx -y pnpm@12.10.1 install   # 必须用项目声明的 pnpm 版本，pnpm 10 会装出错误的依赖图
+npx -y pnpm@12.10.1 install       # 必须用项目声明的 pnpm 版本，pnpm 10 会装出错误的依赖图
+```
+
+日常启动，每次就这一条：
+
+```bash
+cd frontend
 pnpm dev
 ```
 
 打开 <http://localhost:9527>。开发期 Vite 已把 `/api` 代理到 `127.0.0.1:18080`，无需处理跨域。
 
-### 生产（Docker）
+### 生产部署（Docker，整栈一把起）
+
+开发时用上面的第 1～3 步，走不到这里；这套是给服务器用的，库和 API 都在容器里跑，前端另有静态托管。
+在仓库根目录执行：
 
 ```bash
 cp .env.example .env                 # API 容器要求 SECRET_KEY / INGEST_TOKEN 必填

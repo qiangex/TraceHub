@@ -13,15 +13,28 @@ TraceHub 的 API 服务：**FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic**�
 
 需要 Python **3.12+** 与 [uv](https://docs.astral.sh/uv/)。
 
-```bash
-# 在仓库根目录：起数据库（容器名 tracehub-postgres，宿主端口 55432）
-docker compose up -d postgres
+仓库根目录有 make 入口：`make db` 起库、`make api` 起后端（`make help` 看全部）。
+下面是不用 make 时的手动命令，**两段的执行目录不同**。
 
-cd backend
-cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库
+先起数据库（**在仓库根目录执行**，容器名 `tracehub-postgres`，宿主端口 55432）：
+
+```bash
+docker compose up -d postgres
+docker compose ps                 # 看状态，healthy 即可
+```
+
+再起后端（**在 backend/ 执行**）。首次准备，只做一次：
+
+```bash
+cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
 uv sync                           # 安装依赖（含 dev 组的 pytest / ruff）
 uv run alembic upgrade head       # 建表 / 升级到最新迁移
 uv run python -m app.seed         # 可选：写入管理员与 4 条演示记录
+```
+
+日常启动，每次就这一条：
+
+```bash
 uv run uvicorn app.main:app --reload --port 18080
 ```
 
@@ -34,7 +47,7 @@ uv run uvicorn app.main:app --reload --port 18080
 
 默认账号 `admin` / `admin123`，**上线前务必修改**。
 
-前端开发服务器已经跑在 9527 并把 `/api` 代理到 `127.0.0.1:18080`，本地联调不需要处理跨域。
+前端开发服务器在 9527，Vite 已把 `/api` 代理到 `127.0.0.1:18080`，本地联调不需要处理跨域。
 
 ---
 

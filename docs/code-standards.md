@@ -404,7 +404,7 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 ## 9. 交付前的检查清单
 
 ```bash
-# 后端
+# 后端（仓库根目录的 Makefile 里也有：make test && make lint）
 cd backend && uv run pytest && uv run ruff check .
 
 # 前端（依赖先按项目声明的 pnpm 版本装好）

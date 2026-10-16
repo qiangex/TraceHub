@@ -17,7 +17,13 @@
 ## 命令
 
 ```bash
-# 后端（127.0.0.1:18080）
+# 仓库根目录有 Makefile，日常用这几个；make help 看全部
+make db                          # 起数据库并等到 healthy
+make api                         # 起后端 127.0.0.1:18080
+make web                         # 起前端 localhost:9527
+make test && make lint           # 后端 pytest + ruff
+
+# 不用 make 时的等价命令
 cd backend && uv run uvicorn app.main:app --reload --port 18080
 cd backend && uv run pytest && uv run ruff check .
 
