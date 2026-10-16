@@ -336,12 +336,13 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 
 - SQLAlchemy 2.0 风格：`Mapped[...] / mapped_column(...)`，不用 `Column` 定义 ORM 字段（多对多关联表除外）。
 - 时间戳统一继承 `TimestampMixin`，不要各表自己写 `created_at`。
-- JSON 字段用 `db/base.py` 的 `JSONType`（PostgreSQL 上自动用 JSONB），不写死 `JSON`。
+- JSON 字段用 `sqlalchemy.dialects.postgresql.JSONB`（项目只有 PostgreSQL 一个方言）。
 - 外键删除行为显式声明（`ondelete="SET NULL"` / `"CASCADE"`）。
 
 ### 7.4 迁移
 
 - 表结构只通过 Alembic 变更：`uv run alembic revision --autogenerate -m "..."`，**禁止 `create_all`**。
+- `0001_init_schema.py` 是项目新建时的一次性基线，**不要修改**；所有结构变更往后追加新版本。
 - `alembic/versions` 不参与 ruff 检查（自动生成的文件不手改风格）。
 
 ### 7.5 时间
@@ -395,7 +396,7 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 | 现象 | 原因 | 正确做法 |
 | --- | --- | --- |
 | 东八区凌晨的记录被算到前一天 | 业务代码里直接用了 `date.today()` | 走 `core/time.py` 的本地日历日函数 |
-| 生产切 PostgreSQL 后 JSON 字段报错 | 写死了 `JSON` 类型 | 用 `db/base.py` 的 `JSONType` |
+| JSON 字段查询报运算符错误 | 用了通用 `JSON` 类型 | 用 `postgresql.JSONB` |
 | 接口文案没法直接用 | 抛了英文内部错误 | `detail` 写中文人话，它直接展示给用户 |
 
 ---

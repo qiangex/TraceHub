@@ -27,7 +27,7 @@
 好处：录入不用先想清楚该放哪，搜索也是搜一个地方，切项目、切类型只是加个筛选。
 
 > 类型只保留三种。"决策记录"已下线（2026-10-15 决策）：它和"待跟进"在使用中高度重叠，
-> 多一个类型只会让录入时多一次犹豫。历史数据由迁移 `b7c1f0a45d92` 并入"待跟进"。
+> 多一个类型只会让录入时多一次犹豫。
 
 ---
 
@@ -164,13 +164,19 @@ user        成员
 
 | 部分 | 选型 | 说明 |
 | --- | --- | --- |
-| 存储 | SQLite 起步（含 FTS5 全文检索）→ 量大了换 PostgreSQL | 单人/小团队完全够用，零运维 |
+| 存储 | PostgreSQL 16 + pgvector（容器见 `docker-compose.yml`） | 开发与生产同一套库、同一种方言；向量与业务数据同库，不额外引组件 |
 | 后端 | Python 3.12 + FastAPI + SQLAlchemy 2.0 + Alembic | 类型清晰、文档自动生成，够轻 |
 | 前端 | Vue 3 + TypeScript + Vite，Naive UI + UnoCSS，底座是 SoybeanAdmin | 表格 / 看板 / 主题 / 布局都是现成的，不从零搭壳 |
 | 部署 | 单机 Docker，一条命令起来 | 先别碰 K8s |
 
-全文搜索直接用数据库自带的（SQLite FTS5 / PG 全文检索），不要为了搜索引入 Elasticsearch。
+全文搜索先用数据库自带能力（现在是 `LIKE` + 索引，收敛在 `services/search_service.py` 一个文件里），
+不要为了搜索引入 Elasticsearch；量真上来了再换 PG 全文检索或 Meilisearch。
 前端的详细规则（目录即路由、请求层、主题令牌）见 [code-standards.md](code-standards.md)。
+
+> 2026-10-16 决策：**项目不使用 SQLite，开发和生产的方言都是 PostgreSQL**。
+> 早期草案里写过"开发 SQLite、生产 PostgreSQL"的双轨，落地时否掉了：双轨要维护两套方言，
+> 迁移和测试只能在一边验证，而这个项目后续一定会继续加表和加字段，表结构只在一个方言上验证过
+> 并不牢靠。开发期直接 `docker compose up -d postgres`，和线上同版本同镜像，成本很低。
 
 ---
 

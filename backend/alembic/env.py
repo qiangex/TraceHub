@@ -26,8 +26,6 @@ target_metadata = Base.metadata
 def _common_options() -> dict:
     return {
         "target_metadata": target_metadata,
-        # SQLite 不支持大多数 ALTER，开启 batch 模式让迁移在开发库上也能跑
-        "render_as_batch": settings.is_sqlite,
         "compare_type": True,
     }
 

@@ -17,8 +17,9 @@ class Settings(BaseSettings):
     # 本地时区：决定"今天/本周"这类日历口径，也决定超期判断按哪一天算
     timezone: str = "Asia/Shanghai"
 
-    # 数据库：开发默认 SQLite，生产建议 PostgreSQL
-    database_url: str = "sqlite:///./tracehub.db"
+    # 数据库：PostgreSQL 16 + pgvector（容器见仓库根目录 docker-compose.yml）。
+    # 默认值对齐本地容器；生产用环境变量或 .env 覆盖。
+    database_url: str = "postgresql+psycopg://tracehub:tracehub@127.0.0.1:55432/tracehub"
 
     # 认证
     # HS256 建议密钥不短于 32 字节；生产务必通过环境变量覆盖
@@ -57,10 +58,6 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
-
-    @property
-    def is_sqlite(self) -> bool:
-        return self.database_url.startswith("sqlite")
 
     @property
     def ai_enabled(self) -> bool:

@@ -6,7 +6,6 @@
 from datetime import date, datetime
 
 from sqlalchemy import (
-    JSON,
     Column,
     Date,
     DateTime,
@@ -21,9 +20,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, utcnow
 from app.models.enums import ItemStatus, ItemType, Priority
-
-# 可移植 JSON：PostgreSQL 上用 JSONB，其他库用 JSON
-JSONType = JSON().with_variant(JSONB, "postgresql")
 
 item_tags = Table(
     "item_tags",
@@ -70,7 +66,7 @@ class Item(Base, TimestampMixin):
     external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
 
     # AI 解析出的附加信息（置信度、命中关键词等）
-    ai_meta: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
+    ai_meta: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     last_activity_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)

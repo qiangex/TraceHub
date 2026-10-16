@@ -2,14 +2,12 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, utcnow
 from app.models.enums import LogKind
-
-JSONType = JSON().with_variant(JSONB, "postgresql")
 
 
 class UpdateLog(Base, TimestampMixin):
@@ -21,7 +19,7 @@ class UpdateLog(Base, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(24), default=LogKind.COMMENT, nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     # 结构化补充信息，例如 {"from": "pending", "to": "in_progress"}
-    meta: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
+    meta: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False, index=True)
 
     item = relationship("Item", back_populates="logs")

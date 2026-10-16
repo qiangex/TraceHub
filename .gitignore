@@ -5,8 +5,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# 开发用 SQLite 库与上传文件，不入库
-*.db
+# 运行时产物：附件上传、周期报表，不入库
 backend/data/
 
 # --- Node / 前端 ---

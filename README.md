@@ -35,7 +35,7 @@
 | 层 | 选型 |
 |---|---|
 | 后端 | FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic |
-| 数据库 | 开发 SQLite；生产 PostgreSQL + pgvector |
+| 数据库 | PostgreSQL 16 + pgvector（开发与生产同一套；容器编排见 `docker-compose.yml`） |
 | 前端 | Vue 3 + Vite + TypeScript + Naive UI + UnoCSS（基于 [SoybeanAdmin](https://github.com/soybeanjs/soybean-admin) 底座） |
 | 包管理 | 后端 uv，前端 pnpm 12 |
 
@@ -50,8 +50,11 @@
 ### 后端
 
 ```bash
+# 先起数据库（PostgreSQL 16 + pgvector，宿主端口 55432）
+docker compose up -d postgres
+
 cd backend
-cp .env.example .env              # 按需修改，开发默认 SQLite 零依赖
+cp .env.example .env              # 按需修改，默认连 127.0.0.1:55432 的 tracehub 库
 uv sync                           # 安装依赖
 uv run alembic upgrade head       # 建表
 uv run python -m app.seed         # 可选：写入演示数据
@@ -75,11 +78,14 @@ pnpm dev
 ### 生产（Docker）
 
 ```bash
-export SECRET_KEY=$(openssl rand -hex 32)
-export INGEST_TOKEN=$(openssl rand -hex 16)
-docker compose up -d db
-docker compose --profile app up -d
+cp .env.example .env                 # API 容器要求 SECRET_KEY / INGEST_TOKEN 必填
+openssl rand -hex 32                 # 生成后填进 .env 的 SECRET_KEY
+openssl rand -hex 16                 # 生成后填进 .env 的 INGEST_TOKEN
+docker compose --profile app up -d   # 起 postgres + api
 ```
+
+数据落在具名卷 `tracehub-postgres-data`（库）与 `tracehub-uploads`（附件）里，`docker compose down` 不会丢；
+只有显式 `down -v` 才会删除卷。
 
 ## 外部接入怎么配
 

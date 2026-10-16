@@ -9,7 +9,7 @@ dependencies = [
     "sqlalchemy>=2.0.36",
     "alembic>=1.14.0",
     "pydantic-settings>=2.6.0",
-    # 生产路径（PostgreSQL）所需的驱动；SQLite 开发时不加载
+    # PostgreSQL 驱动（psycopg 3）
     "psycopg[binary]>=3.2.0",
     "pyjwt>=2.10.0",
     "bcrypt>=4.2.0",

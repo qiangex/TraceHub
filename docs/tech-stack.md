@@ -150,7 +150,7 @@
 
 | 这份方案 | 实际实现 | 原因 |
 | --- | --- | --- |
-| PostgreSQL 16 + pgvector | 开发 SQLite，生产 PostgreSQL（`docker-compose.yml`） | 单人/小团队起步零运维；代码只用 SQLAlchemy 通用写法，切库不改业务 |
+| PostgreSQL 16 + pgvector | **开发与生产同一套**，容器编排见 `docker-compose.yml`（`pgvector/pgvector:pg16`，宿主端口 55432） | 只有一个库、一份备份、一种方言，避免"开发能跑、上线才发现方言差异"；向量能力在同库内，不额外引组件 |
 | Redis + arq 队列 | 还没引入 | 定时周报用 `python -m app.weekly_report` + 系统 cron，不需要常驻调度进程；等出现真正的后台任务（批量打标、webhook 削峰）再上 |
 | 中文检索 PG 全文 / pg_jieba | 数据库 LIKE + 索引，接口层收敛在 `search_service` | 数据量还小，换引擎只改一个文件 |
 | Element Plus | Naive UI | 见上表 |
