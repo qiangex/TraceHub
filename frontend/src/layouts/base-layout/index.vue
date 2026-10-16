@@ -1,55 +1,162 @@
 <script setup lang="ts">
-import { NDrawer, NDrawerContent } from 'naive-ui'
-import { computed, onMounted } from 'vue'
+import { computed, defineAsyncComponent } from 'vue';
+import { AdminLayout, LAYOUT_SCROLL_EL_ID } from '@sa/materials';
+import type { LayoutMode } from '@sa/materials';
+import { useAppStore } from '@/store/modules/app';
+import { useThemeStore } from '@/store/modules/theme';
+import { provideMixMenuContext } from '../modules/global-menu/context';
+import GlobalContent from '../modules/global-content/index.vue';
+import GlobalFooter from '../modules/global-footer/index.vue';
+import GlobalHeader from '../modules/global-header/index.vue';
+import GlobalSider from '../modules/global-sider/index.vue';
+import GlobalTab from '../modules/global-tab/index.vue';
+import ThemeDrawer from '../modules/theme-drawer/index.vue';
 
-import QuickCapture from '@/components/custom/quick-capture/index.vue'
-import { useAppStore } from '@/store/modules/app'
-import { useMetaStore } from '@/store/modules/meta'
-import { useThemeStore } from '@/store/modules/theme'
+defineOptions({
+  name: 'BaseLayout'
+});
 
-import GlobalContent from '../modules/global-content/index.vue'
-import GlobalHeader from '../modules/global-header/index.vue'
-import GlobalSider from '../modules/global-sider/index.vue'
-import GlobalTab from '../modules/global-tab/index.vue'
-import ThemeDrawer from '../modules/theme-drawer/index.vue'
+const appStore = useAppStore();
+const themeStore = useThemeStore();
+const { secondLevelMenus, childLevelMenus, isActiveFirstLevelMenuHasChildren } = provideMixMenuContext();
 
-defineOptions({ name: 'BaseLayout' })
+const GlobalMenu = defineAsyncComponent(() => import('../modules/global-menu/index.vue'));
 
-const appStore = useAppStore()
-const themeStore = useThemeStore()
-const metaStore = useMetaStore()
+const layoutMode = computed(() => {
+  const vertical: LayoutMode = 'vertical';
+  const horizontal: LayoutMode = 'horizontal';
+  return themeStore.layout.mode.includes(vertical) ? vertical : horizontal;
+});
 
-const siderWidth = computed(() => (appStore.siderCollapse ? 64 : 220))
+const headerProps = computed(() => {
+  const { mode } = themeStore.layout;
 
-// 项目 / 标签 / 成员是全局字典，进布局时预热一次，页面里直接用
-onMounted(() => metaStore.load())
+  const headerPropsConfig: Record<UnionKey.ThemeLayoutMode, App.Global.HeaderProps> = {
+    vertical: {
+      showLogo: false,
+      showMenu: false,
+      showMenuToggler: true
+    },
+    'vertical-mix': {
+      showLogo: false,
+      showMenu: false,
+      showMenuToggler: false
+    },
+    'vertical-hybrid-header-first': {
+      showLogo: !isActiveFirstLevelMenuHasChildren.value,
+      showMenu: true,
+      showMenuToggler: false
+    },
+    horizontal: {
+      showLogo: true,
+      showMenu: true,
+      showMenuToggler: false
+    },
+    'top-hybrid-sidebar-first': {
+      showLogo: true,
+      showMenu: true,
+      showMenuToggler: false
+    },
+    'top-hybrid-header-first': {
+      showLogo: true,
+      showMenu: true,
+      showMenuToggler: isActiveFirstLevelMenuHasChildren.value
+    }
+  };
+
+  return headerPropsConfig[mode];
+});
+
+const siderVisible = computed(() => themeStore.layout.mode !== 'horizontal');
+
+const isVerticalMix = computed(() => themeStore.layout.mode === 'vertical-mix');
+
+const isVerticalHybridHeaderFirst = computed(() => themeStore.layout.mode === 'vertical-hybrid-header-first');
+
+const isTopHybridSidebarFirst = computed(() => themeStore.layout.mode === 'top-hybrid-sidebar-first');
+
+const isTopHybridHeaderFirst = computed(() => themeStore.layout.mode === 'top-hybrid-header-first');
+
+const siderWidth = computed(() => getSiderAndCollapsedWidth(false));
+
+const siderCollapsedWidth = computed(() => getSiderAndCollapsedWidth(true));
+
+function getSiderAndCollapsedWidth(isCollapsed: boolean) {
+  const {
+    mixChildMenuWidth,
+    collapsedWidth,
+    width: themeWidth,
+    mixCollapsedWidth,
+    mixWidth: themeMixWidth
+  } = themeStore.sider;
+
+  const width = isCollapsed ? collapsedWidth : themeWidth;
+  const mixWidth = isCollapsed ? mixCollapsedWidth : themeMixWidth;
+
+  if (isTopHybridHeaderFirst.value) {
+    return isActiveFirstLevelMenuHasChildren.value ? width : 0;
+  }
+
+  if (isVerticalHybridHeaderFirst.value && !isActiveFirstLevelMenuHasChildren.value) {
+    return 0;
+  }
+
+  const isMixMode = isVerticalMix.value || isTopHybridSidebarFirst.value || isVerticalHybridHeaderFirst.value;
+  let finalWidth = isMixMode ? mixWidth : width;
+
+  if (isVerticalMix.value && appStore.mixSiderFixed && secondLevelMenus.value.length) {
+    finalWidth += mixChildMenuWidth;
+  }
+
+  if (isVerticalHybridHeaderFirst.value && appStore.mixSiderFixed && childLevelMenus.value.length) {
+    finalWidth += mixChildMenuWidth;
+  }
+
+  return finalWidth;
+}
 </script>
 
 <template>
-  <div class="flex h-screen overflow-hidden">
-    <aside
-      v-if="!appStore.isMobile"
-      class="shrink-0 border-r border-line transition-[width] duration-200"
-      :style="{ width: `${siderWidth}px` }"
-    >
+  <AdminLayout
+    v-model:sider-collapse="appStore.siderCollapse"
+    :mode="layoutMode"
+    :scroll-el-id="LAYOUT_SCROLL_EL_ID"
+    :scroll-mode="themeStore.layout.scrollMode"
+    :is-mobile="appStore.isMobile"
+    :full-content="appStore.fullContent"
+    :fixed-top="themeStore.fixedHeaderAndTab"
+    :header-height="themeStore.header.height"
+    :tab-visible="themeStore.tab.visible"
+    :tab-height="themeStore.tab.height"
+    :content-class="appStore.contentXScrollable ? 'overflow-x-hidden' : ''"
+    :sider-visible="siderVisible"
+    :sider-width="siderWidth"
+    :sider-collapsed-width="siderCollapsedWidth"
+    :footer-visible="themeStore.footer.visible"
+    :footer-height="themeStore.footer.height"
+    :fixed-footer="themeStore.footer.fixed"
+    :right-footer="themeStore.footer.right"
+  >
+    <template #header>
+      <GlobalHeader v-bind="headerProps" />
+    </template>
+    <template #tab>
+      <GlobalTab />
+    </template>
+    <template #sider>
       <GlobalSider />
-    </aside>
-
-    <div class="flex min-w-0 flex-1 flex-col">
-      <GlobalHeader />
-      <GlobalTab v-if="themeStore.settings.tabVisible" />
-      <GlobalContent />
-    </div>
-  </div>
-
-  <!-- 窄屏：侧栏改成抽屉，不挤占内容区 -->
-  <NDrawer v-model:show="appStore.mobileMenuVisible" :width="230" placement="left">
-    <NDrawerContent :native-scrollbar="false" body-content-style="padding:0">
-      <GlobalSider />
-    </NDrawerContent>
-  </NDrawer>
-
-  <ThemeDrawer />
-
-  <QuickCapture v-model="appStore.quickCaptureVisible" />
+    </template>
+    <GlobalMenu />
+    <GlobalContent />
+    <ThemeDrawer />
+    <template #footer>
+      <GlobalFooter />
+    </template>
+  </AdminLayout>
 </template>
+
+<style lang="scss">
+#__SCROLL_EL_ID__ {
+  @include scrollbar();
+}
+</style>

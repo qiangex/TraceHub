@@ -1,17 +1,27 @@
 <script setup lang="ts">
-defineProps<{ collapsed?: boolean }>()
+import { $t } from '@/locales';
+
+defineOptions({
+  name: 'GlobalLogo'
+});
+
+interface Props {
+  /** Whether to show the title */
+  showTitle?: boolean;
+}
+
+withDefaults(defineProps<Props>(), {
+  showTitle: true
+});
 </script>
 
 <template>
-  <div class="flex items-center gap-2.5 overflow-hidden px-[18px] py-[18px]">
-    <span
-      class="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-accent text-xs font-bold tracking-wide text-white"
-    >
-      TH
-    </span>
-    <div v-if="!collapsed" class="min-w-0">
-      <div class="truncate text-sm font-semibold text-ink">TraceHub</div>
-      <div class="truncate text-[11px] text-muted">需求与整改台账</div>
-    </div>
-  </div>
+  <RouterLink to="/" class="w-full flex-center nowrap-hidden">
+    <SystemLogo class="size-32px" />
+    <h2 v-show="showTitle" class="pl-8px text-16px text-primary font-bold transition duration-300 ease-in-out">
+      {{ $t('system.title') }}
+    </h2>
+  </RouterLink>
 </template>
+
+<style scoped></style>

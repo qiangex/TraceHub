@@ -6,11 +6,13 @@
 ## 硬规则
 
 1. **只用官方支持的写法。** 不绕框架、不改依赖库源码、不用内部/私有 API。拿不准就查官方文档确认。
-2. **按既有分层写，不新建平行结构。** 前端 `service / typings / store / router / layouts / components / hooks / views / theme`，
+2. **前端以 SoybeanAdmin 为底座，照它的规则写。** 不自己另起一套结构、不手改自动生成的路由文件；
+   业务页面放 `src/views/`，图标与排序补到 `build/plugins/router.ts`。前端细节见 `frontend/AGENTS.md`。
+3. **按既有分层写，不新建平行结构。** 前端 `service / typings / store / router / layouts / components / hooks / views / theme`，
    后端 `api → schemas / services → models`。新增文件放到对应层里，不要图省事在页面里直接发请求或定义接口类型。
-3. **技术方案从本项目需求推。** 不因为"别的项目这么写"或熟悉度做决定。
-4. **改了就要验证。** 交付前跑完下面的检查，并说明跑了什么、结果如何；不写"应该没问题"。
-5. **不改用户数据。** 演示/开发库里的记录不要顺手改状态、删记录；测试造成的改动要还原并说明。
+4. **技术方案从本项目需求推。** 不因为"别的项目这么写"或熟悉度做决定。
+5. **改了就要验证。** 交付前跑完下面的检查，并说明跑了什么、结果如何；不写"应该没问题"。
+6. **不改用户数据。** 演示/开发库里的记录不要顺手改状态、删记录；测试造成的改动要还原并说明。
 
 ## 命令
 
@@ -19,9 +21,11 @@
 cd backend && uv run uvicorn app.main:app --reload --port 18080
 cd backend && uv run pytest && uv run ruff check .
 
-# 前端（localhost:5173，开发期 /api 已代理到后端）
+# 前端（localhost:9527，开发期 /api 已代理到后端）
+# 依赖必须用 package.json 里声明的 pnpm 版本装，本机全局 pnpm 10 装出来的依赖图是错的
+npx -y pnpm@12.10.1 install
 cd frontend && pnpm dev
-cd frontend && pnpm typecheck && pnpm build
+cd frontend && pnpm typecheck && pnpm build:test && pnpm lint
 ```
 
 默认账号：`admin` / `admin123`。

@@ -1,78 +1,76 @@
 <script setup lang="ts">
-import { NButton, NForm, NFormItem, NInput } from 'naive-ui'
-import { reactive } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed } from 'vue';
+import { getPaletteColorByNumber, mixColor } from '@sa/color';
+import { loginModuleRecord } from '@/constants/app';
+import { $t } from '@/locales';
+import { useAppStore } from '@/store/modules/app';
+import { useThemeStore } from '@/store/modules/theme';
+import PwdLogin from './modules/pwd-login.vue';
 
-import { useLoading } from '@/hooks/common/use-loading'
-import { useAuthStore } from '@/store/modules/auth'
-import { message } from '@/utils/feedback'
-
-defineOptions({ name: 'Login' })
-
-const route = useRoute()
-const router = useRouter()
-const authStore = useAuthStore()
-const { loading, withLoading } = useLoading()
-
-const form = reactive({ username: '', password: '' })
-
-async function submit() {
-  if (!form.username || !form.password) {
-    message()?.warning('请填写账号和密码')
-    return
-  }
-
-  await withLoading(async () => {
-    await authStore.login({ username: form.username, password: form.password })
-    message()?.success('欢迎回来')
-
-    const redirect = route.query.redirect
-    router.push(typeof redirect === 'string' ? redirect : '/inbox')
-  })
+interface Props {
+  /** The login module */
+  module?: UnionKey.LoginModule;
 }
+
+const props = defineProps<Props>();
+
+const appStore = useAppStore();
+const themeStore = useThemeStore();
+
+// 目前只支持账号密码登录，URL 上残留的 module 参数（老书签）一律回落到它
+const activeModule = computed(() => ({
+  label: loginModuleRecord[props.module ?? 'pwd-login'],
+  component: PwdLogin
+}));
+
+const bgThemeColor = computed(() =>
+  themeStore.darkMode ? getPaletteColorByNumber(themeStore.themeColor, 600) : themeStore.themeColor
+);
+
+const bgColor = computed(() => {
+  const COLOR_WHITE = '#ffffff';
+
+  const ratio = themeStore.darkMode ? 0.5 : 0.2;
+
+  return mixColor(COLOR_WHITE, themeStore.themeColor, ratio);
+});
 </script>
 
 <template>
-  <div
-    class="grid min-h-screen place-items-center bg-paper"
-    style="
-      background-image:
-        radial-gradient(circle at 12% 20%, rgb(37 99 235 / 18%), transparent 42%),
-        radial-gradient(circle at 88% 78%, rgb(15 27 45 / 12%), transparent 46%);
-    "
-  >
-    <div class="w-[380px] border border-line bg-panel px-[34px] pt-9 pb-[30px] shadow-2xl" style="border-radius: 16px">
-      <div class="mb-6 text-center">
-        <span class="inline-grid size-11 place-items-center rounded-xl bg-accent text-sm font-bold text-white">TH</span>
-        <h1 class="mt-3 mb-1.5 text-xl font-semibold text-ink">TraceHub</h1>
-        <p class="m-0 text-xs leading-relaxed text-muted">
-          把各项目的需求和日常整改问题记到一个地方，随手能记、随时能查。
-        </p>
+  <div class="relative size-full flex-center overflow-hidden" :style="{ backgroundColor: bgColor }">
+    <WaveBg :theme-color="bgThemeColor" />
+    <NCard :bordered="false" class="relative z-4 w-auto rd-12px">
+      <div class="w-400px lt-sm:w-300px">
+        <header class="flex-y-center justify-between">
+          <SystemLogo class="size-64px lt-sm:size-48px" />
+          <h3 class="text-28px text-primary font-500 lt-sm:text-22px">{{ $t('system.title') }}</h3>
+          <div class="i-flex-col">
+            <ThemeSchemaSwitch
+              :theme-schema="themeStore.themeScheme"
+              :show-tooltip="false"
+              class="text-20px lt-sm:text-18px"
+              @switch="themeStore.toggleThemeScheme"
+            />
+            <LangSwitch
+              v-if="themeStore.header.multilingual.visible"
+              :lang="appStore.locale"
+              :lang-options="appStore.localeOptions"
+              :show-tooltip="false"
+              @change-lang="appStore.changeLocale"
+            />
+          </div>
+        </header>
+        <main class="pt-24px">
+          <h3 class="text-18px text-primary font-medium">{{ $t(activeModule.label) }}</h3>
+          <div class="pt-24px">
+            <Transition :name="themeStore.page.animateMode" mode="out-in" appear>
+              <component :is="activeModule.component" />
+            </Transition>
+          </div>
+        </main>
       </div>
-
-      <NForm :show-label="false" @submit.prevent="submit">
-        <NFormItem>
-          <NInput
-            v-model:value="form.username"
-            size="large"
-            placeholder="账号"
-            autocomplete="username"
-            @keyup.enter="submit"
-          />
-        </NFormItem>
-        <NFormItem>
-          <NInput
-            v-model:value="form.password"
-            size="large"
-            type="password"
-            show-password-on="click"
-            placeholder="密码"
-            autocomplete="current-password"
-            @keyup.enter="submit"
-          />
-        </NFormItem>
-        <NButton type="primary" size="large" block :loading="loading" @click="submit">登录</NButton>
-      </NForm>
-    </div>
+    </NCard>
   </div>
 </template>
+
+<style scoped></style>

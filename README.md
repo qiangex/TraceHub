@@ -36,13 +36,14 @@
 |---|---|
 | 后端 | FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic |
 | 数据库 | 开发 SQLite；生产 PostgreSQL + pgvector |
-| 前端 | Vue 3 + Vite + TypeScript + Naive UI + Tailwind CSS 4 |
-| 包管理 | 后端 uv，前端 pnpm |
+| 前端 | Vue 3 + Vite + TypeScript + Naive UI + UnoCSS（基于 [SoybeanAdmin](https://github.com/soybeanjs/soybean-admin) 底座） |
+| 包管理 | 后端 uv，前端 pnpm 12 |
 
 选型理由见 [docs/tech-stack.md](docs/tech-stack.md)。怎么组织代码见 [docs/code-standards.md](docs/code-standards.md)：
-前端按 `service / typings / store / router / layouts / components / hooks / views / theme` 分层，
-页面不直接发请求，接口类型只从 `typings/api` 取，路由表同时是菜单与标签页标题的唯一来源，
-页面私有组件放在 `views/<页面>/modules/`。
+前端**不是自己搭的壳**，而是直接以 SoybeanAdmin 为底座，业务页面全部放在 `src/views/`；
+分层沿用 `service / typings / store / router / layouts / components / hooks / views / theme`，
+页面不直接发请求，接口类型只在 `typings/api` 定义，路由由目录结构自动生成（菜单图标与排序集中在
+`build/plugins/router.ts`），页面私有组件放在 `views/<页面>/modules/`。
 
 ## 启动
 
@@ -65,11 +66,11 @@ uv run uvicorn app.main:app --reload --port 18080
 
 ```bash
 cd frontend
-pnpm install
+npx -y pnpm@12.10.1 install   # 必须用项目声明的 pnpm 版本，pnpm 10 会装出错误的依赖图
 pnpm dev
 ```
 
-打开 <http://localhost:5173>。开发期 Vite 已把 `/api` 代理到 `127.0.0.1:18080`，无需处理跨域。
+打开 <http://localhost:9527>。开发期 Vite 已把 `/api` 代理到 `127.0.0.1:18080`，无需处理跨域。
 
 ### 生产（Docker）
 
@@ -101,7 +102,8 @@ docker compose --profile app up -d
 cd backend && uv run pytest          # 后端测试
 cd backend && uv run ruff check .    # 后端静态检查
 cd frontend && pnpm typecheck        # 前端类型检查
-cd frontend && pnpm build            # 前端构建（含类型检查）
+cd frontend && pnpm build:test       # 前端构建
+cd frontend && pnpm lint             # 前端风格检查（oxlint + eslint）
 ```
 
 定时周报：命令行模块直接产出 Markdown，交给系统 cron 或 IM 机器人即可，不需要常驻调度进程。
@@ -111,4 +113,5 @@ cd backend && uv run python -m app.weekly_report --days 7               # 打印
 cd backend && uv run python -m app.weekly_report --days 30 --out /tmp/report.md
 ```
 
-写代码只用官方支持的写法：后端 `Annotated` 依赖注入、SQLAlchemy 2.0 `Mapped`/`select()`、Alembic 迁移（不用 `create_all`）；前端 Vue 3 `<script setup>` + Composition API。
+写代码只用官方支持的写法：后端 `Annotated` 依赖注入、SQLAlchemy 2.0 `Mapped`/`select()`、Alembic 迁移（不用 `create_all`）；
+前端 Vue 3 `<script setup>` + Composition API，并遵守底座 SoybeanAdmin 自带的目录约定与路由生成机制。

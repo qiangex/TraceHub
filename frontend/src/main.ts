@@ -1,15 +1,36 @@
-import { createApp } from 'vue'
+import { setupVueRootValidator } from 'vite-plugin-vue-transition-root-validator/client';
+import { createApp } from 'vue';
+import { setupAppVersionNotification, setupDayjs, setupIconifyOffline, setupLoading, setupNProgress } from './plugins';
+import './plugins/assets';
+import { getLocale, setupI18n } from './locales';
+import { setupStore } from './store';
+import { setupRouter } from './router';
+import App from './App.vue';
 
-import App from '@/App.vue'
-import '@/styles/main.css'
-import 'nprogress/nprogress.css'
+async function setupApp() {
+  setupLoading();
 
-import { setupRouter } from '@/router'
-import { setupStore } from '@/store'
+  setupNProgress();
 
-const app = createApp(App)
+  setupIconifyOffline();
 
-setupStore(app)
-setupRouter(app)
+  setupDayjs();
 
-app.mount('#app')
+  const app = createApp(App);
+
+  setupStore(app);
+
+  await setupRouter(app);
+
+  setupI18n(app);
+
+  setupAppVersionNotification();
+
+  setupVueRootValidator(app, {
+    lang: getLocale() === 'zh-CN' ? 'zh' : 'en'
+  });
+
+  app.mount('#app');
+}
+
+setupApp();

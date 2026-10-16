@@ -1,67 +1,80 @@
-import { request, requestBlob } from '@/service/request'
-import { toQueryParams } from '@/service/request/shared'
-import type {
-  BoardColumn,
-  Item,
-  ItemBatchPayload,
-  ItemBatchResult,
-  ItemDetail,
-  ItemFilters,
-  ItemPayload,
-  PageResult,
-  UpdateLog,
-} from '@/typings/api'
+import { parseFilename, toQueryParams } from '../request/shared';
+import { request } from '../request';
 
-export function fetchItemList(filters: ItemFilters = {}) {
-  return request<PageResult<Item>>({ url: '/items', method: 'get', params: toQueryParams(filters) })
+/** 记录列表（台账） */
+export function fetchItemList(filters: Api.Item.Filters = {}) {
+  return request<Api.Common.PageResult<Api.Item.ListItem>>({
+    url: '/items',
+    method: 'get',
+    params: toQueryParams(filters)
+  });
 }
 
+/** 记录详情 */
 export function fetchItemDetail(id: number) {
-  return request<ItemDetail>({ url: `/items/${id}`, method: 'get' })
+  return request<Api.Item.Detail>({ url: `/items/${id}`, method: 'get' });
 }
 
-export function createItem(payload: ItemPayload) {
-  return request<ItemDetail>({ url: '/items', method: 'post', data: payload })
+/** 新建记录 */
+export function createItem(payload: Api.Item.Payload) {
+  return request<Api.Item.Detail>({ url: '/items', method: 'post', data: payload });
 }
 
-export function updateItem(id: number, payload: Partial<ItemPayload>) {
-  return request<ItemDetail>({ url: `/items/${id}`, method: 'patch', data: payload })
+/** 更新记录 */
+export function updateItem(id: number, payload: Partial<Api.Item.Payload>) {
+  return request<Api.Item.Detail>({ url: `/items/${id}`, method: 'patch', data: payload });
 }
 
+/** 删除记录（进回收站） */
 export function deleteItem(id: number) {
-  return request<void>({ url: `/items/${id}`, method: 'delete' })
+  return request<void>({ url: `/items/${id}`, method: 'delete' });
 }
 
+/** 从回收站恢复 */
 export function restoreItem(id: number) {
-  return request<ItemDetail>({ url: `/items/${id}/restore`, method: 'post' })
+  return request<Api.Item.Detail>({ url: `/items/${id}/restore`, method: 'post' });
 }
 
-export function changeItemStatus(id: number, to: string, note?: string) {
-  return request<ItemDetail>({ url: `/items/${id}/status`, method: 'post', data: { to, note } })
+/** 变更状态 */
+export function changeItemStatus(id: number, to: Api.Item.Status, note?: string) {
+  return request<Api.Item.Detail>({ url: `/items/${id}/status`, method: 'post', data: { to, note } });
 }
 
+/** 跟进时间线 */
 export function fetchItemLogs(id: number) {
-  return request<UpdateLog[]>({ url: `/items/${id}/logs`, method: 'get' })
+  return request<Api.Item.Log[]>({ url: `/items/${id}/logs`, method: 'get' });
 }
 
+/** 追加一条跟进 */
 export function createItemLog(id: number, body: string) {
-  return request<UpdateLog>({ url: `/items/${id}/logs`, method: 'post', data: { body } })
+  return request<Api.Item.Log>({ url: `/items/${id}/logs`, method: 'post', data: { body } });
 }
 
-export function fetchBoard(filters: ItemFilters & { group_by?: string } = {}) {
-  return request<BoardColumn[]>({ url: '/items/board', method: 'get', params: toQueryParams(filters) })
+/** 看板数据 */
+export function fetchBoard(filters: Api.Item.Filters = {}) {
+  return request<Api.Item.BoardColumn[]>({ url: '/items/board', method: 'get', params: toQueryParams(filters) });
 }
 
-export function batchUpdateItems(payload: ItemBatchPayload) {
-  return request<ItemBatchResult>({ url: '/items/batch', method: 'post', data: payload })
+/** 批量改状态 / 改负责人 / 加减标签 */
+export function batchUpdateItems(payload: Api.Item.BatchPayload) {
+  return request<Api.Item.BatchResult>({ url: '/items/batch', method: 'post', data: payload });
 }
 
-/** 导出当前筛选结果，直接用后端给的文件名落盘。 */
-export async function exportItems(filters: ItemFilters = {}) {
-  const { blob, filename } = await requestBlob({
+/** 导出当前筛选结果，文件名用后端 Content-Disposition 里给的那个 */
+export async function exportItems(filters: Api.Item.Filters = {}) {
+  const { data, error, response } = await request<Blob, 'blob'>({
     url: '/items/export',
     method: 'get',
     params: toQueryParams(filters),
-  })
-  return { blob, filename: filename ?? 'tracehub.csv' }
+    responseType: 'blob'
+  });
+
+  if (error) {
+    return { blob: null, filename: null };
+  }
+
+  return {
+    blob: data,
+    filename: parseFilename(response?.headers?.['content-disposition']) ?? 'tracehub.csv'
+  };
 }

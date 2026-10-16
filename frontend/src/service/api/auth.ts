@@ -1,10 +1,23 @@
-import { request } from '@/service/request'
-import type { LoginPayload, LoginResult, User } from '@/typings/api'
+import { request } from '../request';
 
-export function fetchLogin(payload: LoginPayload) {
-  return request<LoginResult>({ url: '/auth/login', method: 'post', data: payload })
+/**
+ * Login
+ *
+ * @param username User name
+ * @param password Password
+ */
+export function fetchLogin(username: string, password: string) {
+  return request<Api.Auth.LoginResult>({
+    url: '/auth/login',
+    method: 'post',
+    data: {
+      username,
+      password
+    }
+  });
 }
 
-export function fetchUserInfo() {
-  return request<User>({ url: '/auth/me', method: 'get' })
+/** Get user info */
+export function fetchGetUserInfo() {
+  return request<Api.User.User>({ url: '/auth/me' });
 }

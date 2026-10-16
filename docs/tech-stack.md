@@ -127,7 +127,7 @@
 | OCR | PaddleOCR | |
 | ASR | FunASR | |
 | 暴露给 AI 工具 | 官方 MCP SDK，把 TraceHub 做成 MCP Server | 让其他 AI 工具直接读写 |
-| 前端 | Vue 3 + Vite + TS + Naive UI + Tailwind CSS 4 | 前端不受后端语言影响；表格与看板需求以台账为主，Naive UI 全 TS 类型、主题覆盖更完整 |
+| 前端 | Vue 3 + Vite + TS + Naive UI + UnoCSS，**直接以 SoybeanAdmin v2.3.0（MIT）为底座** | 前端不受后端语言影响；表格与看板需求以台账为主，Naive UI 全 TS 类型、主题覆盖更完整。底座自带多标签页 / 主题抽屉 / 目录即路由 / 请求层 / 国际化，省掉一整套自建脚手架，且业务页面能收在 `src/views/` 里，将来跟底座升级冲突面小 |
 | 部署 | docker-compose + Dockerfile | |
 
 ## 6. 一个诚实的补充说明
@@ -153,7 +153,9 @@
 | PostgreSQL 16 + pgvector | 开发 SQLite，生产 PostgreSQL（`docker-compose.yml`） | 单人/小团队起步零运维；代码只用 SQLAlchemy 通用写法，切库不改业务 |
 | Redis + arq 队列 | 还没引入 | 定时周报用 `python -m app.weekly_report` + 系统 cron，不需要常驻调度进程；等出现真正的后台任务（批量打标、webhook 削峰）再上 |
 | 中文检索 PG 全文 / pg_jieba | 数据库 LIKE + 索引，接口层收敛在 `search_service` | 数据量还小，换引擎只改一个文件 |
-| Element Plus | Naive UI + Tailwind CSS 4 | 见上表 |
+| Element Plus | Naive UI | 见上表 |
+| 自建前端脚手架 | **直接用 SoybeanAdmin v2.3.0 当底座**，业务页面重写进 `src/views/` | 自己搭壳的结果是"布局只有一种、标签页关不掉、主题改不动"；底座这些是现成的，且样式与目录都有既定规则，不需要每次重新发明 |
+| 自建样式体系 | UnoCSS（底座自带），语义色变量集中在 `src/styles/css/global.css` | 与底座的 Naive UI 主题体系同源，改色只动一处 |
 
 ## 9. 实现约定
 
@@ -163,6 +165,8 @@
 这里只留三条最容易被忽略的：
 
 1. **只用官方支持的写法。** 后端 `Annotated` 依赖注入、SQLAlchemy 2.0 `Mapped` / `select()`、
-   Alembic 迁移（不用 `create_all`）；前端 Vue 3 `<script setup>` + Composition API 与 vue-router 官方路由配置方式。
+   Alembic 迁移（不用 `create_all`）；前端 Vue 3 `<script setup>` + Composition API，
+   路由交给底座的 elegant-router 按目录生成，不手写路由表、不手改生成文件。
 2. **时间**：库里存 UTC 无时区，页面上的"今天"是本地日历日，换算只走 `app/core/time.py`。
 3. **设计令牌只有一份**：`frontend/src/theme/settings.ts`，改主题只动它。
+4. **依赖用项目声明的包管理器版本**：前端 `packageManager` 是 pnpm 12，本机全局 pnpm 10 解析出的依赖图是错的。

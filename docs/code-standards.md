@@ -12,166 +12,261 @@
 1. **只用官方支持的写法。** 不绕框架、不改依赖库源码、不用内部/私有 API 做"临时绕过"。
    拿不准就看官方文档确认，不凭印象写。
 2. **不凭"别的项目这么写"做决定。** 技术方案和写法都从本项目需求推，不因为熟悉度或别处的习惯照搬。
-3. **说了就要验证。** 改完跑第 8 节的检查清单再交付，不写"应该能跑"。
+3. **说了就要验证。** 改完跑第 9 节的检查清单再交付，不写"应该能跑"。
+
+补充一条前端特有的：**底座规则优先于个人偏好**，见第 1 节。
 
 ---
 
-## 1. 前端目录结构与依赖方向
+## 1. 前端底座：SoybeanAdmin，自己不搭壳
 
-依赖只能从上往下：`views → hooks / components → store / service → typings / utils / enum / constants`。
+前端**不是自己搭的脚手架**，而是直接使用 [SoybeanAdmin](https://github.com/soybeanjs/soybean-admin)
+v2.3.0（MIT）作为底座，只往上加 TraceHub 的业务页面。定这条规则的原因是实践结论：
+自己搭壳的结果是"布局只有一种、标签页关不掉、主题改不动"，而这些能力底座都是现成的、并且有人长期维护。
+
+由此推出的硬约定：
+
+1. **目录结构、请求层、路由生成、主题体系、代码风格全部沿用底座自身的规则**，不另起一套并行结构。
+2. **`src/router/elegant/**` 是生成物**：`imports.ts` / `transform.ts` / `typings/elegant-router.d.ts`
+   一个字都不要手改；只有 `routes.ts` 例外 —— 它的生成方式是"扫描结果 merge 现有文件"，
+   框架从目录推不出来的字段（`layout.blank`、`hideInMenu`、`keepAlive`）只能写在文件里，
+   写进去之后每轮生成都会保留。路由表由 `@elegant-router/vue` 扫描 `src/views/` 得到，见第 3.4 节。
+3. **业务增量只落在这几处**：`src/views/`、`src/components/custom/`、`src/hooks/business/`、
+   `src/service/api/`、`src/typings/api/`、`src/store/modules/meta/`，
+   以及 `build/plugins/router.ts` 里的菜单元信息。
+4. **底座文件要改就改在明面上**，并在文件里留一句"为什么改"，将来同步上游时冲突面就只在这些点。
+   底座模板自带的无关文件（changelog、上游文档等）已经清掉。
+5. **底座能力不要剪。** 多标签页、主题抽屉、水印、菜单搜索、i18n 保持可用，
+   不要为了让页面"看起来简单"就把它们注释掉。
+
+---
+
+## 2. 前端目录结构
+
+依赖只能从上往下：`views → components / hooks → store / service → typings / utils / enum / constants`。
 反向依赖（utils 里 import 页面、service 里 import 组件）一律不允许。
 
 ```
 frontend/src/
 ├─ main.ts / App.vue        入口与根组件，只做装配，不写业务
 ├─ service/
-│  ├─ request/              唯一的 axios 实例、拦截器、查询参数与错误文案工具
+│  ├─ request/              唯一的请求实例、拦截器、错误文案与查询参数工具
 │  └─ api/                  按业务域拆的接口函数，一个接口一个函数
 ├─ typings/
-│  ├─ api/                  与接口一一对应的类型，按域拆文件
+│  ├─ api/                  与接口一一对应的类型（Api.* 命名空间），按域拆 .d.ts
+│  ├─ app.d.ts              App.* 全局类型（含 i18n schema）
 │  └─ router.d.ts           路由 meta 的类型扩展
-├─ store/modules/           按业务域拆的 Pinia store：app / auth / meta / route / tab / theme
+├─ store/modules/           Pinia store：app / auth / route / tab / theme / meta
 ├─ router/
-│  ├─ routes/               路由表，同时是菜单、标签页标题、页面标题、面包屑的唯一来源
-│  └─ guard/                登录校验、权限、页面标题、标签登记，集中一处
+│  ├─ elegant/              自动生成的路由表与导入映射，禁止手改
+│  ├─ routes/               底座内置路由（登录、403/404/500、根路由）
+│  └─ guard/                登录校验、权限、页面标题、标签登记
 ├─ layouts/
-│  ├─ base-layout/          把各模块拼成整页
-│  └─ modules/              global-header / sider / menu / tab / breadcrumb / content / theme-drawer
+│  ├─ base-layout/          业务页面的整页骨架
+│  ├─ blank-layout/         登录、异常页用的空壳
+│  └─ modules/              global-header / global-sider / global-menu / global-tab / global-content…
 ├─ components/
-│  ├─ common/               与业务无关的通用件（page-header、markdown-block、global-api-binder）
-│  └─ custom/               与台账业务绑定的组件（item-row、item-card、item-form-dialog…）
+│  ├─ common/               与业务无关的通用件（app-provider、svg-icon、markdown-block…）
+│  └─ custom/               与台账业务绑定的组件（page-header、item-card、quick-capture…）
 ├─ hooks/
-│  ├─ common/               use-boolean / use-loading / use-table
-│  └─ business/             use-ledger：台账的全部业务逻辑
+│  ├─ common/               底座内置通用 hooks（use-table、use-boolean…）与本地补充
+│  └─ business/             业务逻辑，如 use-ledger 管筛选、分页、导出、批量、日历订阅
 ├─ views/                   页面；页面私有模块放 views/<页面>/modules/
-├─ theme/                   设计令牌与 Naive UI 主题覆盖
-├─ enum/ constants/ utils/  枚举、常量表、纯函数工具
-└─ styles/                  Tailwind 入口与全局样式
+├─ theme/                   设计令牌（settings.ts）、主题变量（vars.ts）与 Naive UI 覆盖
+├─ locales/                 中英文文案（langs/zh-cn.ts、langs/en-us.ts）
+├─ styles/                  UnoCSS 入口与全局 CSS 变量（css/global.css）
+└─ enum/ constants/ utils/  枚举、常量表、纯函数工具
 ```
 
-文件与目录命名**全部 kebab-case**。组件统一写成 `<同名目录>/index.vue`，
-composable 写成 `use-xxx.ts`，store 写成 `store/modules/<域>/index.ts`，接口类型写成 `typings/api/<域>.ts`。
+文件与目录命名**全部 kebab-case**（`quick-capture.vue`、`item-form-dialog.vue`）；
+页面统一 `<目录>/index.vue`；composable 写 `use-xxx.ts`；store 写 `store/modules/<域>/index.ts`；
+接口类型写 `typings/api/<域>.d.ts`；带参数的路由文件写 `[id].vue`。
 
 ---
 
-## 2. 前端分层规则
+## 3. 前端分层规则
 
-### 2.1 请求只能走 service/api
+### 3.1 请求只能走 service/api
 
 - 页面和组件**不 import axios**，`request(` 只允许出现在 `service/api/*` 里。
 - 一个接口一个导出函数，命名 `fetchXxx / createXxx / updateXxx / deleteXxx / changeXxx`。
-- 返回体直接是数据（后端没有 `{code, data}` 信封），所以用 `request<T>({...})` 并标注返回类型。
-- 查询参数一律用 `toQueryParams()` 收口（空值丢弃、数组转重复参数、`false` 丢弃）。
-- 下载类接口用 `requestBlob()`，它同时返回后端给的文件名。
-- 401、错误文案、错误去重都在拦截器里做完了，页面不要再包一层 try/catch 去弹提示。
+- 后端是标准 REST：HTTP 状态码即结果，响应体就是数据本身（没有 `{code, data}` 信封）。
+  请求实例是 `createFlatRequest`，所以每个调用都返回 `{ data, error, response }`，
+  用 `const { data, error } = await fetchXxx()` 解构，`error` 为 null 才算成功。
+- 查询参数一律用 `toQueryParams()` 收口（空值丢弃、数组转重复参数）。
+- 下载类接口显式声明响应类型：`request<Blob, 'blob'>({ ..., responseType: 'blob' })`，
+  文件名从 `content-disposition` 里取（`parseFilename`）。
+- 401、错误文案（FastAPI 的 `detail`）、错误去重都在 `service/request/index.ts` 的拦截器里做完了，
+  页面不要再包一层 try/catch 去弹提示。
 
 ```ts
 // service/api/item.ts
 export function fetchItemDetail(id: number) {
-  return request<ItemDetail>({ url: `/items/${id}`, method: 'get' })
+  return request<Api.Item.Detail>({ url: `/items/${id}`, method: 'get' });
 }
 ```
 
-### 2.2 接口类型只写在 typings/api
+### 3.2 接口类型写在 typings/api，用 Api.* 命名空间
 
-- 页面用到接口结构就 `import type { Item } from '@/typings/api'`，**不在页面里重新定义**。
-- 用具名导入，不用 `Api` / `App` 这类全局命名空间——`App` 会和 Vue 内置类型打架。
+- 新增接口类型就在 `typings/api/<域>.d.ts` 里补，**不在页面里重新定义**。
+- 这些文件是**全局声明**（`declare namespace Api { ... }`），页面直接用 `Api.Item.ListItem`，
+  不要写 import；也不许在页面里再写一份字段不一样的同名结构。
 - 后端加了字段，只改 `typings/api/` 一处。
 
-### 2.3 store 按业务域拆
+```ts
+// typings/api/tag.d.ts
+declare namespace Api {
+  namespace Tag {
+    interface ListItem {
+      id: number;
+      name: string;
+      color: string;
+    }
+  }
+}
+```
 
-- 用 `defineStore(SetupStoreId.Xxx, () => { ... })` 的 setup 写法，id 统一到 `enum/index.ts` 的 `SetupStoreId` 登记，不写散字符串。
+### 3.3 store 按业务域拆
+
+- 用 `defineStore(SetupStoreId.Xxx, () => { ... })` 的 setup 写法，id 统一登记到
+  `enum/index.ts` 的 `SetupStoreId`，不写散字符串。
 - 每个 store 都要暴露 `resetStore()`（登出、切用户时按顺序重置）。
-- 全局共享的字典数据（项目 / 标签 / 成员）放 `meta` store，页面不要各请求一次。
+- 全局共享的字典数据（项目 / 标签 / 成员）放 `meta` store，页面不要各请求一次；
+  维护类操作（新增标签、停用成员）之后要 `metaStore.load(true)`，让其他页面拿到新字典。
+- `auth` store 负责登录态、令牌与角色判定（`isAdmin` / `canWrite`），页面不要自己解析 token。
 
-### 2.4 路由即菜单，只有一个地方要改
+### 3.4 路由由目录生成，菜单元信息集中在一处
 
-新增页面**只改 `router/routes`**，侧边栏菜单、标签页标题、浏览器标题、面包屑会自动跟着变。
+新增页面**不是去写路由表**，而是：
 
-| meta 字段 | 用途 |
+| 你要的效果 | 怎么做 |
 | --- | --- |
-| `title` | 菜单名、标签页名、页面标题。**统一四个字**，不要出现两字菜单 |
-| `icon` | 图标名，到 `layouts/modules/global-menu/icon-map.ts` 登记，路由配置不直接依赖图标库 |
-| `order` | 同级排序 |
-| `hideInMenu` | 详情页这类不进菜单的路由；配合 `activeMenu` 让父菜单保持高亮 |
-| `keepAlive` | 是否缓存页面，组件 `defineOptions.name` 必须等于路由 `name` |
-| `roles` | 按角色隐藏，如成员管理只给 `admin` |
-| `constant` | 免登录路由（登录页、404） |
+| 加一个一级页面 | 建 `src/views/<name>/index.vue` → 路由名 `<name>`，路径 `/<name>` |
+| 加一个二级页面 | 建 `src/views/<父>/<子>/index.vue`，或按 `views/<父>_<子>/index.vue` 命名 → 路径 `/父/子` |
+| 加一个详情页 | 建 `src/views/<名>/[id].vue` → 路径 `/<名>/:id` |
+| 菜单图标 / 排序 / 是否进菜单 | 补 `build/plugins/router.ts` 的 `businessRouteMeta` |
+| 菜单名、标签页名、浏览器标题 | 在 `locales/langs/zh-cn.ts` 与 `en-us.ts` 的 `route` 表里加 `route.<路由名>` |
 
-只做分组的父路由**不写 `component`**（vue-router 官方支持的用法）；子路由直接渲染进布局的 `router-view`。
+要点：
 
-### 2.5 组件分两层
+- **两级以上靠名字里的 `_` 分隔**（`views/settings/tag/` → `settings_tag`）。
+  带下划线的名字会被解析成"父路由 + 子路由"，父路由没有页面时框架照样会造一个出来，
+  所以必须给它 `hideInMenu: true`，否则菜单里会多出一个点不动的分组。
+- **详情页不要塞进多词目录**。`views/item_detail/[id].vue` 会被拆成"父 `item` + 子 `item_detail`"，
+  路径变成 `/item/detail/:id`；正确写法是 `views/item/[id].vue` → 路由名 `item`、路径 `/item/:id`。
+- **i18n 缺 key 会在控制台报 warning**（`Not found 'route.xxx' key`），菜单也会显示成 key，
+  所以加页面和加文案是同一个动作，不能只做一半。
+- **详情页不占菜单位置**：`hideInMenu: true` 配 `activeMenu: '列表页的路由名'`，
+  这样从列表点进详情后左侧菜单仍然停在列表项上。
+- **需要特殊路由**（免登录、外链、异常页）改 `router/routes/builtin.ts`，并在 `meta` 上标
+  `constant` / `hideInMenu`。
+- 菜单命名**统一四个字左右**（待办中心 / 记录台账 / 项目看板 / 智能问答 / 周报汇总 / 项目管理 / 系统设置），
+  不要出现两个字的一级菜单。
+
+### 3.5 组件分两层
 
 - `components/common/`：与台账业务无关。
 - `components/custom/`：与业务绑定、且会被多个页面用。
-- 只被一个页面用 → 放 `views/<页面>/modules/`。表格列定义这类"占篇幅但不含状态"的东西也放这里（如 `ledger/modules/table-columns.ts`）。
+- 只被一个页面用 → 放 `views/<页面>/modules/`。表格列定义这类"占篇幅但不含状态"的东西也放这里
+  （如 `ledger/modules/table-columns.ts`）。
+- 组件内**不要直接改 props**。筛选面板这类"子组件改父状态"的场景统一抛 patch 事件
+  （`@patch="patch => Object.assign(ledger.filters, patch)"`），props 只读。
+- 自定义事件的**声明写 camelCase**，模板里监听用 kebab-case
+  （`defineEmits<{ switchView: ... }>()` 配 `@switch-view`），这是 Vue 官方风格指南的要求，eslint 会拦。
 
-### 2.6 逻辑收进 hooks
+### 3.6 逻辑收进 hooks
 
-- `hooks/common/`：跨页面复用的通用逻辑（`use-boolean` / `use-loading` / `use-table`）。
+- `hooks/common/`：跨页面复用的通用逻辑（底座已提供 `useTable` / `useBoolean` / `useLoading` 等，缺什么补什么）。
 - `hooks/business/`：具体业务逻辑（`use-ledger` 管筛选、分页、导出、批量、日历订阅）。
 - 页面组件只负责画界面和接事件；同一个页面出现第二处 `try/finally` 时，考虑抽 hook。
+- **列表"什么时候重新查库"必须有唯一触发点。** 台账的做法是把所有条件合成一个序列化快照
+  `queryKey`，只留一个 watcher 去查；不要既 watch 字段又随手 `await reload()`，
+  否则一次操作会打两次接口（见第 8 节）。
 
-### 2.7 主题只有一个来源
+### 3.7 主题与语义色
 
-- 色值只在 `theme/settings.ts` 定义一份；`theme/index.ts` 由它推导 Naive UI `themeOverrides` 并同步 CSS 变量，`styles/main.css` 的 Tailwind `@theme` 与它同值。
-- 页面里**不写死十六进制色值**，用语义类（`text-ink` / `bg-panel` / `border-line` / `text-muted` / `bg-accent-soft`）或 CSS 变量（`var(--radius-card)`）。
-- 卡片圆角统一 `var(--radius-card)`，组件圆角走 Naive UI 的 `borderRadius`。
+- 设计令牌只有一份：`src/theme/settings.ts`（主色、圆角、布局尺寸）；
+  `src/theme/vars.ts` 从它推导 UnoCSS 主题变量；`src/styles/css/global.css` 定义语义色的 CSS 变量
+  （`--th-panel` / `--th-ink` / `--th-line` / `--th-danger` …）。
+- 页面里**不写死十六进制色值**，用语义类（`text-ink` / `bg-panel` / `border-line` / `text-muted`）
+  或 CSS 变量；深色模式由 `.dark` 下的同名变量覆盖，不需要页面各写一遍。
+- 卡片统一用 `card` / `card-pad` 这类 shortcut（定义在 `uno.config.ts`），不要每页自己拼圆角边框。
 
 ---
 
-## 3. 前端编码细则
+## 4. 前端编码细则
 
-### 3.1 基本写法
+### 4.1 基本写法与格式
 
 - Vue 3 `<script setup lang="ts">` + Composition API，不写 Options API，不用 `this`。
-- props 用 `defineProps<{ item: Item }>()`，emits 用 `defineEmits<{ saved: [Item] }>()`，双向绑定用 `defineModel<boolean>({ required: true })`。
-- 导入顺序：Vue / 第三方 → 空一行 → `@/` 绝对路径（见任意现有文件）。
-- 格式：2 空格缩进、单引号、**不写分号**、约 120 列（Tailwind 长 class 串允许超）。
-  项目目前没装 ESLint/Prettier，靠约定 + 自查；真引入了要整库跑一遍，不许只格式化自己改的文件。
+- props 用 `defineProps<{ item: Api.Item.ListItem }>()`，emits 用
+  `defineEmits<{ saved: [id: number] }>()`，双向绑定用 `defineModel<boolean>({ required: true })`。
+- 导入顺序：Vue / 第三方 → 空一行 → `@/` 绝对路径。
+- 格式由工具管，不要手工对齐：`pnpm fmt`（oxfmt）+ `pnpm lint`（oxlint + eslint，带 `--fix`）。
+  底座既有代码已经格式化过，**不要提交"只差格式"的整文件改动**。
 
-### 3.2 交互反馈统一走 utils/feedback
+### 4.2 交互反馈统一走 window.$message / window.$dialog
 
 ```ts
-import { confirmDialog, message } from '@/utils/feedback'
-
-message()?.success('已保存')
-const ok = await confirmDialog({ content: '确定删除这条记录？', positiveText: '删除', danger: true })
+window.$message?.success('已保存');
+window.$dialog?.warning({
+  title: '删除记录',
+  content: `确认删除 ${item.code}？`,
+  positiveText: '删除',
+  negativeText: '取消',
+  onPositiveClick: async () => { ... }
+});
 ```
 
-- 页面里**不要** `useMessage()` / `useDialog()`，实例由 `GlobalApiBinder` 统一绑定，非组件代码（拦截器）也能用。
+- 两个实例由 `components/common/app-provider.vue` 注入，非组件代码（拦截器、hook）也能用，
+  所以**页面里不要 `useMessage()` / `useDialog()`**。
 - 确认按钮文案是「确认」（和 Naive UI 中文 locale 一致），不是「确定」。
-- 加载态用 `useLoading()` 的 `withLoading()`，布尔开关用 `useBoolean()`，不各写一套。
+- 加载态用 `useLoading()` 的 `startLoading` / `endLoading`，布尔开关用 `useBoolean()`，不各写一套。
 
-### 3.3 Naive UI 用法
+### 4.3 Naive UI 用法
 
-- 组件默认 `width: 100%`，**固定宽度必须用 inline style**：`<NSelect style="width: 220px" />`，写 class 无效。
-- `NSpin` 要让内容撑满时加 `content-class="h-full"`。
-- 按需 import 具体组件，不整包注册。
+- 组件默认 `width: 100%`，**固定宽度用宽度类或 inline style**：
+  `<NSelect class="w-148px" />`；弹窗宽度、表格列宽用组件自带的 `width` / `minWidth`。
+- 表格用底座封装的 hooks，不要裸用 `NDataTable` 的分页：
+  `useNaivePaginatedTable({ api, transform, columns, ... })`，`transform` 的入参是
+  **整个 `{ data, error, response }`**（扁平请求），列表映射写在 `hooks/common/table.ts`。
+- **分页状态只有一份。** 表格的 `pagination.pageSize` 会被接口返回的 `pageSize` 回写；
+  页面若再维护一份自己的 page/pageSize，两边对不上就会多打一次接口。
+  调整每页条数用 `paginationProps: { pageSizes: [...] }`，不要再存第二份。
 
-### 3.4 Tailwind 用法
+### 4.4 UnoCSS 用法
 
-- 语义色只走 `@theme` 里的 `--color-*`（`text-ink`、`bg-sunken`、`border-danger`…）。
-- 不写 `mb-4.5` 这类小数间距（v4 下不可靠），用整数或任意值语法。
-- 页面对外容器统一用 `.page`（左右留白、上下间距只有这一份定义），分区用 `.card` / `.card-pad`。
+- 语义色只走主题里登记过的名字（`text-ink`、`bg-sunken`、`border-danger`…）。
+- **单位要写全**：`mb-16px`、`text-13px`、`rd-8px`、`gap-8px`，不要用 Tailwind 的 `mb-4` 语义。
+- 常用骨架用 shortcut：`card`、`card-pad`、`field-label`。
+- 深色模式用 `dark:` 前缀或语义变量，不要写 `.dark .xxx` 选择器。
 
-### 3.5 响应式是默认要求
+### 4.5 自动导入的边界
 
-- 桌面和窄屏都要能用，断点用 Tailwind 的 `sm` / `lg`。
-- 窄屏（< 1024px）：侧栏收成抽屉（由 `app` store 的 `isMobile` 驱动），左右两栏改上下堆叠。
+- `.vue` 模板里，Naive UI 组件、`src/components/**` 下的组件、`src/hooks`、`src/utils` 由
+  unplugin 自动注册，**不用写 import**。
+- `.ts` 文件（列定义、hook、service）里**必须显式 import**。
+- 图标统一用 `<SvgIcon icon="mdi:xxx" />`（iconify 名称）；在 `.ts` 里要用图标需显式
+  `import SvgIcon from '@/components/custom/svg-icon.vue'` 再用 `h()` 渲染。
+
+### 4.6 响应式是默认要求
+
+- 桌面和窄屏都要能用，断点用 UnoCSS 的 `sm:` / `lt-sm:` / `lg:` / `lt-lg:`。
+- 窄屏（< 1024px）：侧栏由底座收成抽屉（`app` store 的 `isMobile` 驱动），左右两栏改上下堆叠。
 - 页面不允许出现横向滚动条；顶栏在窄屏要收掉搜索框、主色按钮、用户名这类次要元素。
 
-### 3.6 HTML 属性写完整值
+### 4.7 HTML 属性写完整值
 
 Vue 模板里裸写属性会编译成空字符串：`<div draggable>` 得到的是 `draggable=""`，
-浏览器判定**不可拖拽**。必须写 `<div draggable="true">`。
+浏览器判定**不可拖拽**。必须写 `<div draggable="true">`。外链的 `target="_blank"` 要配
+`rel="noopener noreferrer"`。
 
-### 3.7 一个页面一个根节点
+### 4.8 一个页面一个根节点
 
-页面被 `<Transition>` 包着做切换动画，根节点是多个并列元素时动画不生效（Vue 会告警）。
+页面被底座的路由过渡组件包着做切换动画，根节点是多个并列元素时动画不生效（控制台会告警）。
 弹窗、抽屉这类不占位的节点也写在根节点内部——它们走 teleport，放哪儿不影响显示。
 
-### 3.8 注释
+### 4.9 注释
 
 - 用中文，**只写"为什么"**，不写"做了什么"（代码自己会说话）。
 - 反直觉的取舍、绕开的坑、口径定义（如"未闭环 = 总数 - 已完成 - 不做"）必须留一句。
@@ -179,20 +274,22 @@ Vue 模板里裸写属性会编译成空字符串：`<div draggable>` 得到的�
 
 ---
 
-## 4. 新增一个页面：按这个顺序做
+## 5. 新增一个页面：按这个顺序做
 
-1. **类型**：`typings/api/<域>.ts` 补类型，`typings/api/index.ts` 导出。
-2. **接口**：`service/api/<域>.ts` 加函数（一个接口一个函数），`service/api/index.ts` 导出。
+1. **类型**：`typings/api/<域>.d.ts` 补 `Api.<域>.*`（全局命名空间，不写 import）。
+2. **接口**：`service/api/<域>.ts` 加函数（一个接口一个函数），在 `service/api/index.ts` 导出。
 3. **页面**：`views/<页面>/index.vue`，私有组件放 `views/<页面>/modules/`。
-   `defineOptions({ name: '<路由 name>' })` 必须和路由 name 一致，否则 keep-alive 失效。
-4. **路由**：`router/routes/index.ts` 加路由 + meta。四字菜单名、`icon` 到 `icon-map.ts` 登记、定 `order`、需要缓存加 `keepAlive`。
-5. **权限**：需要限制角色就加 `meta.roles`；只读角色靠 `auth.canWrite` 控制按钮显隐。
-6. **菜单**：不用管，菜单 / 标签 / 标题 / 面包屑已经跟着路由走。
-7. **验证**：跑第 8 节清单，并在浏览器里真的点一遍。
+4. **文案**：`locales/langs/zh-cn.ts` 与 `en-us.ts` 的 `route` 表补 `route.<路由名>`（四字菜单名）。
+5. **菜单元信息**：`build/plugins/router.ts` 的 `businessRouteMeta` 补 `icon` / `order`；
+   详情页补 `hideInMenu` 配 `activeMenu`。
+6. **权限**：需要限制角色就在 meta 上加 `roles`；只读角色靠 `authStore.canWrite` 控制按钮显隐。
+7. **菜单和标签页**：不用管，`src/router/elegant/**` 由 dev/build 自动生成，标签页标题跟着路由走。
+8. **验证**：`pnpm typecheck && pnpm lint`，再跑第 9 节的浏览器清单。
+9. **顺手看一眼控制台**：`route.xxx` 缺 key、重复请求、自动导入失败都会在这里露出来。
 
 ---
 
-## 5. 后端目录与分层
+## 6. 后端目录与分层
 
 ```
 backend/app/
@@ -213,9 +310,9 @@ service 里不返回 `Response`、不自己拼路径。
 
 ---
 
-## 6. 后端编码细则
+## 7. 后端编码细则
 
-### 6.1 路由
+### 7.1 路由
 
 - 依赖注入统一用 `Annotated`：`DbSession` / `CurrentUser` / `WriterUser` / `AdminUser`，定义在 `core/deps.py`。**不要在函数体里手写角色判断**。
 - 写操作一律用 `WriterUser`（只读角色被拒），管理操作用 `AdminUser`。
@@ -229,38 +326,38 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
     ...
 ```
 
-### 6.2 schema
+### 7.2 schema
 
 - 命名成对出现：`ItemCreate` / `ItemUpdate` / `ItemDetail` / `ItemBrief` / `ItemOut`。
 - 约束写在 `Field(min_length=..., max_length=...)` 上，不靠业务代码兜。
 - 出参模型 `model_config = ConfigDict(from_attributes=True)`，从 ORM 直接转换。
 
-### 6.3 模型
+### 7.3 模型
 
 - SQLAlchemy 2.0 风格：`Mapped[...] / mapped_column(...)`，不用 `Column` 定义 ORM 字段（多对多关联表除外）。
 - 时间戳统一继承 `TimestampMixin`，不要各表自己写 `created_at`。
 - JSON 字段用 `db/base.py` 的 `JSONType`（PostgreSQL 上自动用 JSONB），不写死 `JSON`。
 - 外键删除行为显式声明（`ondelete="SET NULL"` / `"CASCADE"`）。
 
-### 6.4 迁移
+### 7.4 迁移
 
 - 表结构只通过 Alembic 变更：`uv run alembic revision --autogenerate -m "..."`，**禁止 `create_all`**。
 - `alembic/versions` 不参与 ruff 检查（自动生成的文件不手改风格）。
 
-### 6.5 时间
+### 7.5 时间
 
 - 数据库里的时间列**统一 UTC 且不带时区**（`db/base.py` 的 `utcnow`）。
 - 页面说的"今天 / 本周"是**本地日历日**，由 `TIMEZONE`（默认 `Asia/Shanghai`）决定。
 - 两者换算只能走 `core/time.py`（`local_today` / `local_day_bounds` / `to_local_date`）。
   **禁止在业务代码里直接 `date.today()`**，否则东八区凌晨 0–8 点的记录会被算到前一天。
 
-### 6.6 异常与返回
+### 7.6 异常与返回
 
 - 标准 REST：**HTTP 状态码即结果**，响应体直接是数据，不包 `{code, data}` 信封。
 - 异常用 `HTTPException(status_code=..., detail="中文可读文案")`，`detail` 会直接展示给用户，所以要写成人话。
 - 文案用中文、面向使用者（"未配置 CALENDAR_TOKEN，日历订阅未开启"），不写英文内部错误。
 
-### 6.7 风格与测试
+### 7.7 风格与测试
 
 - ruff：`line-length = 120`、`target-version = py312`、规则 `E/F/I/UP/B`，提交前必须过。
 - 每个模块、每个函数一句中文 docstring 说明用途。
@@ -268,44 +365,66 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 
 ---
 
-## 7. 已知的坑（踩过的，别再踩）
+## 8. 已知的坑（踩过的，别再踩）
+
+### 前端
 
 | 现象 | 原因 | 正确做法 |
 | --- | --- | --- |
+| 装完依赖一堆类型错误，`vite.config.ts` 报 `not assignable to ViteUserConfigExport` | 用本机全局 pnpm 10 装依赖，它把 `vite` 解析成真 `vite@8`，而不是底座要求的 `@voidzero-dev/vite-plus-core`，两套 `ProxyOptions` 不是同一个类型 | 用 `npx -y pnpm@12.10.1 install`（项目 `packageManager` 声明的版本）；`.npmrc` 已关掉 pnpm 自动切版本，避免命令直接不可用 |
+| 菜单里多出一个点不动、点了报 `Missing required param "id"` 的分组 | 目录名里的 `_` 被当成父子层级，父路由没有页面却进了菜单 | 父路由加 `hideInMenu: true`；详情页写成 `views/<名>/[id].vue`，让路由名和目录名对齐，不要多出中间层 |
+| 菜单里冒出 `403 / 404 / 500 / 登录 / 外链页面` | 删掉 `routes.ts` 重新生成，丢掉了现有文件里的 `layout.blank` 与 `hideInMenu`（扫描结果只会给默认布局 `base`） | 不要删 `routes.ts`。要调这些字段就直接改它：`403/404/500/login` 用 `layout.blank` 且带 `hideInMenu`，`iframe-page` 还要 `keepAlive`；生成器会保留 |
+| 把一个分组目录改成叶子页面后，运行时构建报 `Cannot read properties of undefined (reading 'replace')` | 生成器把"扫描结果"和"现有 routes.ts"做 merge 时，旧文件里那条路由还是父路由形态（`component: 'layout.base'`，没有 `$view.` 段），两边对不上 | 这种形态切换是一次性的：把 `routes.ts` 重置成空数组模板再生成一次，然后按上一行把内置路由的字段补回来 |
+| 控制台 `Not found 'route.xxx' key` | 新页面没补 i18n | `locales/langs/{zh-cn,en-us}.ts` 的 `route` 表补 key |
+| 一次操作打两次接口 | 既 watch 了筛选字段又显式调了 `reload()`；或页面自己存了一份 page/pageSize，与接口回写的值对不上触发了分页 watcher | 条件合成一个 `queryKey` 快照只留一个 watcher；分页只用 `useNaivePaginatedTable` 里的 `pagination` |
 | 看板拖拽无效 | 模板裸写 `draggable`，编译成 `draggable=""` | 写 `draggable="true"` |
 | 页面切换没有动画、控制台告警 | 页面根节点是多个并列元素 | 合成单根节点，弹窗写进根节点内 |
-| keep-alive 不生效 | `defineOptions.name` 与路由 `name` 不一致 | 两者保持同名 |
-| 一个组件服务多条路由时数据不刷新 | 组件被复用，`onMounted` 不再触发 | 用 `route.name` 判断 + `watch(route.name)` 重新加载 |
+| 列表页点进详情后菜单高亮丢了 | 没配 `activeMenu` | 详情页 meta 上写 `activeMenu: '列表路由名'` |
 | 从列表打开编辑弹窗后，描述 / 来源 / 外部编号被清空 | 列表给的是摘要，没有详情字段 | 打开时补拉详情再填充（见 `item-form-dialog`） |
+| keep-alive 不生效 | 手写了 `defineOptions({ name })` 与路由名不一致 | 让插件按文件名自动注入，不手写 name |
 | 动态 import 报语法错误 | 漏了调用括号 | 写 `await import('@/store/modules/auth')` |
-| Naive UI 组件设不上宽度 | 组件自带 `width: 100%` | 用 inline `style="width: 220px"` |
-| Tailwind 间距无效 | 用了 `mb-4.5` 这类小数 | 用整数或任意值语法 |
+| Naive UI 组件设不上宽度 | 组件自带 `width: 100%` | 用 `class="w-148px"` 或 inline `style="width: 220px"` |
+| UnoCSS 间距/字号无效 | 用了 Tailwind 的 `mb-4` 语义 | 写全单位：`mb-16px` / `text-13px` |
 | 顶栏在窄屏被撑破 | 搜索框固定 260px | 窄屏隐藏次要元素，宽度用响应式类 |
-| 同一屏出现两个一样的标题 | 面包屑和页面标题都显示单层页面的名字 | 面包屑只在"分组 + 页面"两级时显示 |
+| vue-tsc 报 `implicitly has type 'any' because it is referenced in its own initializer` | 在创建表格的同一个表达式里用到了它自己返回的 `pagination` | 给函数显式写返回类型（如 `api: (): Promise<Res> => ...`） |
+| 子组件改 props 被 eslint 拦 | 传了 `filters` 这类对象并直接 `v-model` 它 | 子组件只读 props，改动抛 patch 事件给页面 |
+| 模板里 `Api.Item.ListItem` 被 eslint 报 not defined | 类型注解写在模板表达式里，规则看不到全局命名空间 | 把带类型的逻辑挪进 `<script setup>`（如 `rowKey(row)`） |
+
+### 后端
+
+| 现象 | 原因 | 正确做法 |
+| --- | --- | --- |
+| 东八区凌晨的记录被算到前一天 | 业务代码里直接用了 `date.today()` | 走 `core/time.py` 的本地日历日函数 |
+| 生产切 PostgreSQL 后 JSON 字段报错 | 写死了 `JSON` 类型 | 用 `db/base.py` 的 `JSONType` |
+| 接口文案没法直接用 | 抛了英文内部错误 | `detail` 写中文人话，它直接展示给用户 |
 
 ---
 
-## 8. 交付前的检查清单
+## 9. 交付前的检查清单
 
 ```bash
-cd backend  && uv run pytest && uv run ruff check .
-cd frontend && pnpm typecheck && pnpm build
+# 后端
+cd backend && uv run pytest && uv run ruff check .
+
+# 前端（依赖先按项目声明的 pnpm 版本装好）
+cd frontend && pnpm typecheck && pnpm build:test && pnpm lint
 ```
 
-再在浏览器里过一遍（前端 `pnpm dev`，后端 `uvicorn app.main:app --port 18080`）：
+再在浏览器里过一遍（前端 `pnpm dev` 起在 9527，后端 `uvicorn app.main:app --port 18080`）：
 
 1. 登录 → 待办中心 → 台账（筛选 / 批量 / 导出 / 日历订阅）→ 看板拖拽 → 问答 → 周报 → 项目 → 设置三段 → 详情 → 404。
 2. 浏览器控制台 **0 error、0 warning**。
-3. 换一次主题色，确认 CSS 变量与 Naive UI 主色同步。
+3. 换一次主题色 / 切一次深色模式，确认语义色跟着变。
 4. 缩到 390px 宽，确认没有横向滚动、侧栏变抽屉。
+5. 一次操作只发一次接口（Network 面板确认没有重复请求）。
 
 ---
 
-## 9. 几个口径定义（别自己重算）
+## 10. 几个口径定义（别自己重算）
 
 | 词 | 定义 | 出处 |
 | --- | --- | --- |
-| 未闭环 | `pending` / `in_progress` / `on_hold` | 前端 `constants` 的 `OPEN_STATUSES`，后端 `models/enums.py` |
+| 未闭环 | `pending` / `in_progress` / `on_hold` | 前端 `constants/business.ts` 的 `OPEN_STATUSES`，后端 `models/enums.py` |
 | 已结束 | `done` / `wont_do`，不再算超期 | 同上的 `CLOSED_STATUSES` |
 | 超期 | 有截止日期、尚未结束、且已过期 | 前端 `utils/item.ts` 的 `isOverdue`，后端同口径 |
 | 停滞 | 超过 `STALE_DAYS`（默认 14 天）没有更新 | 后端 `services/item_service.py` 的 `STALE_DAYS_DEFAULT` |

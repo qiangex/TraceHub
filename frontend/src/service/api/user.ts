@@ -1,18 +1,21 @@
-import { request } from '@/service/request'
-import type { User, UserBrief, UserCreatePayload, UserUpdatePayload } from '@/typings/api'
+import { request } from '../request';
 
+/** 成员列表 */
 export function fetchUsers() {
-  return request<User[]>({ url: '/users', method: 'get' })
+  return request<Api.User.User[]>({ url: '/users', method: 'get' });
 }
 
+/** 成员下拉选项 */
 export function fetchUserOptions() {
-  return request<UserBrief[]>({ url: '/users/options', method: 'get' })
+  return request<Api.User.Brief[]>({ url: '/users/options', method: 'get' });
 }
 
-export function createUser(payload: UserCreatePayload) {
-  return request<User>({ url: '/users', method: 'post', data: payload })
+/** 新增成员 */
+export function createUser(payload: Api.User.CreatePayload) {
+  return request<Api.User.User>({ url: '/users', method: 'post', data: payload });
 }
 
-export function updateUser(id: number, payload: UserUpdatePayload) {
-  return request<User>({ url: `/users/${id}`, method: 'patch', data: payload })
+/** 更新成员 */
+export function updateUser(id: number, payload: Api.User.UpdatePayload) {
+  return request<Api.User.User>({ url: `/users/${id}`, method: 'patch', data: payload });
 }

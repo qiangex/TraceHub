@@ -1,60 +1,66 @@
 <script setup lang="ts">
-import { NButton, NDrawer, NDrawerContent, NSlider, NSwitch } from 'naive-ui'
-import { Check } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, ref } from 'vue';
+import { $t } from '@/locales';
+import { useAppStore } from '@/store/modules/app';
+import AppearanceSettings from './modules/appearance/index.vue';
+import ConfigOperation from './modules/config-operation.vue';
+import GeneralSettings from './modules/general/index.vue';
+import LayoutSettings from './modules/layout/index.vue';
+import PresetSettings from './modules/preset/index.vue';
 
-import { useAppStore } from '@/store/modules/app'
-import { useThemeStore } from '@/store/modules/theme'
-import { THEME_COLOR_PRESETS } from '@/theme/settings'
+defineOptions({
+  name: 'ThemeDrawer'
+});
 
-/** 外观设置抽屉：只放真的会影响观感的三个开关，不做"主题市场"。 */
-const appStore = useAppStore()
-const themeStore = useThemeStore()
+const appStore = useAppStore();
+const activeTab = ref('appearance');
 
-const settings = computed(() => themeStore.settings)
+const drawerWidth = computed(() => {
+  const width = 400;
+
+  // On mobile devices, use 90% of viewport width with a maximum of 400px
+  if (appStore.isMobile) {
+    return `min(90vw, ${width}px)`;
+  }
+
+  return width;
+});
 </script>
 
 <template>
-  <NDrawer v-model:show="appStore.themeDrawerVisible" :width="300" placement="right">
-    <NDrawerContent title="外观设置" closable>
-      <div class="flex flex-col gap-6">
-        <section>
-          <h3 class="mb-2.5 text-[13px] font-semibold text-ink">主色</h3>
-          <div class="flex flex-wrap gap-2">
-            <button
-              v-for="preset in THEME_COLOR_PRESETS"
-              :key="preset.color"
-              type="button"
-              class="flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-base)] border px-2.5 py-1.5 text-xs transition-colors"
-              :class="settings.themeColor === preset.color ? 'border-accent text-accent' : 'border-line text-ink-soft'"
-              @click="themeStore.setThemeColor(preset.color)"
-            >
-              <span class="size-3 rounded-full" :style="{ background: preset.color }" />
-              {{ preset.label }}
-              <Check v-if="settings.themeColor === preset.color" :size="12" />
-            </button>
-          </div>
-        </section>
+  <NDrawer v-model:show="appStore.themeDrawerVisible" display-directive="show" :width="drawerWidth">
+    <NDrawerContent :title="$t('theme.themeDrawerTitle')" :native-scrollbar="false" closable>
+      <NTabs v-model:value="activeTab" type="segment" size="medium" class="mb-16px">
+        <NTab name="appearance" :tab="$t('theme.tabs.appearance')"></NTab>
+        <NTab name="layout" :tab="$t('theme.tabs.layout')"></NTab>
+        <NTab name="general" :tab="$t('theme.tabs.general')"></NTab>
+        <NTab name="preset" :tab="$t('theme.tabs.preset')"></NTab>
+      </NTabs>
 
-        <section>
-          <h3 class="mb-2.5 text-[13px] font-semibold text-ink">圆角</h3>
-          <NSlider
-            :value="settings.themeRadius"
-            :min="2"
-            :max="16"
-            :step="1"
-            :format-tooltip="(value: number) => `${value}px`"
-            @update:value="themeStore.setThemeRadius"
-          />
-        </section>
-
-        <section class="flex items-center justify-between">
-          <h3 class="m-0 text-[13px] font-semibold text-ink">多标签栏</h3>
-          <NSwitch :value="settings.tabVisible" @update:value="themeStore.setTabVisible" />
-        </section>
-
-        <NButton size="small" @click="themeStore.resetStore">恢复默认</NButton>
+      <div class="min-h-400px">
+        <KeepAlive>
+          <AppearanceSettings v-if="activeTab === 'appearance'" />
+          <LayoutSettings v-else-if="activeTab === 'layout'" />
+          <GeneralSettings v-else-if="activeTab === 'general'" />
+          <PresetSettings v-else-if="activeTab === 'preset'" />
+        </KeepAlive>
       </div>
+
+      <template #footer>
+        <ConfigOperation />
+      </template>
     </NDrawerContent>
   </NDrawer>
 </template>
+
+<style scoped>
+:deep(.n-tab) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:deep(.n-tab-pane) {
+  padding: 0;
+}
+</style>

@@ -1,107 +1,64 @@
 <script setup lang="ts">
-import { NAvatar, NButton, NDropdown, NIcon, NInput } from 'naive-ui'
-import { Menu, PanelLeftClose, PanelLeftOpen, Palette, Search } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useFullscreen } from '@vueuse/core';
+import { GLOBAL_HEADER_MENU_ID } from '@/constants/app';
+import { useAppStore } from '@/store/modules/app';
+import { useThemeStore } from '@/store/modules/theme';
+import QuickCapture from '@/components/custom/quick-capture.vue';
+import ReminderBell from '@/components/custom/reminder-bell.vue';
+import GlobalBreadcrumb from '../global-breadcrumb/index.vue';
+import GlobalLogo from '../global-logo/index.vue';
+import GlobalSearch from '../global-search/index.vue';
+import ThemeButton from './components/theme-button.vue';
+import UserAvatar from './components/user-avatar.vue';
 
-import ReminderBell from '@/components/custom/reminder-bell/index.vue'
-import { useAppStore } from '@/store/modules/app'
-import { useAuthStore } from '@/store/modules/auth'
-import type { UserRole } from '@/typings/api'
-import { message } from '@/utils/feedback'
+defineOptions({
+  name: 'GlobalHeader'
+});
 
-import GlobalBreadcrumb from '../global-breadcrumb/index.vue'
-
-const router = useRouter()
-const appStore = useAppStore()
-const authStore = useAuthStore()
-
-const keyword = ref('')
-
-const ROLE_LABELS: Record<UserRole, string> = {
-  admin: '管理员',
-  member: '成员',
-  viewer: '只读',
+interface Props {
+  /** Whether to show the logo */
+  showLogo?: App.Global.HeaderProps['showLogo'];
+  /** Whether to show the menu toggler */
+  showMenuToggler?: App.Global.HeaderProps['showMenuToggler'];
+  /** Whether to show the menu */
+  showMenu?: App.Global.HeaderProps['showMenu'];
 }
 
-const userOptions = computed(() => [
-  { label: '主题外观', key: 'theme' },
-  { label: '退出登录', key: 'logout' },
-])
+defineProps<Props>();
 
-function submitSearch() {
-  const q = keyword.value.trim()
-  if (!q) return
-  router.push({ name: 'ledger', query: { q } })
-}
-
-function handleUserSelect(key: string) {
-  if (key === 'theme') {
-    appStore.openThemeDrawer()
-    return
-  }
-  if (key === 'logout') {
-    authStore.resetStore()
-    message()?.success('已退出登录')
-    router.push({ name: 'login' })
-  }
-}
+const appStore = useAppStore();
+const themeStore = useThemeStore();
+const { isFullscreen, toggle } = useFullscreen();
 </script>
 
 <template>
-  <header class="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-panel px-4">
-    <NButton v-if="appStore.isMobile" quaternary circle @click="appStore.openMobileMenu">
-      <template #icon><NIcon size="18"><Menu /></NIcon></template>
-    </NButton>
-    <NButton v-else quaternary circle @click="appStore.toggleSiderCollapse">
-      <template #icon>
-        <NIcon size="17">
-          <PanelLeftOpen v-if="appStore.siderCollapse" />
-          <PanelLeftClose v-else />
-        </NIcon>
-      </template>
-    </NButton>
-
-    <div class="min-w-0 flex-1">
-      <GlobalBreadcrumb />
+  <DarkModeContainer class="h-full flex-y-center px-12px shadow-header">
+    <GlobalLogo v-if="showLogo" class="h-full" :style="{ width: themeStore.sider.width + 'px' }" />
+    <MenuToggler v-if="showMenuToggler" :collapsed="appStore.siderCollapse" @click="appStore.toggleSiderCollapse" />
+    <div v-if="showMenu" :id="GLOBAL_HEADER_MENU_ID" class="h-full flex-y-center flex-1-hidden"></div>
+    <div v-else class="h-full flex-y-center flex-1-hidden">
+      <GlobalBreadcrumb v-if="!appStore.isMobile" class="ml-12px" />
     </div>
-
-    <div class="flex shrink-0 items-center gap-3">
-      <!-- 窄屏上顶栏放不下搜索框，关键词检索用台账左侧的筛选面板 -->
-      <div class="hidden w-[170px] md:block lg:w-[240px]">
-        <NInput
-          v-model:value="keyword"
-          style="width: 100%"
-          placeholder="搜索标题、描述、原文…（回车）"
-          clearable
-          @keyup.enter="submitSearch"
-        >
-          <template #prefix><Search :size="14" /></template>
-        </NInput>
-      </div>
-
+    <div class="h-full flex-y-center justify-end">
+      <QuickCapture />
       <ReminderBell />
-
-      <div class="hidden sm:block">
-        <NButton quaternary circle @click="appStore.openThemeDrawer">
-          <template #icon><NIcon size="17"><Palette /></NIcon></template>
-        </NButton>
-      </div>
-
-      <NDropdown :options="userOptions" trigger="click" @select="handleUserSelect">
-        <button
-          class="flex cursor-pointer items-center gap-2 text-sm whitespace-nowrap text-ink outline-none"
-          type="button"
-        >
-          <NAvatar round :size="26">{{ authStore.userInfo?.display_name?.slice(0, 1) ?? '?' }}</NAvatar>
-          <span class="hidden flex-col items-start leading-tight sm:flex">
-            <span>{{ authStore.userInfo?.display_name ?? '未登录' }}</span>
-            <span class="text-[11px] text-muted">
-              {{ authStore.role ? ROLE_LABELS[authStore.role] : '' }}
-            </span>
-          </span>
-        </button>
-      </NDropdown>
+      <GlobalSearch v-if="themeStore.header.globalSearch.visible" />
+      <FullScreen v-if="!appStore.isMobile" :full="isFullscreen" @click="toggle" />
+      <LangSwitch
+        v-if="themeStore.header.multilingual.visible"
+        :lang="appStore.locale"
+        :lang-options="appStore.localeOptions"
+        @change-lang="appStore.changeLocale"
+      />
+      <ThemeSchemaSwitch
+        :theme-schema="themeStore.themeScheme"
+        :is-dark="themeStore.darkMode"
+        @switch="themeStore.toggleThemeScheme"
+      />
+      <ThemeButton />
+      <UserAvatar />
     </div>
-  </header>
+  </DarkModeContainer>
 </template>
+
+<style scoped></style>

@@ -1,0 +1,54 @@
+@import './reset.css';
+@import './nprogress.css';
+@import './transition.css';
+
+/**
+ * TraceHub 语义色令牌。
+ *
+ * 「清爽蓝白」这套视觉的色值只在这里定义一份：UnoCSS 的 bg-panel / text-ink / border-line 等
+ * 工具类全部引用这些变量（见 uno.config.ts），所以不会出现"组件库一套色、页面另一套色"。
+ * 主色不在这里，它由主题抽屉控制（themeSettings.themeColor → --primary-color）。
+ */
+:root {
+  --th-panel: #ffffff;
+  --th-sunken: #f7f9fc;
+  --th-line: #e4e9f2;
+  --th-line-strong: #cfd8e6;
+  --th-ink: #0f1b2d;
+  --th-ink-soft: #3d4a5c;
+  --th-muted: #78879c;
+  --th-danger: #dc2626;
+  --th-danger-soft: #fdeaea;
+  --th-warn: #b45309;
+  --th-warn-soft: #fdf1e0;
+  --th-ok: #15803d;
+  --th-ok-soft: #e8f6ee;
+}
+
+.dark {
+  --th-panel: #1c1c1c;
+  --th-sunken: #232323;
+  --th-line: #333333;
+  --th-line-strong: #454545;
+  --th-ink: #e8e8e8;
+  --th-ink-soft: #c8c8c8;
+  --th-muted: #9a9a9a;
+  --th-danger: #ef4444;
+  --th-danger-soft: #3a2222;
+  --th-warn: #f59e0b;
+  --th-warn-soft: #3a2f1d;
+  --th-ok: #4ade80;
+  --th-ok-soft: #1f3325;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  text-autospace: normal;
+}
+
+html {
+  overflow-x: hidden;
+  color: rgb(var(--base-text-color));
+}

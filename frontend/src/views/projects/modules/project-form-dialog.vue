@@ -1,72 +1,67 @@
 <script setup lang="ts">
-import { NButton, NForm, NFormItem, NInput, NModal, NSelect } from 'naive-ui'
-import { computed, reactive, ref, watch } from 'vue'
-
-import { createProject, updateProject } from '@/service/api'
-import { useMetaStore } from '@/store/modules/meta'
-import type { Project, ProjectPayload } from '@/typings/api'
-import { message } from '@/utils/feedback'
+import { computed, reactive, ref, watch } from 'vue';
+import { createProject, updateProject } from '@/service/api';
+import { useMetaStore } from '@/store/modules/meta';
 
 /** 项目新建 / 编辑表单。页面只负责开关，字段和提交都在这里。 */
-const props = defineProps<{ project?: Project | null }>()
-const emit = defineEmits<{ saved: [] }>()
-const visible = defineModel<boolean>({ required: true })
+const props = defineProps<{ project?: Api.Project.ListItem | null }>();
 
-const metaStore = useMetaStore()
-const submitting = ref(false)
+const emit = defineEmits<{ saved: [] }>();
 
-const form = reactive<ProjectPayload & { name: string }>({
+const visible = defineModel<boolean>('visible', { required: true });
+
+const metaStore = useMetaStore();
+const submitting = ref(false);
+
+const form = reactive<Api.Project.Payload & { name: string }>({
   name: '',
   description: '',
-  owner_id: null,
-})
+  owner_id: null
+});
 
-const isEdit = computed(() => Boolean(props.project))
+const isEdit = computed(() => Boolean(props.project));
 
-watch(visible, (open) => {
-  if (!open) return
+watch(visible, open => {
+  if (!open) return;
+
   Object.assign(form, {
     name: props.project?.name ?? '',
     description: props.project?.description ?? '',
-    owner_id: props.project?.owner?.id ?? null,
-  })
-})
+    owner_id: props.project?.owner?.id ?? null
+  });
+});
 
 async function submit() {
   if (!form.name.trim()) {
-    message()?.warning('请填写项目名称')
-    return
+    window.$message?.warning('请填写项目名称');
+    return;
   }
 
-  submitting.value = true
+  submitting.value = true;
   try {
-    const payload: ProjectPayload = {
+    const payload: Api.Project.Payload = {
       name: form.name.trim(),
       description: form.description || null,
-      owner_id: form.owner_id,
-    }
-    if (props.project) {
-      await updateProject(props.project.id, payload)
-      message()?.success('已保存')
-    } else {
-      await createProject(payload as ProjectPayload & { name: string })
-      message()?.success('已创建')
-    }
-    emit('saved')
-    visible.value = false
+      owner_id: form.owner_id
+    };
+
+    const { error } = props.project
+      ? await updateProject(props.project.id, payload)
+      : await createProject(payload as Api.Project.Payload & { name: string });
+
+    if (error) return;
+
+    window.$message?.success(props.project ? '已保存' : '已创建');
+    emit('saved');
+    visible.value = false;
   } finally {
-    submitting.value = false
+    submitting.value = false;
   }
 }
 </script>
 
 <template>
-  <NModal
-    v-model:show="visible"
-    preset="card"
-    :title="isEdit ? '编辑项目' : '新建项目'"
-    style="max-width: 480px"
-  >
+  <NModal v-model:show="visible" preset="card" :title="isEdit ? '编辑项目' : '新建项目'" style="max-width: 480px">
     <NForm label-placement="left" label-width="72">
       <NFormItem label="名称" required>
         <NInput v-model:value="form.name" maxlength="60" placeholder="例如：客户 A 交付" />
@@ -80,10 +75,12 @@ async function submit() {
     </NForm>
 
     <template #footer>
-      <div class="flex justify-end gap-2">
+      <div class="flex justify-end gap-8px">
         <NButton @click="visible = false">取消</NButton>
         <NButton type="primary" :loading="submitting" @click="submit">保存</NButton>
       </div>
     </template>
   </NModal>
 </template>
+
+<style scoped></style>

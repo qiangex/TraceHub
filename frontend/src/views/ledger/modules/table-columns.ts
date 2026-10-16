@@ -1,21 +1,18 @@
-import type { DataTableColumns } from 'naive-ui'
-import { NButton, NSelect } from 'naive-ui'
-import { h } from 'vue'
-import { Pencil, Trash2 } from 'lucide-vue-next'
-
-import PriorityTag from '@/components/custom/priority-tag/index.vue'
-import { ITEM_STATUSES, ITEM_TYPES } from '@/constants'
-import { LedgerView } from '@/enum'
-import type { Item, ItemStatus } from '@/typings/api'
-import { formatDate } from '@/utils/common'
-import { isOverdue } from '@/utils/item'
+import { h } from 'vue';
+import { NButton, NSelect } from 'naive-ui';
+import { ITEM_STATUSES, ITEM_TYPES, colorOf, labelOf } from '@/constants/business';
+import { formatDate } from '@/utils/common';
+import { isOverdue } from '@/utils/item';
+import PriorityTag from '@/components/custom/priority-tag.vue';
+import SvgIcon from '@/components/custom/svg-icon.vue';
+import { LedgerView } from '@/enum';
 
 interface ColumnActions {
-  quickView: LedgerView
-  onChangeStatus: (item: Item, status: ItemStatus) => void
-  onEdit: (item: Item) => void
-  onRemove: (item: Item) => void
-  onRestore: (item: Item) => void
+  quickView: LedgerView;
+  onChangeStatus: (item: Api.Item.ListItem, status: Api.Item.Status) => void;
+  onEdit: (item: Api.Item.ListItem) => void;
+  onRemove: (item: Api.Item.ListItem) => void;
+  onRestore: (item: Api.Item.ListItem) => void;
 }
 
 /**
@@ -23,92 +20,95 @@ interface ColumnActions {
  *
  * 列比较多，单独放一个文件，避免页面组件被列定义占掉大半篇幅。
  */
-export function createItemColumns(actions: ColumnActions): DataTableColumns<Item> {
-  const statusOptions = ITEM_STATUSES.map((entry) => ({ label: entry.label, value: entry.value }))
+export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Item.ListItem>[] {
+  const statusOptions = ITEM_STATUSES.map(entry => ({ label: entry.label, value: entry.value }));
 
   return [
     {
       type: 'selection',
       width: 44,
-      disabled: () => actions.quickView === LedgerView.Trash,
+      disabled: () => actions.quickView === LedgerView.Trash
     },
     {
       title: '编号',
       key: 'code',
-      width: 76,
-      render: (row) => h('span', { class: 'font-mono text-xs text-muted tabular' }, row.code),
+      width: 80,
+      render: row => h('span', { class: 'font-mono text-12px tabular-nums text-muted' }, row.code)
     },
     {
       title: '标题',
       key: 'title',
       minWidth: 190,
-      render: (row) =>
-        h('div', { class: 'flex flex-wrap items-baseline gap-2' }, [
-          h('span', { class: 'text-sm' }, row.title),
-          ...row.tags.map((tag) => h('span', { class: 'text-xs', style: { color: tag.color } }, `#${tag.name}`)),
-        ]),
+      render: row =>
+        h('div', { class: 'flex flex-wrap items-baseline gap-8px' }, [
+          h('span', { class: 'text-14px' }, row.title),
+          ...row.tags.map(tag => h('span', { class: 'text-12px', style: { color: tag.color } }, `#${tag.name}`))
+        ])
     },
     {
       title: '类型',
       key: 'type',
-      width: 84,
-      render: (row) => {
-        const entry = ITEM_TYPES.find((item) => item.value === row.type)
-        return h('span', { class: 'text-xs', style: { color: entry?.color } }, entry?.label)
-      },
+      width: 88,
+      render: row =>
+        h(
+          'span',
+          { class: 'text-12px', style: { color: colorOf(ITEM_TYPES, row.type) } },
+          labelOf(ITEM_TYPES, row.type)
+        )
     },
     {
       title: '状态',
       key: 'status',
       width: 104,
-      render: (row) =>
+      render: row =>
         h(NSelect, {
           value: row.status,
           size: 'small',
           options: statusOptions,
           consistentMenuWidth: false,
-          style: { width: '104px' },
+          class: 'w-104px',
           onClick: (event: MouseEvent) => event.stopPropagation(),
-          'onUpdate:value': (value: ItemStatus) => actions.onChangeStatus(row, value),
-        }),
+          'onUpdate:value': (value: Api.Item.Status) => actions.onChangeStatus(row, value)
+        })
     },
     {
       title: '优先级',
       key: 'priority',
       width: 72,
-      render: (row) => h(PriorityTag, { priority: row.priority }),
+      render: row => h(PriorityTag, { priority: row.priority })
     },
     {
       title: '项目',
       key: 'project',
-      width: 108,
-      render: (row) => h('span', { class: 'text-xs text-muted' }, row.project?.name ?? '未归类'),
+      width: 110,
+      render: row => h('span', { class: 'text-12px text-muted' }, row.project?.name ?? '未归类')
     },
     {
       title: '负责人',
       key: 'assignee',
-      width: 80,
-      render: (row) => h('span', { class: 'text-xs text-muted' }, row.assignee?.display_name ?? '-'),
+      width: 84,
+      render: row => h('span', { class: 'text-12px text-muted' }, row.assignee?.display_name ?? '-')
     },
     {
       title: '截止',
       key: 'due_date',
-      width: 92,
-      render: (row) => {
-        if (!row.due_date) return h('span', { class: 'text-xs text-muted' }, '-')
+      width: 96,
+      render: row => {
+        if (!row.due_date) return h('span', { class: 'text-12px text-muted' }, '-');
+
         return h(
           'span',
-          { class: ['text-xs tabular', isOverdue(row) ? 'font-medium text-danger' : 'text-ink-soft'] },
-          formatDate(row.due_date),
-        )
-      },
+          { class: ['text-12px tabular-nums', isOverdue(row) ? 'font-500 text-danger' : 'text-ink-soft'] },
+          formatDate(row.due_date)
+        );
+      }
     },
     {
       title: '操作',
       key: 'actions',
-      width: 76,
+      width: 84,
       fixed: 'right',
-      render: (row) =>
+      render: row =>
         actions.quickView === LedgerView.Trash
           ? h(
               NButton,
@@ -116,24 +116,25 @@ export function createItemColumns(actions: ColumnActions): DataTableColumns<Item
                 size: 'small',
                 quaternary: true,
                 onClick: (event: MouseEvent) => {
-                  event.stopPropagation()
-                  actions.onRestore(row)
-                },
+                  event.stopPropagation();
+                  actions.onRestore(row);
+                }
               },
-              { default: () => '恢复' },
+              { default: () => '恢复' }
             )
-          : h('div', { class: 'flex items-center gap-1' }, [
+          : h('div', { class: 'flex items-center gap-4px' }, [
               h(
                 NButton,
                 {
                   size: 'small',
                   quaternary: true,
+                  title: '编辑',
                   onClick: (event: MouseEvent) => {
-                    event.stopPropagation()
-                    actions.onEdit(row)
-                  },
+                    event.stopPropagation();
+                    actions.onEdit(row);
+                  }
                 },
-                { icon: () => h(Pencil, { size: 14 }) },
+                { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
               ),
               h(
                 NButton,
@@ -141,14 +142,15 @@ export function createItemColumns(actions: ColumnActions): DataTableColumns<Item
                   size: 'small',
                   quaternary: true,
                   type: 'error',
+                  title: '删除',
                   onClick: (event: MouseEvent) => {
-                    event.stopPropagation()
-                    actions.onRemove(row)
-                  },
+                    event.stopPropagation();
+                    actions.onRemove(row);
+                  }
                 },
-                { icon: () => h(Trash2, { size: 14 }) },
-              ),
-            ]),
-    },
-  ]
+                { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
+              )
+            ])
+    }
+  ];
 }

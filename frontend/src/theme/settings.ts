@@ -1,53 +1,97 @@
-/**
- * 设计令牌。
- *
- * 「清爽蓝白」这套视觉的全部色值只在这里定义一份：
- * Naive UI 主题覆盖（theme/index.ts）和 Tailwind 语义类（styles/main.css）都从这里取值，
- * 因此不会出现"组件库一套色、CSS 另一套色"的情况。
- */
-export const THEME_TOKENS = {
-  paper: '#f4f6fa',
-  panel: '#ffffff',
-  sunken: '#f7f9fc',
-
-  line: '#e4e9f2',
-  lineStrong: '#cfd8e6',
-
-  ink: '#0f1b2d',
-  inkSoft: '#3d4a5c',
-  muted: '#78879c',
-  sidebarInk: '#5a6a80',
-
-  danger: '#dc2626',
-  dangerSoft: '#fdeaea',
-  warn: '#b45309',
-  warnSoft: '#fdf1e0',
-  ok: '#15803d',
-  okSoft: '#e8f6ee',
-} as const
-
-/** 用户可以改的主题设置，会持久化到 localStorage。 */
-export interface ThemeSetting {
-  /** 主色，同时驱动 Naive UI 与 Tailwind 的 accent 色 */
-  themeColor: string
-  /** 基础圆角（px） */
-  themeRadius: number
-  /** 是否显示多标签栏 */
-  tabVisible: boolean
-}
-
-export const DEFAULT_THEME_SETTING: ThemeSetting = {
+/** Default theme settings */
+export const themeSettings: App.Theme.ThemeSetting = {
+  themeScheme: 'light',
+  grayscale: false,
+  colourWeakness: false,
+  recommendColor: false,
   themeColor: '#2563eb',
   themeRadius: 8,
-  tabVisible: true,
-}
+  otherColor: {
+    info: '#2080f0',
+    success: '#52c41a',
+    warning: '#faad14',
+    error: '#f5222d'
+  },
+  isInfoFollowPrimary: true,
+  layout: {
+    mode: 'vertical',
+    scrollMode: 'content'
+  },
+  page: {
+    animate: true,
+    animateMode: 'fade-slide'
+  },
+  header: {
+    height: 56,
+    breadcrumb: {
+      visible: true,
+      showIcon: true
+    },
+    multilingual: {
+      // TraceHub 只有中文一种语言，语言切换按钮不出现
+      visible: false
+    },
+    globalSearch: {
+      visible: true
+    }
+  },
+  tab: {
+    visible: true,
+    cache: true,
+    height: 44,
+    mode: 'chrome',
+    closeTabByMiddleClick: false
+  },
+  fixedHeaderAndTab: true,
+  sider: {
+    inverted: false,
+    width: 220,
+    collapsedWidth: 64,
+    mixWidth: 90,
+    mixCollapsedWidth: 64,
+    mixChildMenuWidth: 200,
+    autoSelectFirstMenu: false
+  },
+  footer: {
+    visible: false,
+    fixed: false,
+    height: 48,
+    right: true
+  },
+  watermark: {
+    visible: false,
+    text: 'TraceHub',
+    enableUserName: false,
+    enableTime: false,
+    timeFormat: 'YYYY-MM-DD HH:mm'
+  },
+  tokens: {
+    light: {
+      colors: {
+        container: 'rgb(255, 255, 255)',
+        layout: 'rgb(244, 246, 250)',
+        inverted: 'rgb(0, 20, 40)',
+        'base-text': 'rgb(31, 31, 31)'
+      },
+      boxShadow: {
+        header: '0 1px 2px rgb(0, 21, 41, 0.08)',
+        sider: '2px 0 8px 0 rgb(29, 35, 41, 0.05)',
+        tab: '0 1px 2px rgb(0, 21, 41, 0.08)'
+      }
+    },
+    dark: {
+      colors: {
+        container: 'rgb(28, 28, 28)',
+        layout: 'rgb(18, 18, 18)',
+        'base-text': 'rgb(224, 224, 224)'
+      }
+    }
+  }
+};
 
-/** 主题色候选：换主题点一下就行，不用记色值。 */
-export const THEME_COLOR_PRESETS: { label: string; color: string }[] = [
-  { label: '经典蓝', color: '#2563eb' },
-  { label: '靛青', color: '#4f46e5' },
-  { label: '青竹绿', color: '#0f9d58' },
-  { label: '暖橙', color: '#ea580c' },
-  { label: '朱红', color: '#dc2626' },
-  { label: '石墨灰', color: '#475569' },
-]
+/**
+ * Override theme settings
+ *
+ * If publish new version, use `overrideThemeSettings` to override certain theme settings
+ */
+export const overrideThemeSettings: Partial<App.Theme.ThemeSetting> = {};

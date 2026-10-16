@@ -1,7 +1,12 @@
-import type { App } from 'vue'
-import { createPinia } from 'pinia'
+import type { App } from 'vue';
+import { createPinia } from 'pinia';
+import { resetSetupStore } from './plugins';
 
-/** 挂载 Pinia。各域 store 都放在 store/modules 下，按业务域拆分。 */
+/** Setup Vue store plugin pinia */
 export function setupStore(app: App) {
-  app.use(createPinia())
+  const store = createPinia();
+
+  store.use(resetSetupStore);
+
+  app.use(store);
 }

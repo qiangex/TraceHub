@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import type { UploadCustomRequestOptions } from 'naive-ui';
+import { deleteAttachment, uploadAttachment } from '@/service/api';
+
+/** 附件面板：上传走自定义请求（带登录态），删除前确认。 */
+const props = defineProps<{ itemId: number; attachments: Api.Attachment.ListItem[] }>();
+
+const emit = defineEmits<{ changed: [] }>();
+
+async function uploadFile(options: UploadCustomRequestOptions) {
+  const raw = options.file.file;
+
+  if (!raw) return;
+
+  const { error } = await uploadAttachment(props.itemId, raw);
+
+  if (error) return;
+
+  window.$message?.success('已上传');
+  emit('changed');
+}
+
+function removeAttachment(id: number) {
+  window.$dialog?.warning({
+    title: '删除附件',
+    content: '确认删除这个附件？',
+    positiveText: '删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      const { error } = await deleteAttachment(id);
+
+      if (error) return;
+
+      window.$message?.success('已删除');
+      emit('changed');
+    }
+  });
+}
+
+function sizeInKb(size: number) {
+  return `${Math.max(1, Math.round(size / 1024))} KB`;
+}
+</script>
+
+<template>
+  <section class="card-pad">
+    <div class="mb-12px flex items-center justify-between gap-12px">
+      <h3 class="m-0 shrink-0 text-14px font-600 text-ink">附件</h3>
+      <NUpload class="shrink-0" :show-file-list="false" :custom-request="uploadFile">
+        <NButton size="small">
+          <template #icon><SvgIcon icon="mdi:upload" /></template>
+          上传
+        </NButton>
+      </NUpload>
+    </div>
+
+    <p v-if="!attachments.length" class="m-0 text-13px text-muted">暂无附件</p>
+    <ul v-else class="m-0 list-none p-0 text-13px">
+      <li v-for="file in attachments" :key="file.id" class="flex items-center gap-6px py-6px">
+        <SvgIcon icon="mdi:paperclip" class="shrink-0 text-muted" />
+        <a class="min-w-0 flex-1 truncate" :href="file.url" target="_blank" rel="noopener noreferrer">
+          {{ file.filename }}
+        </a>
+        <span class="shrink-0 text-12px tabular-nums text-muted">{{ sizeInKb(file.size) }}</span>
+        <NButton size="tiny" quaternary type="error" class="shrink-0" @click="removeAttachment(file.id)">删除</NButton>
+      </li>
+    </ul>
+  </section>
+</template>
+
+<style scoped></style>
