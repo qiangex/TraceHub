@@ -5,6 +5,7 @@
 
 为什么是独立表而不是记录上的一个字段：同一件事会跨月、分批上报，
 上报又必须能按月份落账，所以每次报工都要能落到具体日期上。
+工时也可以不关联记录，直接填写工作内容，适配只做个人工时统计的场景。
 """
 
 from datetime import date
@@ -25,16 +26,23 @@ class Worklog(Base, TimestampMixin):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True)
+    item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
 
     work_date: Mapped[date] = mapped_column(Date, nullable=False)
     # 人天，精度到 0.5（半日）
     days: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), default=WorklogKind.ACTUAL, nullable=False)
+    content: Mapped[str] = mapped_column(String(255), nullable=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     item = relationship("Item", back_populates="worklogs")
+    project = relationship("Project", lazy="joined")
     user = relationship("User", lazy="joined")
 
     @property
@@ -45,3 +53,7 @@ class Worklog(Base, TimestampMixin):
     @property
     def item_title(self) -> str:
         return self.item.title if self.item else ""
+
+    @property
+    def project_name(self) -> str | None:
+        return self.project.name if self.project else None

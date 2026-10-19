@@ -36,10 +36,10 @@ async function load() {
   }
 }
 
-async function changeStatus(value: Api.Item.Status) {
+async function applyStatus(value: Api.Item.Status) {
   const target = item.value;
 
-  if (!target || !value || value === target.status) return;
+  if (!target) return;
 
   const { data } = await changeItemStatus(target.id, value);
 
@@ -47,6 +47,22 @@ async function changeStatus(value: Api.Item.Status) {
 
   item.value = data;
   window.$message?.success('状态已更新');
+}
+
+function changeStatus(value: Api.Item.Status) {
+  const target = item.value;
+
+  if (!target || !value || value === target.status) return;
+
+  window.$dialog?.warning({
+    title: '确认修改状态',
+    content: `确认将 ${target.code} 从「${labelOf(ITEM_STATUSES, target.status)}」改为「${labelOf(ITEM_STATUSES, value)}」？`,
+    positiveText: '确认修改',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await applyStatus(value);
+    }
+  });
 }
 
 function remove() {
@@ -80,13 +96,8 @@ onMounted(load);
 <template>
   <NSpin :show="loading">
     <div class="flex flex-col">
-      <NButton quaternary size="small" class="mb-12px self-start" @click="router.back()">
-        <template #icon><SvgIcon icon="mdi:arrow-left" /></template>
-        返回
-      </NButton>
-
       <template v-if="item">
-        <header class="mb-18px flex flex-col gap-12px lg:flex-row lg:items-start lg:justify-between lg:gap-20px">
+        <header class="card-pad mb-16px flex flex-col gap-12px lg:flex-row lg:items-start lg:justify-between lg:gap-20px">
           <div class="min-w-0">
             <div class="mb-8px flex flex-wrap items-center gap-8px">
               <span class="font-mono text-12px tabular-nums text-muted">{{ item.code }}</span>
@@ -114,8 +125,11 @@ onMounted(load);
           </div>
 
           <div class="flex shrink-0 flex-wrap items-center gap-8px">
-            <NSelect class="w-120px" :value="item.status" :options="statusOptions" @update:value="changeStatus" />
-            <NButton @click="openForm">编辑</NButton>
+            <div class="flex items-center gap-8px rd-8px bg-sunken px-10px py-5px">
+              <span class="text-12px text-muted">状态</span>
+              <NSelect class="w-120px" :value="item.status" :options="statusOptions" @update:value="changeStatus" />
+            </div>
+            <NButton secondary @click="openForm">编辑</NButton>
             <NButton type="error" secondary title="删除" @click="remove">
               <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
             </NButton>

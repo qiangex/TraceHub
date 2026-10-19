@@ -109,17 +109,18 @@ backend/app/
 
 ```
 items      + estimated_days  Numeric(6,2)   # 估点，可空
-worklogs   id / item_id → items / user_id → users
+worklogs   id / item_id → items（可空） / project_id → projects（可空） / user_id → users
            work_date         报工归属日期（决定落在哪个月）
            days              Numeric(6,2)，人天，支持 0.5
            kind              actual 实际报工 / adjust 事后调整
+           content           工作内容，不关联记录时的主要展示字段
            note              这段时间做了什么
 ```
 
 **为什么是独立表不是记录上的一个字段**：同一件事会跨月、分批上报，上报又必须按月落账，
 所以每次报工都要能落到具体日期上。`update_logs` 不能复用 —— 那是时间线文本，不承担数量语义。
 
-迁移：`alembic/versions/0002_worklogs_and_estimated_days.py`。
+迁移：`alembic/versions/0002_worklogs_and_estimated_days.py`、`0003_worklogs_optional_item.py`。
 
 ### 3.3 接口
 
@@ -134,7 +135,7 @@ worklogs   id / item_id → items / user_id → users
 
 ### 3.4 上报清单长什么样
 
-领导要看的是「做了什么 + 多少人天」，所以清单按**记录**聚合，按人分组：
+领导要看的是「做了什么 + 多少人天」，所以清单按**关联记录或独立工作内容**聚合，按人分组：
 
 ```markdown
 # 2026年4月工时上报
@@ -146,7 +147,7 @@ worklogs   id / item_id → items / user_id → users
 2、〔客户 A 交付〕会计凭证关联查询显示开发（6 人天，TH-13）
 ```
 
-页面提供「复制清单」，直接贴到 IM 或邮件里；要 Excel 就点「导出 CSV」。
+上报清单接口仍保留；当前工时统计页面以项目汇总、明细和 CSV 导出为主，不再占用页面展示 Markdown 正文。
 
 ---
 
@@ -154,7 +155,7 @@ worklogs   id / item_id → items / user_id → users
 
 | 页面 | 位置 | 说明 |
 | --- | --- | --- |
-| 工时统计 | 一级菜单「工时统计」 | 左侧选月份 / 项目 / 成员，右侧是上报清单 + 汇总 + 明细；新增、修改、删除报工都在这页 |
+| 工时统计 | 一级菜单「工时统计」 | 默认统计本人，顶部按月份 / 项目 / 成员筛选；工时可直接填工作内容，关联记录为可选项；支持项目汇总、明细和 CSV 导出 |
 | 文档导入 | **不占一级菜单** | 入口在「记录台账」工具栏的「导入文档」；它是偶发操作，按菜单纪律不该占一级位置（`hideInMenu` + `activeMenu: 'ledger'`） |
 
 记录详情页内联一块「工时」面板：列出这条记录上的报工，可当场新增 / 修改 / 删除，

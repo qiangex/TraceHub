@@ -105,12 +105,7 @@ async function checkSimilar() {
   similar.value = data ?? [];
 }
 
-async function submit() {
-  if (!form.title.trim()) {
-    window.$message?.warning('请填写标题');
-    return;
-  }
-
+async function save() {
   submitting.value = true;
   try {
     const payload: Api.Item.Payload = {
@@ -133,121 +128,148 @@ async function submit() {
     submitting.value = false;
   }
 }
+
+function submit() {
+  if (submitting.value) return;
+
+  if (!form.title.trim()) {
+    window.$message?.warning('请填写标题');
+    return;
+  }
+
+  if (!props.item) {
+    void save();
+    return;
+  }
+
+  window.$dialog?.warning({
+    title: '确认保存修改',
+    content: `确认保存 ${props.item.code}「${form.title.trim()}」的修改？保存后会更新记录并写入时间线。`,
+    positiveText: '确认保存',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await save();
+    }
+  });
+}
 </script>
 
 <template>
   <NModal
     v-model:show="visible"
     preset="card"
+    class="item-form-dialog"
     :title="isEdit ? `编辑 ${item?.code}` : '新建记录'"
-    style="max-width: 620px"
+    style="width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
-    <NSpin :show="loadingDetail">
-      <NForm label-placement="left" label-width="76" size="medium">
-        <NFormItem label="标题" required>
-          <NInput
-            v-model:value="form.title"
-            maxlength="120"
-            show-count
-            placeholder="一句话说清是什么"
-            @blur="checkSimilar"
-          />
-        </NFormItem>
-
-        <NAlert v-if="similar.length" class="mb-16px" type="warning" title="可能已有重复记录" :bordered="false">
-          <div v-for="hit in similar" :key="hit.item.id" class="text-12px leading-relaxed">
-            <RouterLink :to="{ name: 'item', params: { id: hit.item.id } }" target="_blank">
-              {{ hit.item.code }} · {{ hit.item.title }}
-            </RouterLink>
-            <span class="text-muted">（相似度 {{ Math.round(hit.score * 100) }}%）</span>
-          </div>
-        </NAlert>
-
-        <NFormItem label="类型">
-          <NRadioGroup v-model:value="form.type">
-            <NRadioButton v-for="entry in ITEM_TYPES" :key="entry.value" :value="entry.value">
-              {{ entry.label }}
-            </NRadioButton>
-          </NRadioGroup>
-        </NFormItem>
-
-        <NFormItem label="描述">
-          <NInput v-model:value="form.description" type="textarea" :rows="3" placeholder="支持 Markdown" />
-        </NFormItem>
-
-        <NFormItem label="项目">
-          <NSelect
-            v-model:value="form.project_id"
-            :options="meta.projectOptions"
-            clearable
-            filterable
-            placeholder="归属项目"
-          />
-        </NFormItem>
-
-        <NFormItem label="负责人">
-          <NSelect
-            v-model:value="form.assignee_id"
-            :options="meta.userOptions"
-            clearable
-            filterable
-            placeholder="指派给谁"
-          />
-        </NFormItem>
-
-        <NFormItem label="优先级">
-          <NRadioGroup v-model:value="form.priority">
-            <NRadioButton v-for="entry in PRIORITIES" :key="entry.value" :value="entry.value">
-              {{ entry.label }}
-            </NRadioButton>
-          </NRadioGroup>
-        </NFormItem>
-
-        <NFormItem label="截止日期">
-          <NDatePicker
-            v-model:formatted-value="form.due_date"
-            value-format="yyyy-MM-dd"
-            type="date"
-            clearable
-            class="w-full"
-          />
-        </NFormItem>
-
-        <NFormItem label="估点">
-          <div class="flex w-full items-center gap-8px">
-            <NInputNumber
-              v-model:value="form.estimated_days"
-              class="w-160px"
-              :min="0"
-              :step="0.5"
-              :precision="1"
-              placeholder="计划人天"
+    <div class="overflow-y-auto pr-4px" style="max-height: calc(100vh - 190px)">
+      <NSpin :show="loadingDetail">
+        <NForm label-placement="left" label-width="76" size="medium">
+          <NFormItem label="标题" required>
+            <NInput
+              v-model:value="form.title"
+              maxlength="120"
+              show-count
+              placeholder="一句话说清是什么"
+              @blur="checkSimilar"
             />
-            <span class="text-12px text-muted">人天，支持 0.5；实际投入在「工时统计」里报</span>
-          </div>
-        </NFormItem>
+          </NFormItem>
 
-        <NFormItem v-if="isEdit" label="状态">
-          <NSelect v-model:value="form.status" :options="statusOptions" />
-        </NFormItem>
+          <NAlert v-if="similar.length" class="mb-16px" type="warning" title="可能已有重复记录" :bordered="false">
+            <div v-for="hit in similar" :key="hit.item.id" class="text-12px leading-relaxed">
+              <RouterLink :to="{ name: 'item', params: { id: hit.item.id } }" target="_blank">
+                {{ hit.item.code }} · {{ hit.item.title }}
+              </RouterLink>
+              <span class="text-muted">（相似度 {{ Math.round(hit.score * 100) }}%）</span>
+            </div>
+          </NAlert>
 
-        <NFormItem label="标签">
-          <NSelect v-model:value="form.tag_ids" :options="meta.tagOptions" multiple clearable filterable />
-        </NFormItem>
+          <NFormItem label="描述">
+            <NInput v-model:value="form.description" type="textarea" :rows="3" placeholder="支持 Markdown" />
+          </NFormItem>
 
-        <NFormItem label="来源">
-          <NInput v-model:value="form.source" maxlength="120" placeholder="谁提的、哪个群、哪次会议" />
-        </NFormItem>
+          <NFormItem label="类型">
+            <NRadioGroup v-model:value="form.type">
+              <NRadioButton v-for="entry in ITEM_TYPES" :key="entry.value" :value="entry.value">
+                {{ entry.label }}
+              </NRadioButton>
+            </NRadioGroup>
+          </NFormItem>
 
-        <NFormItem v-if="isEdit" label="外部编号">
-          <NInput
-            v-model:value="form.external_ref"
-            maxlength="128"
-            placeholder="对接的工单编号，如 jira:PROJ-128、zentao:3412"
-          />
-        </NFormItem>
-      </NForm>
-    </NSpin>
+          <NFormItem label="项目">
+            <NSelect
+              v-model:value="form.project_id"
+              :options="meta.projectOptions"
+              clearable
+              filterable
+              placeholder="归属项目"
+            />
+          </NFormItem>
+
+          <NFormItem label="负责人">
+            <NSelect
+              v-model:value="form.assignee_id"
+              :options="meta.userOptions"
+              clearable
+              filterable
+              placeholder="指派给谁"
+            />
+          </NFormItem>
+
+          <NFormItem label="优先级">
+            <NRadioGroup v-model:value="form.priority">
+              <NRadioButton v-for="entry in PRIORITIES" :key="entry.value" :value="entry.value">
+                {{ entry.label }}
+              </NRadioButton>
+            </NRadioGroup>
+          </NFormItem>
+
+          <NFormItem label="截止日期">
+            <NDatePicker
+              v-model:formatted-value="form.due_date"
+              value-format="yyyy-MM-dd"
+              type="date"
+              clearable
+              class="w-full"
+            />
+          </NFormItem>
+
+          <NFormItem label="估点">
+            <div class="flex w-full items-center gap-8px">
+              <NInputNumber
+                v-model:value="form.estimated_days"
+                class="w-120px"
+                :min="0"
+                :step="0.5"
+                :precision="1"
+                placeholder="计划人天"
+              />
+              <span class="text-12px text-muted">人天（0.5 步进）</span>
+            </div>
+          </NFormItem>
+
+          <NFormItem v-if="isEdit" label="状态">
+            <NSelect v-model:value="form.status" :options="statusOptions" />
+          </NFormItem>
+
+          <NFormItem label="标签">
+            <NSelect v-model:value="form.tag_ids" :options="meta.tagOptions" multiple clearable filterable />
+          </NFormItem>
+
+          <NFormItem label="来源">
+            <NInput v-model:value="form.source" maxlength="120" placeholder="谁提的、哪个群、哪次会议" />
+          </NFormItem>
+
+          <NFormItem v-if="isEdit" label="外部编号">
+            <NInput
+              v-model:value="form.external_ref"
+              maxlength="128"
+              placeholder="对接的工单编号，如 jira:PROJ-128、zentao:3412"
+            />
+          </NFormItem>
+        </NForm>
+      </NSpin>
+    </div>
 
     <template #footer>
       <div class="flex justify-end gap-8px">

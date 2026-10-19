@@ -27,13 +27,10 @@ watch(visible, open => {
   });
 });
 
-async function submit() {
+async function save() {
   const name = form.name.trim();
 
-  if (!name) {
-    window.$message?.warning('请填写标签名');
-    return;
-  }
+  if (!name) return;
 
   submitting.value = true;
   try {
@@ -50,10 +47,40 @@ async function submit() {
     submitting.value = false;
   }
 }
+
+function submit() {
+  const name = form.name.trim();
+
+  if (!name) {
+    window.$message?.warning('请填写标签名');
+    return;
+  }
+
+  if (!props.tag) {
+    void save();
+    return;
+  }
+
+  window.$dialog?.warning({
+    title: '确认保存修改',
+    content: `确认保存标签「${name}」的修改？`,
+    positiveText: '确认保存',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await save();
+    }
+  });
+}
 </script>
 
 <template>
-  <NModal v-model:show="visible" preset="card" :title="isEdit ? '编辑标签' : '新建标签'" style="max-width: 420px">
+  <NModal
+    v-model:show="visible"
+    preset="card"
+    content-scrollable
+    :title="isEdit ? '编辑标签' : '新建标签'"
+    style="width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+  >
     <NForm label-placement="left" label-width="60">
       <NFormItem label="名称" required>
         <NInput v-model:value="form.name" maxlength="20" placeholder="例如：性能" />

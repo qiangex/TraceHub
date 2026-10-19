@@ -24,6 +24,10 @@ export const ITEM_STATUSES: OptionMeta<Api.Item.Status>[] = [
   { value: 'wont_do', label: '不做', color: '#94a3b8' }
 ];
 
+/** Naive 选择器用的 { label, value } 选项 */
+export const ITEM_TYPE_OPTIONS = ITEM_TYPES.map(({ label, value }) => ({ label, value }));
+export const ITEM_STATUS_OPTIONS = ITEM_STATUSES.map(({ label, value }) => ({ label, value }));
+
 export const PRIORITIES: OptionMeta<Api.Item.Priority>[] = [
   { value: 'high', label: '高', color: '#dc2626' },
   { value: 'medium', label: '中', color: '#b45309' },

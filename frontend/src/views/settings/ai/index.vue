@@ -57,7 +57,9 @@ onMounted(load);
           <code>.env</code>
           里设置以下内容后重启服务：
         </p>
-        <pre class="my-8px rd-8px bg-sunken px-12px py-10px text-12px leading-relaxed">{{ ENV_SAMPLE }}</pre>
+        <pre
+          class="my-8px overflow-x-auto rd-8px bg-sunken px-12px py-10px text-12px leading-relaxed whitespace-pre-wrap break-all"
+        >{{ ENV_SAMPLE }}</pre>
         <p class="my-4px text-12px text-muted">
           只要服务商兼容 OpenAI 的 /chat/completions 接口（通义、DeepSeek、Ollama、vLLM 等），改 AI_BASE_URL 即可。
         </p>

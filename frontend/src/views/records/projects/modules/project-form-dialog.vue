@@ -31,11 +31,8 @@ watch(visible, open => {
   });
 });
 
-async function submit() {
-  if (!form.name.trim()) {
-    window.$message?.warning('请填写项目名称');
-    return;
-  }
+async function save() {
+  if (!form.name.trim()) return;
 
   submitting.value = true;
   try {
@@ -58,10 +55,38 @@ async function submit() {
     submitting.value = false;
   }
 }
+
+function submit() {
+  if (!form.name.trim()) {
+    window.$message?.warning('请填写项目名称');
+    return;
+  }
+
+  if (!props.project) {
+    void save();
+    return;
+  }
+
+  window.$dialog?.warning({
+    title: '确认保存修改',
+    content: `确认保存项目「${form.name.trim()}」的修改？`,
+    positiveText: '确认保存',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await save();
+    }
+  });
+}
 </script>
 
 <template>
-  <NModal v-model:show="visible" preset="card" :title="isEdit ? '编辑项目' : '新建项目'" style="max-width: 480px">
+  <NModal
+    v-model:show="visible"
+    preset="card"
+    content-scrollable
+    :title="isEdit ? '编辑项目' : '新建项目'"
+    style="width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+  >
     <NForm label-placement="left" label-width="72">
       <NFormItem label="名称" required>
         <NInput v-model:value="form.name" maxlength="60" placeholder="例如：客户 A 交付" />

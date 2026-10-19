@@ -1,20 +1,22 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { FlatResponseData } from '@sa/axios';
 import { useBoolean } from '@sa/hooks';
-import { ITEM_STATUSES, ITEM_TYPES } from '@/constants/business';
 import { itemChangedBus } from '@/utils/event-bus';
 import { fetchItemList } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import { useLedger } from '@/hooks/business/ledger';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
+import { LedgerView } from '@/enum';
 import BatchBar from './modules/batch-bar.vue';
-import FilterPanel from './modules/filter-panel.vue';
+import { batchHasChanges, batchPayloadOf, createBatchDraft } from './modules/batch-draft';
+import FilterBar from './modules/filter-bar.vue';
 import { createItemColumns } from './modules/table-columns';
 
 /**
- * 记录台账：左侧筛选面板 + 右侧列表主区，业务逻辑在 hooks/business/ledger。
+ * 记录台账：工具条 + 查询条 + 表格装在一张卡片里，业务逻辑在 hooks/business/ledger。
+ * 筛选本来在左侧竖排，固定吃掉两百多像素；挪到表格上方后表格才能占满整行。
  */
 type ItemListResponse = FlatResponseData<unknown, Api.Common.PageResult<Api.Item.ListItem>>;
 
@@ -25,24 +27,32 @@ const { bool: formVisible } = useBoolean();
 const editing = ref<Api.Item.ListItem | null>(null);
 const checkedIds = ref<number[]>([]);
 const batchPending = ref(false);
+const batchDraft = reactive(createBatchDraft());
 
 const ledger = useLedger(reload);
 
-const typeOptions = ITEM_TYPES.map(entry => ({ label: entry.label, value: entry.value }));
-const statusOptions = ITEM_STATUSES.map(entry => ({ label: entry.label, value: entry.value }));
-const sortOptions = [
-  { label: '最近更新', value: '-updated_at' },
-  { label: '创建时间', value: '-created_at' },
-  { label: '截止日期', value: 'due_date' },
-  { label: '优先级', value: 'priority' }
-];
+/** 表头排序：naive 报的是列 key + 方向，这里翻成后端认识的 sort 口径 */
+type SorterState = { columnKey?: string | number; order: 'ascend' | 'descend' | false };
+
+const DEFAULT_SORT = '-updated_at';
+
+const SORT_FIELD_BY_COLUMN: Record<string, string> = {
+  code: 'id',
+  title: 'title',
+  priority: 'priority',
+  due_date: 'due_date'
+};
+
+const canReset = computed(() => ledger.hasFilters.value || ledger.quickView.value !== LedgerView.All);
+
+/** 列分隔线用全站的线色（`--th-line`）：Naive 默认那条更浅，铺满一屏几乎看不出来 */
+const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 
 const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } = useNaivePaginatedTable<
   ItemListResponse,
   Api.Item.ListItem
 >({
-  // 分页条件直接取表格自己的分页状态，避免维护第二份、以及和响应里的 pageSize 对不上导致重复查询。
-  // 这里必须显式写返回类型：api 的入参推导依赖 pagination，而 pagination 又来自本次调用，不写就会循环推导。
+  // 分页条件只取表格自己的状态；api 必须显式写返回类型，否则入参推导会循环。
   api: (): Promise<ItemListResponse> =>
     fetchItemList({
       ...ledger.buildParams(),
@@ -54,6 +64,9 @@ const { columns, data, loading, pagination, mobilePagination, getData, getDataBy
   columns: () =>
     createItemColumns({
       quickView: ledger.quickView.value,
+      rowNumberOf,
+      sortOrderOf,
+      onOpen: openDetail,
       onChangeStatus: ledger.changeStatus,
       onEdit: openEdit,
       onRemove: ledger.removeItem,
@@ -62,20 +75,89 @@ const { columns, data, loading, pagination, mobilePagination, getData, getDataBy
   paginationProps: { pageSizes: [10, 20, 50, 100] }
 });
 
+/** 序号接着上一页往下数，翻到第二页不会又从 1 开始 */
+function rowNumberOf(rowIndex: number) {
+  const { page = 1, pageSize = 10 } = pagination;
+
+  return (page - 1) * pageSize + rowIndex + 1;
+}
+
+/** 列头的排序箭头跟着 filters.sort 走，和工具栏下拉是同一个值 */
+function sortOrderOf(field: string): 'ascend' | 'descend' | false {
+  const current = ledger.filters.sort;
+
+  if (current.replace(/^[-+]/, '') !== field) return false;
+
+  return current.startsWith('-') ? 'descend' : 'ascend';
+}
+
+/**
+ * 点表头：升序 → 降序 → 回默认。方向自己算、不看 naive 给的 order
+ * （它第一下给的是降序），箭头由 sortOrderOf 受控，不受 naive 内部状态影响。
+ */
+function handleSorter(payload: SorterState | SorterState[] | null) {
+  if (!payload || Array.isArray(payload)) return;
+
+  const field = SORT_FIELD_BY_COLUMN[String(payload.columnKey)];
+
+  if (!field) return;
+
+  const current = ledger.filters.sort;
+
+  if (current.replace(/^[-+]/, '') !== field) {
+    ledger.filters.sort = field;
+  } else if (!current.startsWith('-')) {
+    ledger.filters.sort = `-${field}`;
+  } else {
+    ledger.filters.sort = DEFAULT_SORT;
+  }
+}
+
 async function reload() {
   checkedIds.value = [];
+  resetBatchDraft();
   await getDataByPage(1);
 }
 
-/** 选中记录后的批量操作：跑完刷新列表并清空选择 */
-async function runBatch(payload: Omit<Api.Item.BatchPayload, 'ids'>, describe: string) {
-  batchPending.value = true;
-  try {
-    await ledger.runBatch(checkedIds.value, payload, describe);
-    checkedIds.value = [];
-  } finally {
-    batchPending.value = false;
-  }
+function resetBatchDraft() {
+  Object.assign(batchDraft, createBatchDraft());
+}
+
+function clearSelection() {
+  checkedIds.value = [];
+  resetBatchDraft();
+}
+
+function updateCheckedIds(keys: Array<string | number>) {
+  const ids = keys as number[];
+  if (!ids.length) resetBatchDraft();
+  checkedIds.value = ids;
+}
+
+function submitBatch(summary: string) {
+  if (!checkedIds.value.length || !batchHasChanges(batchDraft) || batchPending.value) return;
+
+  const ids = [...checkedIds.value];
+  const payload = batchPayloadOf(batchDraft);
+
+  window.$dialog?.warning({
+    title: '确认批量修改',
+    content: `将同时修改 ${ids.length} 条记录：\n${summary}\n\n确认提交？`,
+    contentStyle: { whiteSpace: 'pre-line' },
+    positiveText: '确认修改',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      batchPending.value = true;
+      try {
+        const applied = await ledger.runBatch(ids, payload, '批量修改完成');
+        if (!applied) return;
+
+        clearSelection();
+      } finally {
+        batchPending.value = false;
+      }
+    }
+  });
 }
 
 function openCreate() {
@@ -88,18 +170,8 @@ function openEdit(item: Api.Item.ListItem) {
   formVisible.value = true;
 }
 
-function rowProps(row: Api.Item.ListItem) {
-  return {
-    style: 'cursor: pointer',
-    onClick: (event: MouseEvent) => {
-      // 勾选框、状态下拉、行内按钮都长在行里，点它们不应该跳详情
-      const target = event.target as HTMLElement | null;
-
-      if (target?.closest('.n-checkbox, .n-select, .n-button, a, button')) return;
-
-      router.push({ name: 'item', params: { id: row.id } });
-    }
-  };
+function openDetail(item: Api.Item.ListItem) {
+  router.push({ name: 'item', params: { id: item.id } });
 }
 
 function rowKey(row: Api.Item.ListItem) {
@@ -109,94 +181,95 @@ function rowKey(row: Api.Item.ListItem) {
 onMounted(async () => {
   metaStore.load();
 
-  // 先把 URL 上的条件搬进状态，再用它们查第一次
   ledger.applyQuery();
   await getData();
 
-  // 首次查询完成后再打开自动重查，否则 applyQuery 会多带一次请求
+  // 等首次查询落地再开自动重查，否则 applyQuery 会多带一次请求
   ledger.enableAutoReload();
 });
 
-// 别处新建 / 修改了记录，台账跟着刷新
 itemChangedBus.on(reload);
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <PageHeader>
-      <template #left>
-        <span class="text-12px text-muted">
-          {{ ledger.activeViewLabel.value }} · 共 {{ pagination.itemCount }} 条
-        </span>
-        <NSelect v-model:value="ledger.filters.sort" class="w-140px" size="small" :options="sortOptions" />
-      </template>
-      <template #actions>
-        <NButton quaternary @click="router.push({ name: 'documents' })">
-          <template #icon><SvgIcon icon="mdi:file-document-import-outline" /></template>
-          导入文档
-        </NButton>
-        <NButton quaternary @click="ledger.subscribeCalendar">
-          <template #icon><SvgIcon icon="mdi:calendar-check-outline" /></template>
-          日历订阅
-        </NButton>
-        <NButton :disabled="!pagination.itemCount" @click="ledger.exportCsv">
-          <template #icon><SvgIcon icon="mdi:download-outline" /></template>
-          导出 CSV
-        </NButton>
-        <NButton type="primary" @click="openCreate">
-          <template #icon><SvgIcon icon="mdi:plus" /></template>
-          新建记录
-        </NButton>
-      </template>
-    </PageHeader>
+  <div class="flex flex-1 flex-col">
+    <div class="card flex flex-1 flex-col">
+      <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
+        <NRadioGroup
+          :value="ledger.quickView.value"
+          size="small"
+          @update:value="(value: LedgerView) => ledger.switchView(value)"
+        >
+          <NRadioButton v-for="view in ledger.QUICK_VIEWS" :key="view.key" :value="view.key">
+            {{ view.label }}
+          </NRadioButton>
+        </NRadioGroup>
+        <span class="hidden text-12px text-muted lg:inline">{{ ledger.activeViewHint.value }}</span>
 
-    <div class="flex flex-col gap-16px lg:flex-row lg:items-start lg:gap-20px">
-      <FilterPanel
-        :quick-views="ledger.QUICK_VIEWS"
-        :quick-view="ledger.quickView.value"
+        <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
+          <NButton size="small" quaternary @click="router.push({ name: 'documents' })">
+            <template #icon><SvgIcon icon="mdi:file-document-import-outline" /></template>
+            导入文档
+          </NButton>
+          <NButton size="small" quaternary @click="ledger.subscribeCalendar">
+            <template #icon><SvgIcon icon="mdi:calendar-check-outline" /></template>
+            日历订阅
+          </NButton>
+          <NButton size="small" :disabled="!pagination.itemCount" @click="ledger.exportCsv">
+            <template #icon><SvgIcon icon="mdi:download-outline" /></template>
+            导出 CSV
+          </NButton>
+          <NButton size="small" type="primary" @click="openCreate">
+            <template #icon><SvgIcon icon="mdi:plus" /></template>
+            新建记录
+          </NButton>
+        </div>
+      </div>
+
+      <FilterBar
         :filters="ledger.filters"
         :extra-range-labels="ledger.extraRangeLabels.value"
-        :has-filters="ledger.hasFilters.value"
-        :project-options="metaStore.projectOptions"
-        :user-options="metaStore.userOptions"
-        :type-options="typeOptions"
-        :status-options="statusOptions"
-        @switch-view="ledger.switchView"
+        :can-reset="canReset"
         @patch="patch => Object.assign(ledger.filters, patch)"
         @reset="ledger.resetFilters"
       />
 
-      <div class="card min-w-0 flex-1 overflow-hidden">
-        <!-- 选中记录后才出现，平时不占位置 -->
-        <BatchBar
-          v-if="checkedIds.length"
-          :count="checkedIds.length"
-          :pending="batchPending"
-          :user-options="metaStore.userOptions"
-          :tag-options="metaStore.tagOptions"
-          :status-options="statusOptions"
-          @change-status="status => runBatch({ status }, '已改状态')"
-          @assign-assignee="id => runBatch({ assignee_id: id }, '已改负责人')"
-          @add-tag="id => runBatch({ add_tag_ids: [id] }, '已加标签')"
-          @clear-assignee="runBatch({ clear_assignee: true }, '已清空负责人')"
-          @mark-done="runBatch({ status: 'done' }, '已标记完成')"
-          @clear="checkedIds = []"
-        />
+      <BatchBar
+        v-if="checkedIds.length"
+        class="mx-16px mb-12px shrink-0"
+        :count="checkedIds.length"
+        :pending="batchPending"
+        :draft="batchDraft"
+        @patch="patch => Object.assign(batchDraft, patch)"
+        @submit="submitBatch"
+        @clear="clearSelection"
+      />
 
-        <NDataTable
-          remote
-          size="small"
-          :bordered="false"
-          :columns="columns"
-          :data="data"
-          :loading="loading"
-          :checked-row-keys="checkedIds"
-          :row-props="rowProps"
-          :row-key="rowKey"
-          :pagination="mobilePagination"
-          :scroll-x="960"
-          @update:checked-row-keys="(keys: Array<string | number>) => (checkedIds = keys as number[])"
-        />
+      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px">
+        <div class="min-h-240px flex-1 overflow-hidden rd-8px border border-line">
+          <NDataTable
+            remote
+            flex-height
+            size="small"
+            class="h-full"
+            :bordered="false"
+            :single-line="false"
+            :pagination="false"
+            :theme-overrides="tableThemeOverrides"
+            :columns="columns"
+            :data="data"
+            :loading="loading"
+            :checked-row-keys="checkedIds"
+            :row-key="rowKey"
+            :scroll-x="1360"
+            @update:sorter="handleSorter"
+            @update:checked-row-keys="updateCheckedIds"
+          />
+        </div>
+
+        <div class="mt-12px flex shrink-0 justify-end">
+          <NPagination v-bind="mobilePagination" />
+        </div>
       </div>
     </div>
 
@@ -204,4 +277,16 @@ itemChangedBus.on(reload);
   </div>
 </template>
 
-<style scoped></style>
+<style scoped>
+/**
+ * 表头居中后，Naive 默认的「标题撑满整列 + 箭头贴右边缘」会把箭头甩出去很远，
+ * 所以让标题只占自己那么宽；选择器带 .n-data-table-th 才压得过 Naive 自己的 flex: 1。
+ */
+:deep(.n-data-table-th .n-data-table-th__title-wrapper) {
+  justify-content: center;
+}
+
+:deep(.n-data-table-th .n-data-table-th__title-wrapper .n-data-table-th__title) {
+  flex: none;
+}
+</style>

@@ -1,90 +1,125 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed } from 'vue';
+import { ITEM_STATUSES, ITEM_STATUS_OPTIONS, labelOf } from '@/constants/business';
+import { useMetaStore } from '@/store/modules/meta';
+import { batchHasChanges } from './batch-draft';
+import type { BatchDraft } from './batch-draft';
 
 const props = defineProps<{
   count: number;
   pending: boolean;
-  userOptions: { label: string; value: number }[];
-  tagOptions: { label: string; value: number }[];
-  statusOptions: { label: string; value: string }[];
+  draft: BatchDraft;
 }>();
 
 const emit = defineEmits<{
-  changeStatus: [status: Api.Item.Status];
-  assignAssignee: [assigneeId: number];
-  addTag: [tagId: number];
-  clearAssignee: [];
-  markDone: [];
+  patch: [patch: Partial<BatchDraft>];
+  submit: [summary: string];
   clear: [];
 }>();
 
-const assignee = ref<number | null>(null);
-const tag = ref<number | null>(null);
-const status = ref<Api.Item.Status | null>(null);
+const metaStore = useMetaStore();
+const statusOptions = ITEM_STATUS_OPTIONS;
+const CLEAR_ASSIGNEE = -1;
 
-/** 改状态和指派都是"选完即执行"，执行后把控件清回占位状态。 */
-function changeStatus(value: Api.Item.Status) {
-  emit('changeStatus', value);
-  status.value = null;
+const assigneeOptions = computed(() => [{ label: '清空负责人', value: CLEAR_ASSIGNEE }, ...metaStore.userOptions]);
+const assigneeValue = computed(() => (props.draft.clear_assignee ? CLEAR_ASSIGNEE : props.draft.assignee_id));
+
+const changes = computed(() => {
+  const lines: string[] = [];
+
+  if (props.draft.status) {
+    lines.push(`状态改为「${labelOf(ITEM_STATUSES, props.draft.status)}」`);
+  }
+
+  if (props.draft.clear_assignee) {
+    lines.push('清空负责人');
+  } else if (props.draft.assignee_id !== null) {
+    const name = metaStore.userOptions.find(option => option.value === props.draft.assignee_id)?.label;
+    if (name) lines.push(`负责人改为「${name}」`);
+  }
+
+  const tagNames = props.draft.add_tag_ids
+    .map(id => metaStore.tagOptions.find(option => option.value === id)?.label)
+    .filter((name): name is string => Boolean(name));
+
+  if (tagNames.length) lines.push(`添加标签「${tagNames.join('、')}」`);
+
+  return lines;
+});
+
+const hasChanges = computed(() => batchHasChanges(props.draft) && changes.value.length > 0);
+
+function changeAssignee(value: number | null) {
+  if (value === CLEAR_ASSIGNEE) {
+    emit('patch', { assignee_id: null, clear_assignee: true });
+    return;
+  }
+
+  emit('patch', { assignee_id: value, clear_assignee: false });
 }
 
-function assign(value: number) {
-  emit('assignAssignee', value);
-  assignee.value = null;
-}
+function submit() {
+  if (!hasChanges.value || props.pending) return;
 
-function addTag(value: number) {
-  emit('addTag', value);
-  tag.value = null;
+  emit('submit', changes.value.map(line => `· ${line}`).join('\n'));
 }
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-8px border-b border-line bg-primary-50 px-20px py-10px">
-    <span class="text-13px font-500 text-primary">已选 {{ count }} 条</span>
+  <div class="flex flex-col gap-8px rd-8px border border-primary-200 bg-primary-50 px-16px py-10px">
+    <div class="flex flex-wrap items-center gap-8px">
+      <span class="text-13px font-500 text-primary">已选 {{ count }} 条</span>
 
-    <NSelect
-      :value="status"
-      class="w-132px"
-      size="small"
-      :options="statusOptions"
-      :disabled="pending"
-      placeholder="改状态"
-      @update:value="changeStatus"
-    />
-    <NSelect
-      :value="assignee"
-      class="w-148px"
-      size="small"
-      :options="userOptions"
-      :disabled="pending"
-      placeholder="改负责人"
-      @update:value="assign"
-    />
-    <NSelect
-      :value="tag"
-      class="w-140px"
-      size="small"
-      :options="tagOptions"
-      :disabled="pending"
-      placeholder="加标签"
-      @update:value="addTag"
-    />
-    <NButton size="small" :disabled="pending" @click="emit('clearAssignee')">
-      <template #icon><SvgIcon icon="mdi:account-off-outline" /></template>
-      清空负责人
-    </NButton>
-    <NPopconfirm @positive-click="emit('markDone')">
-      <template #trigger>
-        <NButton size="small" :disabled="pending" :loading="props.pending">标记完成</NButton>
-      </template>
-      把这 {{ count }} 条都标记为已完成？
-    </NPopconfirm>
+      <NSelect
+        :value="props.draft.status"
+        class="w-136px"
+        size="small"
+        :options="statusOptions"
+        :disabled="pending"
+        placeholder="状态（不变）"
+        clearable
+        @update:value="value => emit('patch', { status: value })"
+      />
+      <NSelect
+        :value="assigneeValue"
+        class="w-152px"
+        size="small"
+        :options="assigneeOptions"
+        :disabled="pending"
+        placeholder="负责人（不变）"
+        clearable
+        @update:value="changeAssignee"
+      />
+      <NSelect
+        :value="props.draft.add_tag_ids"
+        class="w-168px"
+        size="small"
+        :options="metaStore.tagOptions"
+        :disabled="pending"
+        placeholder="添加标签（可多选）"
+        multiple
+        clearable
+        filterable
+        :max-tag-count="1"
+        @update:value="value => emit('patch', { add_tag_ids: value })"
+      />
 
-    <NButton size="small" quaternary class="ml-auto" @click="emit('clear')">
-      <template #icon><SvgIcon icon="mdi:close" /></template>
-      取消选择
-    </NButton>
+      <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
+        <NButton size="small" type="primary" :disabled="!hasChanges" :loading="pending" @click="submit">
+          <template #icon><SvgIcon icon="mdi:check-all" /></template>
+          提交修改
+        </NButton>
+        <NButton size="small" quaternary :disabled="pending" @click="emit('clear')">
+          <template #icon><SvgIcon icon="mdi:close" /></template>
+          取消选择
+        </NButton>
+      </div>
+    </div>
+
+    <div v-if="hasChanges" class="border-t border-line pt-8px text-12px leading-18px text-muted">
+      <span class="mr-8px font-500 text-primary">待提交</span>
+      <span>{{ changes.join('；') }}</span>
+    </div>
   </div>
 </template>
 

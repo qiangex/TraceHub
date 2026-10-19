@@ -127,31 +127,75 @@ onMounted(load);
       估点 {{ estimatedDays ?? '未填' }} 人天（估算口径，可在编辑里改）
     </p>
 
-    <div v-if="authStore.canWrite" class="mb-14px flex flex-col gap-8px rd-6px bg-sunken p-10px">
-      <div class="flex items-center gap-8px">
-        <NDatePicker v-model:formatted-value="form.work_date" size="small" value-format="yyyy-MM-dd" type="date" />
-        <NInputNumber v-model:value="form.days" size="small" :min="0.5" :step="0.5" :precision="1" class="w-110px" />
-        <NButton v-if="editingId" size="small" quaternary @click="resetForm">取消</NButton>
+    <div v-if="authStore.canWrite" class="mb-14px flex flex-col gap-10px rd-8px bg-sunken p-12px">
+      <div class="grid grid-cols-[minmax(0,1fr)_90px] gap-8px">
+        <div class="flex flex-col gap-4px">
+          <span class="text-11px text-muted">日期</span>
+          <NDatePicker
+            v-model:formatted-value="form.work_date"
+            size="small"
+            value-format="yyyy-MM-dd"
+            type="date"
+            class="w-full"
+          />
+        </div>
+        <div class="flex flex-col gap-4px">
+          <span class="text-11px text-muted">人天</span>
+          <NInputNumber
+            v-model:value="form.days"
+            size="small"
+            :min="0.5"
+            :step="0.5"
+            :precision="1"
+            class="w-full"
+          />
+        </div>
       </div>
-      <NInput v-model:value="form.note" size="small" maxlength="200" placeholder="这段时间做了什么（可选）" />
-      <NButton type="primary" size="small" :loading="submitting" @click="submit">
-        {{ editingId ? '保存修改' : '记一笔工时' }}
-      </NButton>
+      <div class="flex flex-col gap-4px">
+        <span class="text-11px text-muted">说明</span>
+        <NInput v-model:value="form.note" size="small" maxlength="200" placeholder="这段时间做了什么（可选）" />
+      </div>
+      <div class="flex justify-end gap-8px">
+        <NButton v-if="editingId" size="small" quaternary @click="resetForm">取消</NButton>
+        <NButton size="small" type="primary" :loading="submitting" @click="submit">
+          {{ editingId ? '保存修改' : '记一笔工时' }}
+        </NButton>
+      </div>
     </div>
 
     <p v-if="!worklogs.length" class="m-0 text-13px text-muted">还没有报工</p>
-    <ul v-else class="m-0 list-none p-0 text-13px">
-      <li v-for="row in worklogs" :key="row.id" class="flex items-start gap-8px border-b border-line py-8px last:border-b-0">
-        <span class="shrink-0 tabular-nums text-muted">{{ formatDate(row.work_date) }}</span>
-        <span class="w-52px shrink-0 text-right font-600 tabular-nums">{{ row.days }}</span>
-        <span class="min-w-0 flex-1 break-words text-ink-soft">{{ row.note || '—' }}</span>
-        <template v-if="authStore.canWrite">
-          <NButton size="tiny" quaternary class="shrink-0" @click="startEdit(row)">改</NButton>
-          <NButton size="tiny" quaternary type="error" class="shrink-0" @click="remove(row)">删</NButton>
-        </template>
-      </li>
-    </ul>
+    <div v-else class="worklog-scroll max-h-280px overflow-y-auto">
+      <ul class="m-0 list-none p-0 text-13px">
+        <li v-for="row in worklogs" :key="row.id" class="border-b border-line py-9px last:border-b-0">
+          <div class="flex items-center gap-8px">
+            <span class="shrink-0 text-12px tabular-nums text-muted">{{ formatDate(row.work_date) }}</span>
+            <span class="rd-4px bg-primary-50 px-6px py-1px text-12px font-600 tabular-nums text-primary">
+              {{ row.days }} 人天
+            </span>
+            <div v-if="authStore.canWrite" class="ml-auto flex shrink-0 items-center gap-2px">
+              <NButton size="tiny" quaternary @click="startEdit(row)">编辑</NButton>
+              <NButton size="tiny" quaternary type="error" @click="remove(row)">删除</NButton>
+            </div>
+          </div>
+          <p class="mt-4px mb-0 break-words text-12px leading-relaxed text-ink-soft">{{ row.note || '—' }}</p>
+        </li>
+      </ul>
+    </div>
   </section>
 </template>
 
-<style scoped></style>
+<style scoped>
+.worklog-scroll {
+  scrollbar-color: var(--th-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.worklog-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.worklog-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--th-line-strong);
+}
+</style>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { createItemLog, summarizeItem } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 
 /** 跟进记录：写一条进展，或者让 AI 把已有的进展汇总成一段话。 */
-const props = defineProps<{ itemId: number; logs: Api.Item.Log[] }>();
+const props = defineProps<{ itemId: number; logs?: Api.Item.Log[] }>();
 
 const emit = defineEmits<{ changed: [] }>();
 
@@ -14,6 +14,7 @@ const comment = ref('');
 const submitting = ref(false);
 const summarizing = ref(false);
 const summary = ref<string | null>(null);
+const safeLogs = computed(() => props.logs ?? []);
 
 async function addComment() {
   const body = comment.value.trim();
@@ -55,8 +56,11 @@ async function summarize() {
 <template>
   <section class="card-pad">
     <div class="mb-12px flex items-center justify-between gap-12px">
-      <h3 class="m-0 text-14px font-600 text-ink">跟进记录</h3>
-      <NButton size="small" :loading="summarizing" @click="summarize">
+      <div class="flex items-baseline gap-8px">
+        <h3 class="m-0 text-14px font-600 text-ink">跟进记录</h3>
+        <span class="text-12px tabular-nums text-muted">{{ safeLogs.length }} 条</span>
+      </div>
+      <NButton size="small" secondary :loading="summarizing" @click="summarize">
         <template #icon><SvgIcon icon="mdi:creation-outline" /></template>
         AI 总结
       </NButton>
@@ -66,7 +70,7 @@ async function summarize() {
       <p class="m-0 text-13px leading-relaxed whitespace-pre-wrap">{{ summary }}</p>
     </NAlert>
 
-    <div v-if="authStore.canWrite" class="mb-16px flex items-start gap-10px">
+    <div v-if="authStore.canWrite" class="mb-14px rd-8px bg-sunken p-12px">
       <NInput
         v-model:value="comment"
         type="textarea"
@@ -75,11 +79,29 @@ async function summarize() {
         placeholder="补充一条进展、沟通结论或遇到的情况（Ctrl+Enter 提交）"
         @keyup.ctrl.enter="addComment"
       />
-      <NButton type="primary" :loading="submitting" @click="addComment">添加</NButton>
+      <div class="mt-8px flex justify-end">
+        <NButton size="small" type="primary" :loading="submitting" @click="addComment">添加跟进</NButton>
+      </div>
     </div>
 
-    <ItemTimeline :logs="logs" />
+    <div class="log-scroll max-h-420px overflow-y-auto rd-8px border border-line px-12px py-10px">
+      <ItemTimeline :logs="safeLogs" />
+    </div>
   </section>
 </template>
 
-<style scoped></style>
+<style scoped>
+.log-scroll {
+  scrollbar-color: var(--th-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.log-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.log-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--th-line-strong);
+}
+</style>

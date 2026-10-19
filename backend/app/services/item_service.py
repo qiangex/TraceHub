@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.time import local_today
@@ -107,19 +107,27 @@ def apply_keyword(stmt: Select, keyword: str) -> Select:
 
 
 SORT_FIELDS = {
+    "title": Item.title,
     "created_at": Item.created_at,
     "updated_at": Item.updated_at,
     "last_activity_at": Item.last_activity_at,
     "due_date": Item.due_date,
-    "priority": Item.priority,
     "id": Item.id,
 }
+
+# 优先级是字符串枚举，直接 order by 排出来是 high / low / medium，等于没排；
+# 给一份名次，升序就是"高在前"——这也是点表头第一次点出来想要的结果。
+PRIORITY_RANK = case(
+    (Item.priority == Priority.HIGH, 0),
+    (Item.priority == Priority.MEDIUM, 1),
+    else_=2,
+)
 
 
 def apply_sort(stmt: Select, sort: str) -> Select:
     descending = sort.startswith("-")
     key = sort.lstrip("-+")
-    column = SORT_FIELDS.get(key, Item.updated_at)
+    column = PRIORITY_RANK if key == "priority" else SORT_FIELDS.get(key, Item.updated_at)
     order = column.desc() if descending else column.asc()
     # 次级排序保证分页稳定
     return stmt.order_by(order, Item.id.desc())

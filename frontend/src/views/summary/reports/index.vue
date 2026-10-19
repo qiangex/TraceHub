@@ -156,7 +156,7 @@ onMounted(() => {
               <span class="text-12px text-muted">{{ sourceLabel }}</span>
               <span class="ml-auto text-12px tabular-nums text-muted">{{ startDate }} ~ {{ endDate }}</span>
             </header>
-            <div class="px-20px py-16px">
+            <div class="max-h-480px overflow-y-auto px-20px py-16px">
               <MarkdownBlock v-if="report" :source="report.text" />
             </div>
           </section>
@@ -181,7 +181,9 @@ onMounted(() => {
               </ol>
 
               <footer v-if="section.lines.length" class="border-t border-line px-20px py-10px">
-                <RouterLink class="text-12px" :to="{ name: 'records_ledger', query: section.query }">查看全部</RouterLink>
+                <RouterLink class="text-12px" :to="{ name: 'records_ledger', query: section.query }">
+                  查看全部
+                </RouterLink>
               </footer>
             </section>
           </div>

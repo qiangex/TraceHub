@@ -272,10 +272,12 @@ def commit_entries(db: Session, payload: DocumentCommitRequest, actor: User) -> 
             db.add(
                 Worklog(
                     item_id=item.id,
+                    project_id=item.project_id,
                     user_id=actor.id,
                     work_date=entry.work_date or entry.occurred_on or item.created_at.date(),
                     days=Decimal(str(entry.work_days)),
                     kind=WorklogKind.ACTUAL,
+                    content=item.title,
                     note="由文档导入生成",
                 )
             )

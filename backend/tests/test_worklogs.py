@@ -27,6 +27,7 @@ def test_create_and_list_worklog(client, auth_headers):
     assert created["days"] == 1.5
     assert created["item_code"] == item["code"]
     assert created["item_title"] == item["title"]
+    assert created["content"] == item["title"]
     assert created["kind"] == "actual"
     assert created["user"]["username"] == "admin"
 
@@ -46,6 +47,44 @@ def test_worklog_filters_by_month_and_item(client, auth_headers):
 
     by_item = client.get(API, params={"item_id": item["id"]}, headers=auth_headers).json()
     assert by_item["total"] == 2
+
+
+def test_standalone_worklog_without_item(client, auth_headers, project):
+    response = client.post(
+        API,
+        json={
+            "content": "梳理档案借阅流程",
+            "project_id": project.id,
+            "work_date": "2026-04-11",
+            "days": 1.5,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["item_id"] is None
+    assert created["content"] == "梳理档案借阅流程"
+    assert created["item_code"] == ""
+    assert created["project_name"] == project.name
+
+    summary = client.get(f"{API}/summary", params={"month": "2026-04"}, headers=auth_headers).json()
+    assert summary["total_days"] == 1.5
+    assert summary["item_count"] == 1
+    assert summary["by_project"] == [
+        {"key": str(project.id), "label": project.name, "days": 1.5, "count": 1, "item_count": 1}
+    ]
+
+    export = client.get(f"{API}/export", params={"month": "2026-04"}, headers=auth_headers)
+    assert "梳理档案借阅流程" in export.content.decode("utf-8-sig")
+
+
+def test_worklog_requires_content_or_item(client, auth_headers):
+    response = client.post(
+        API,
+        json={"work_date": "2026-04-11", "days": 1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
 
 
 def test_summary_groups_by_month_user_and_project(client, auth_headers, db_session, admin_user, project):

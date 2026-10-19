@@ -18,6 +18,8 @@ const users = ref<Api.User.User[]>([]);
 const formVisible = ref(false);
 const editing = ref<Api.User.User | null>(null);
 
+const tableThemeOverrides = { borderColor: 'var(--th-line)' };
+
 async function load() {
   startLoading();
   try {
@@ -44,14 +46,26 @@ async function handleSaved() {
   await load();
 }
 
-async function toggleActive(user: Api.User.User) {
-  const { error } = await updateUser(user.id, { is_active: !user.is_active });
+function toggleActive(user: Api.User.User) {
+  const nextActive = !user.is_active;
 
-  if (error) return;
+  window.$dialog?.warning({
+    title: nextActive ? '启用账号' : '停用账号',
+    content: nextActive
+      ? `确认启用成员「${user.display_name}」？启用后该账号可以重新登录。`
+      : `确认停用成员「${user.display_name}」？停用后该账号将无法登录，历史记录会保留。`,
+    positiveText: nextActive ? '确认启用' : '确认停用',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      const { error } = await updateUser(user.id, { is_active: nextActive });
 
-  window.$message?.success(user.is_active ? '已停用' : '已启用');
-  await metaStore.load(true);
-  await load();
+      if (error) return;
+
+      window.$message?.success(nextActive ? '已启用' : '已停用');
+      await metaStore.load(true);
+      await load();
+    }
+  });
 }
 
 function rowKey(row: Api.User.User) {
@@ -64,14 +78,32 @@ function isSelf(row: Api.User.User) {
 }
 
 const columns: NaiveUI.TableColumn<Api.User.User>[] = [
-  { title: '账号', key: 'username', minWidth: 140 },
-  { title: '姓名', key: 'display_name', minWidth: 120 },
-  { title: '角色', key: 'role', width: 110, render: row => labelOf(USER_ROLES, row.role) },
-  { title: '邮箱', key: 'email', minWidth: 180, render: row => row.email ?? '-' },
+  {
+    title: '序号',
+    key: 'index',
+    width: 64,
+    align: 'center',
+    titleAlign: 'center',
+    fixed: 'left',
+    render: (_row, index) => index + 1
+  },
+  { title: '账号', key: 'username', minWidth: 140, align: 'left', titleAlign: 'center' },
+  { title: '姓名', key: 'display_name', minWidth: 120, align: 'center', titleAlign: 'center' },
+  {
+    title: '角色',
+    key: 'role',
+    width: 110,
+    align: 'center',
+    titleAlign: 'center',
+    render: row => labelOf(USER_ROLES, row.role)
+  },
+  { title: '邮箱', key: 'email', minWidth: 180, align: 'left', titleAlign: 'center', render: row => row.email ?? '-' },
   {
     title: '状态',
     key: 'is_active',
     width: 100,
+    align: 'center',
+    titleAlign: 'center',
     render: row =>
       h(
         'span',
@@ -87,9 +119,11 @@ const columns: NaiveUI.TableColumn<Api.User.User>[] = [
           title: '操作',
           key: 'actions',
           width: 130,
-          align: 'right' as const,
+          align: 'center' as const,
+          titleAlign: 'center' as const,
+          fixed: 'right' as const,
           render: (row: Api.User.User) =>
-            h('div', { class: 'flex justify-end gap-4px' }, [
+            h('div', { class: 'flex justify-center gap-4px' }, [
               h(
                 NButton,
                 { size: 'small', quaternary: true, title: '编辑', onClick: () => openEdit(row) },
@@ -127,7 +161,17 @@ onMounted(load);
     </PageHeader>
 
     <div class="card overflow-hidden">
-      <NDataTable size="small" :bordered="false" :columns="columns" :data="users" :loading="loading" :row-key="rowKey" />
+      <NDataTable
+        size="small"
+        :bordered="false"
+        :single-line="false"
+        :columns="columns"
+        :data="users"
+        :loading="loading"
+        :row-key="rowKey"
+        :scroll-x="900"
+        :theme-overrides="tableThemeOverrides"
+      />
     </div>
 
     <UserFormDialog v-model:visible="formVisible" :user="editing" @saved="handleSaved" />

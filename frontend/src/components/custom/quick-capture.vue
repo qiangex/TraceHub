@@ -85,8 +85,9 @@ async function confirm() {
   <NModal
     v-model:show="visible"
     preset="card"
+    content-scrollable
     title="快速记录"
-    style="max-width: 600px"
+    style="width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
     @update:show="handleVisibleChange"
   >
     <NInput

@@ -138,3 +138,24 @@ def test_board_groups_by_status(client, auth_headers):
     assert len(by_key["pending"]["items"]) == 1
     assert len(by_key["in_progress"]["items"]) == 1
     assert "done" in by_key  # 空列保留，看板不会忽隐忽现
+
+
+def test_sort_by_priority_uses_rank_not_alphabet(client, auth_headers):
+    """点"优先级"表头是高频操作：必须按 高→中→低，不能按 high/low/medium 的字面值。"""
+    for title, priority in (("低", "low"), ("高", "high"), ("中", "medium")):
+        create_item(client, auth_headers, title=title, priority=priority)
+
+    asc = client.get("/api/v1/items?sort=priority", headers=auth_headers).json()
+    assert [item["priority"] for item in asc["items"]] == ["high", "medium", "low"]
+
+    desc = client.get("/api/v1/items?sort=-priority", headers=auth_headers).json()
+    assert [item["priority"] for item in desc["items"]] == ["low", "medium", "high"]
+
+
+def test_sort_by_title(client, auth_headers):
+    for title in ("C 任务", "A 任务", "B 任务"):
+        create_item(client, auth_headers, title=title)
+
+    response = client.get("/api/v1/items?sort=title", headers=auth_headers)
+    assert response.status_code == 200
+    assert [item["title"] for item in response.json()["items"]] == ["A 任务", "B 任务", "C 任务"]

@@ -51,7 +51,6 @@ function viewInLedger() {
 </script>
 
 <template>
-  <!-- 没提问时整块垂直居中，像一个搜索页；出结果后收成顶部一条，把地方让给答案 -->
   <div class="h-full flex flex-col" :class="!answer && 'justify-center'">
     <div v-if="!answer" class="mx-auto w-full max-w-720px">
       <h2 class="mt-0 mb-6px text-center text-17px font-600 text-ink">问一句试试</h2>

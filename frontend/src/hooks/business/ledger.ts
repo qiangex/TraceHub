@@ -1,6 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { OPEN_STATUSES } from '@/constants/business';
+import { CLOSED_STATUSES, ITEM_STATUSES, OPEN_STATUSES, labelOf } from '@/constants/business';
 import { copyText, downloadBlob } from '@/utils/common';
 import {
   batchUpdateItems,
@@ -58,7 +58,8 @@ export function useLedger(reload: () => Promise<void>) {
     sort: '-updated_at'
   });
 
-  const activeViewLabel = computed(() => VIEW_LABELS[quickView.value].label);
+  /** 当前口径的一句话解释，放在视图切换旁边 */
+  const activeViewHint = computed(() => VIEW_LABELS[quickView.value].hint);
 
   /** 当前生效的查询条件：列表、导出、批量之后刷新都用同一份。 */
   function buildParams(): Api.Item.Filters {
@@ -190,13 +191,40 @@ export function useLedger(reload: () => Promise<void>) {
     window.prompt('复制这个地址，加到日历应用里：', url);
   }
 
-  async function changeStatus(item: Api.Item.ListItem, status: Api.Item.Status) {
+  async function applyStatus(item: Api.Item.ListItem, status: Api.Item.Status) {
     const { error } = await changeItemStatus(item.id, status);
 
     if (error) return;
 
     window.$message?.success('状态已更新');
     await reload();
+  }
+
+  function changeStatus(item: Api.Item.ListItem, status: Api.Item.Status) {
+    if (item.status === status) return;
+
+    const closes = CLOSED_STATUSES.includes(status);
+    const reopens = CLOSED_STATUSES.includes(item.status);
+
+    if (!closes && !reopens) {
+      void applyStatus(item, status);
+      return;
+    }
+
+    const fromLabel = labelOf(ITEM_STATUSES, item.status);
+    const toLabel = labelOf(ITEM_STATUSES, status);
+
+    window.$dialog?.warning({
+      title: closes ? '确认结束记录' : '确认重新打开记录',
+      content: closes
+        ? `确认将 ${item.code}「${item.title}」标记为「${toLabel}」？结束后不再计入未闭环和超期。`
+        : `确认将 ${item.code}「${item.title}」从「${fromLabel}」改为「${toLabel}」？该记录会重新计入未闭环。`,
+      positiveText: closes ? '确认结束' : '确认重新打开',
+      negativeText: '取消',
+      onPositiveClick: async () => {
+        await applyStatus(item, status);
+      }
+    });
   }
 
   function removeItem(item: Api.Item.ListItem) {
@@ -225,13 +253,13 @@ export function useLedger(reload: () => Promise<void>) {
     await reload();
   }
 
-  /** 批量操作统一入口：跑完刷新列表，由页面清空选择。 */
+  /** 批量操作统一入口：成功时刷新列表并返回 true，失败时保留页面草稿。 */
   async function runBatch(ids: number[], payload: Omit<Api.Item.BatchPayload, 'ids'>, describe: string) {
-    if (!ids.length) return;
+    if (!ids.length) return false;
 
     const { data: result, error } = await batchUpdateItems({ ids, ...payload });
 
-    if (error || !result) return;
+    if (error || !result) return false;
 
     window.$message?.success(`${describe}：${result.updated} 条`);
 
@@ -240,6 +268,7 @@ export function useLedger(reload: () => Promise<void>) {
     }
 
     await reload();
+    return true;
   }
 
   /**
@@ -296,7 +325,7 @@ export function useLedger(reload: () => Promise<void>) {
     QUICK_VIEWS,
     filters,
     quickView,
-    activeViewLabel,
+    activeViewHint,
     extraRangeLabels,
     hasFilters,
     buildParams,

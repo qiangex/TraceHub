@@ -165,11 +165,8 @@ async function handleUpload(options: UploadCustomRequestOptions) {
   }
 }
 
-async function submit() {
-  if (!checkedEntries.value.length) {
-    window.$message?.warning('先勾选要入库的条目');
-    return;
-  }
+async function save() {
+  if (!checkedEntries.value.length) return;
 
   submitting.value = true;
   try {
@@ -205,6 +202,25 @@ async function submit() {
   }
 }
 
+function submit() {
+  if (!checkedEntries.value.length) {
+    window.$message?.warning('先勾选要入库的条目');
+    return;
+  }
+
+  const worklogText = createWorklogs.value && worklogPreview.value ? `，并写入 ${worklogPreview.value} 笔工时` : '';
+
+  window.$dialog?.warning({
+    title: '确认生成记录',
+    content: `确认将 ${checkedEntries.value.length} 条解析结果生成记录${worklogText}？生成后仍需在台账里核对和调整。`,
+    positiveText: '确认生成',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await save();
+    }
+  });
+}
+
 function reset() {
   result.value = null;
   entries.value = [];
@@ -222,7 +238,9 @@ onMounted(() => metaStore.load());
         <NSelect v-model:value="mode" class="w-full" :options="modeOptions" />
         <p class="mt-8px mb-0 text-11px leading-relaxed text-muted">
           需求文档不一定有固定格式。内置规则先上，切不动再交给大模型；
-          <span class="font-600">{{ result?.llm_available ? '当前已接入大模型。' : '当前未配置大模型，只有规则可用。' }}</span>
+          <span class="font-600">
+            {{ result?.llm_available ? '当前已接入大模型。' : '当前未配置大模型，只有规则可用。' }}
+          </span>
         </p>
 
         <div class="my-16px h-1px bg-line" />
@@ -305,7 +323,10 @@ onMounted(() => metaStore.load());
               </div>
             </div>
 
-            <ul v-if="result.warnings.length" class="mt-12px mb-0 list-none p-0 text-12px leading-relaxed text-warn">
+            <ul
+              v-if="result.warnings.length"
+              class="mt-12px mb-0 max-h-120px list-none overflow-y-auto p-0 text-12px leading-relaxed text-warn"
+            >
               <li v-for="(warning, index) in result.warnings" :key="index">· {{ warning }}</li>
             </ul>
           </section>

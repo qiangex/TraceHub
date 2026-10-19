@@ -63,7 +63,7 @@ export function getBackendMessage(data: unknown): string {
 }
 
 /**
- * 把筛选对象转成查询参数：空值丢掉，数组原样交给 qs 序列化成重复参数。
+ * 把筛选对象转成查询参数：空值丢掉，数组交给 request 的序列化器展开成重复参数。
  *
  * 台账的筛选条件基本都走这里，避免手写一堆 `if`。
  */
@@ -91,6 +91,24 @@ export function toQueryParams(input: object): Record<string, unknown> {
   });
 
   return params;
+}
+
+/** FastAPI 的多值查询参数要求重复 key，不能使用 qs 默认的 `key[0]` 形式。 */
+export function serializeQueryParams(params: Record<string, unknown>) {
+  const search = new URLSearchParams();
+
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null) return;
+
+    if (Array.isArray(value)) {
+      value.forEach(item => search.append(key, String(item)));
+      return;
+    }
+
+    search.append(key, String(value));
+  });
+
+  return search.toString();
 }
 
 /** 从 Content-Disposition 里取文件名，兼容 RFC 5987 的中文名。 */

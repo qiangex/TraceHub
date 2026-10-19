@@ -1,33 +1,48 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
-import { useBoolean, useLoading } from '@sa/hooks';
-import { OPEN_STATUSES } from '@/constants/business';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useLoading } from '@sa/hooks';
+import { CLOSED_STATUSES, ITEM_STATUSES, OPEN_STATUSES, colorOf, labelOf } from '@/constants/business';
 import { itemChangedBus } from '@/utils/event-bus';
 import { changeItemStatus, fetchBoard } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
+import BoardCard from './modules/board-card.vue';
+import { BOARD_STATUS_ORDER, boardStatusMeta } from './modules/board-meta';
 
-/**
- * 项目看板：固定按状态分列，拖动卡片到别的列即流转状态。
- *
- * 只按状态分组——其他分组维度是"换个角度看同一批数据"，用记录台账的筛选就够了。
- */
 const metaStore = useMetaStore();
 const { loading, startLoading, endLoading } = useLoading();
-const { bool: formVisible, setTrue: openForm } = useBoolean();
 
 const columns = ref<Api.Item.BoardColumn[]>([]);
 const projectId = ref<number | null>(null);
 const onlyOpen = ref(true);
-const dragging = ref<Api.Item.ListItem | null>(null);
+const draggingId = ref<number | null>(null);
 const dragOverColumn = ref<string | null>(null);
+
+const orderedColumns = computed(() => {
+  const rank = new Map(BOARD_STATUS_ORDER.map((status, index) => [status, index]));
+
+  return [...columns.value].sort(
+    (a, b) => (rank.get(a.key as Api.Item.Status) ?? 99) - (rank.get(b.key as Api.Item.Status) ?? 99)
+  );
+});
+
+const allItems = computed(() => orderedColumns.value.flatMap(column => column.items));
+const draggingItem = computed(() => allItems.value.find(item => item.id === draggingId.value) ?? null);
+
+function statusColor(key: string) {
+  return colorOf(ITEM_STATUSES, key as Api.Item.Status);
+}
+
+function laneStyle(key: string) {
+  return { '--lane-accent': statusColor(key) };
+}
 
 async function load() {
   startLoading();
   try {
-    const filters: Api.Item.Filters = { project_id: projectId.value };
-
-    if (onlyOpen.value) filters.status = OPEN_STATUSES;
-
+    const filters: Api.Item.Filters = {
+      project_id: projectId.value,
+      status: onlyOpen.value ? OPEN_STATUSES : undefined
+    };
     const { data } = await fetchBoard(filters);
     columns.value = data ?? [];
   } finally {
@@ -35,29 +50,68 @@ async function load() {
   }
 }
 
-function onDragStart(item: Api.Item.ListItem) {
-  dragging.value = item;
+function onDragStart(item: Api.Item.ListItem, event: DragEvent) {
+  draggingId.value = item.id;
+  if (!event.dataTransfer) return;
+
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', String(item.id));
 }
 
 function onDragEnd() {
-  dragging.value = null;
+  draggingId.value = null;
   dragOverColumn.value = null;
 }
 
-/** 拖到某一列即视为流转到该状态。 */
-async function onDrop(columnKey: string) {
-  dragOverColumn.value = null;
-  const item = dragging.value;
-  dragging.value = null;
+function onDragOver(key: string, event: DragEvent) {
+  event.preventDefault();
+  if (draggingId.value) dragOverColumn.value = key;
+}
 
-  if (!item || item.status === columnKey) return;
+function onDragLeave(key: string, event: DragEvent) {
+  const lane = event.currentTarget as HTMLElement;
+  const next = event.relatedTarget as Node | null;
 
+  if (next && lane.contains(next)) return;
+  if (dragOverColumn.value === key) dragOverColumn.value = null;
+}
+
+async function applyDrop(item: Api.Item.ListItem, status: Api.Item.Status) {
   try {
-    await changeItemStatus(item.id, columnKey as Api.Item.Status);
+    await changeItemStatus(item.id, status);
     window.$message?.success(`${item.code} 已流转`);
   } finally {
     await load();
   }
+}
+
+function onDrop(key: string) {
+  dragOverColumn.value = null;
+  const item = draggingItem.value;
+  draggingId.value = null;
+
+  if (!item || item.status === key) return;
+
+  const status = key as Api.Item.Status;
+  const closes = CLOSED_STATUSES.includes(status);
+  const reopens = CLOSED_STATUSES.includes(item.status);
+
+  if (!closes && !reopens) {
+    void applyDrop(item, status);
+    return;
+  }
+
+  window.$dialog?.warning({
+    title: closes ? '确认结束记录' : '确认重新打开记录',
+    content: closes
+      ? `确认将 ${item.code}「${item.title}」移动到「${labelOf(ITEM_STATUSES, status)}」？结束后不再计入未闭环和超期。`
+      : `确认将 ${item.code}「${item.title}」从「${labelOf(ITEM_STATUSES, item.status)}」移动到「${labelOf(ITEM_STATUSES, status)}」？该记录会重新计入未闭环。`,
+    positiveText: closes ? '确认结束' : '确认重新打开',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await applyDrop(item, status);
+    }
+  });
 }
 
 watch([projectId, onlyOpen], load);
@@ -69,65 +123,69 @@ itemChangedBus.on(load);
 </script>
 
 <template>
-  <div class="h-full flex flex-col">
+  <div class="th-board-page flex h-full min-h-0 flex-col">
     <PageHeader>
       <template #left>
         <NSelect
           v-model:value="projectId"
-          class="w-180px"
+          class="w-200px"
           size="small"
+          filterable
+          clearable
           :options="metaStore.projectOptions"
           placeholder="全部项目"
-          clearable
         />
         <NCheckbox v-model:checked="onlyOpen" size="small">只看未闭环</NCheckbox>
-      </template>
-      <template #actions>
-        <NButton type="primary" @click="openForm">
-          <template #icon><SvgIcon icon="mdi:plus" /></template>
-          新建记录
-        </NButton>
+        <span class="hidden text-12px text-muted lg:inline">拖动卡片即可流转状态</span>
       </template>
     </PageHeader>
 
-    <!-- content-class 让 NSpin 的内容容器跟着撑满，看板各列才能等高 -->
-    <NSpin :show="loading" content-class="h-full">
-      <div class="h-full flex gap-16px overflow-x-auto pb-8px">
-        <section
-          v-for="column in columns"
-          :key="column.key"
-          class="h-full w-262px shrink-0 flex flex-col rd-10px border border-line bg-sunken transition-colors"
-          :class="dragOverColumn === column.key && 'border-primary bg-primary-50'"
-          @dragover.prevent="dragOverColumn = column.key"
-          @dragleave="dragOverColumn = dragOverColumn === column.key ? null : dragOverColumn"
-          @drop.prevent="onDrop(column.key)"
-        >
-          <div class="flex items-center gap-8px px-16px pt-14px pb-10px">
-            <span class="text-13px font-600 text-ink">{{ column.label }}</span>
-            <span class="rd-full bg-panel px-8px text-11px leading-18px tabular-nums text-muted">
-              {{ column.items.length }}
-            </span>
-          </div>
+    <NSpin :show="loading" class="min-h-0 flex-1" content-class="h-full min-h-0 flex flex-col">
+      <div class="th-board-scroll">
+        <div class="th-board-lanes">
+          <section
+            v-for="column in orderedColumns"
+            :key="column.key"
+            class="th-board-lane"
+            :class="{ 'is-drop-target': dragOverColumn === column.key }"
+            :style="laneStyle(column.key)"
+            @dragover="onDragOver(column.key, $event)"
+            @dragleave="onDragLeave(column.key, $event)"
+            @drop.prevent="onDrop(column.key)"
+          >
+            <header class="th-board-lane__head">
+              <span class="th-board-lane__icon">
+                <SvgIcon :icon="boardStatusMeta(column.key).icon" />
+              </span>
+              <div class="th-board-lane__heading">
+                <span class="th-board-lane__title">{{ column.label }}</span>
+                <span class="th-board-lane__hint">{{ boardStatusMeta(column.key).hint }}</span>
+              </div>
+              <span class="th-board-lane__count">{{ column.items.length }}</span>
+            </header>
 
-          <div class="flex flex-1 flex-col gap-10px overflow-y-auto px-12px pt-4px pb-14px">
-            <div
-              v-for="item in column.items"
-              :key="item.id"
-              class="cursor-grab"
-              draggable="true"
-              @dragstart="onDragStart(item)"
-              @dragend="onDragEnd"
-            >
-              <ItemCard :item="item" />
+            <div class="th-board-lane__body">
+              <div
+                v-for="item in column.items"
+                :key="item.id"
+                class="th-board-card-wrap"
+                draggable="true"
+                @dragstart="onDragStart(item, $event)"
+                @dragend="onDragEnd"
+              >
+                <BoardCard :item="item" :dragging="draggingId === item.id" />
+              </div>
+
+              <div v-if="!column.items.length" class="th-board-lane__empty">
+                <SvgIcon icon="mdi:view-column-outline" />
+                <span>{{ dragOverColumn === column.key ? '松开即可放到这里' : '暂时没有记录' }}</span>
+              </div>
             </div>
-            <p v-if="!column.items.length" class="m-0 py-16px text-center text-12px text-muted">空</p>
-          </div>
-        </section>
+          </section>
+        </div>
       </div>
     </NSpin>
-
-    <ItemFormDialog v-model:visible="formVisible" :default-project-id="projectId" @saved="load" />
   </div>
 </template>
 
-<style scoped></style>
+<style src="./modules/board-theme.css"></style>

@@ -41,17 +41,7 @@ watch(visible, open => {
   });
 });
 
-async function submit() {
-  if (!isEdit.value && (!form.username || !form.display_name || !form.password)) {
-    window.$message?.warning('账号、姓名、密码都需要填写');
-    return;
-  }
-
-  if (isEdit.value && !form.display_name) {
-    window.$message?.warning('姓名不能为空');
-    return;
-  }
-
+async function save() {
   submitting.value = true;
   try {
     const { error } = props.user
@@ -78,10 +68,43 @@ async function submit() {
     submitting.value = false;
   }
 }
+
+function submit() {
+  if (!isEdit.value && (!form.username || !form.display_name || !form.password)) {
+    window.$message?.warning('账号、姓名、密码都需要填写');
+    return;
+  }
+
+  if (isEdit.value && !form.display_name) {
+    window.$message?.warning('姓名不能为空');
+    return;
+  }
+
+  if (!props.user) {
+    void save();
+    return;
+  }
+
+  window.$dialog?.warning({
+    title: '确认保存修改',
+    content: `确认保存成员「${form.display_name}」的修改？`,
+    positiveText: '确认保存',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await save();
+    }
+  });
+}
 </script>
 
 <template>
-  <NModal v-model:show="visible" preset="card" :title="isEdit ? '编辑成员' : '新增成员'" style="max-width: 460px">
+  <NModal
+    v-model:show="visible"
+    preset="card"
+    content-scrollable
+    :title="isEdit ? '编辑成员' : '新增成员'"
+    style="width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+  >
     <NForm label-placement="left" label-width="84">
       <NFormItem label="账号" required>
         <NInput v-model:value="form.username" :disabled="isEdit" placeholder="登录用的账号" />

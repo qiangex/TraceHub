@@ -12,10 +12,14 @@ declare namespace Api {
     /** 一条报工明细。 */
     interface Item {
       id: number;
-      item_id: number;
+      item_id?: number | null;
       /** 记录编号 TH-128 */
       item_code: string;
       item_title: string;
+      /** 工作内容；未关联记录时作为主要展示内容 */
+      content: string;
+      project_id?: number | null;
+      project_name?: string | null;
       user?: Api.User.Brief | null;
       work_date: string;
       days: number;
@@ -25,7 +29,9 @@ declare namespace Api {
     }
 
     interface Payload {
-      item_id: number;
+      item_id?: number | null;
+      content?: string | null;
+      project_id?: number | null;
       work_date: string;
       days: number;
       kind?: Kind;
@@ -35,6 +41,8 @@ declare namespace Api {
     }
 
     interface UpdatePayload {
+      content?: string | null;
+      project_id?: number | null;
       work_date?: string;
       days?: number;
       kind?: Kind;
@@ -75,7 +83,7 @@ declare namespace Api {
     }
 
     interface ReportEntry {
-      item_id: number;
+      item_id?: number | null;
       code: string;
       title: string;
       project_name?: string | null;

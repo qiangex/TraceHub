@@ -2,7 +2,13 @@ import type { AxiosError, AxiosResponse } from 'axios';
 import { createFlatRequest } from '@sa/axios';
 import { getServiceBaseURL } from '@/utils/service';
 import { useAuthStore } from '@/store/modules/auth';
-import { getAuthorization, getBackendMessage, isLoginRequest, showErrorMsg } from './shared';
+import {
+  getAuthorization,
+  getBackendMessage,
+  isLoginRequest,
+  serializeQueryParams,
+  showErrorMsg
+} from './shared';
 import type { RequestInstanceState } from './type';
 
 const isHttpProxy = import.meta.env.DEV && import.meta.env.VITE_HTTP_PROXY === 'Y';
@@ -19,7 +25,8 @@ const { baseURL } = getServiceBaseURL(import.meta.env, isHttpProxy);
 export const request = createFlatRequest(
   {
     baseURL,
-    timeout: 30000
+    timeout: 30000,
+    paramsSerializer: params => serializeQueryParams(params as Record<string, unknown>)
   },
   {
     defaultState: {

@@ -6,22 +6,33 @@
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enums import WorklogKind
 from app.schemas.user import UserBrief
 
 
 class WorklogCreate(BaseModel):
-    item_id: int = Field(description="报工归属的记录 ID")
+    item_id: int | None = Field(default=None, description="关联记录 ID，可不传")
+    content: str | None = Field(default=None, max_length=255, description="工作内容；未关联记录时必填")
+    project_id: int | None = Field(default=None, description="项目 ID，可为空")
     work_date: date = Field(description="报工归属日期，决定这笔工时落在哪个月")
     days: float = Field(gt=0, le=365, description="人天，支持 0.5 半日")
     kind: WorklogKind = Field(default=WorklogKind.ACTUAL, description="实际报工 / 事后调整")
     note: str | None = Field(default=None, max_length=2000, description="这段时间做了什么")
     user_id: int | None = Field(default=None, description="报工人；不传则记在当前登录人头上")
 
+    @model_validator(mode="after")
+    def check_identity(self):
+        """至少要有工作内容或一条关联记录，避免出现无法识别用途的工时。"""
+        if not self.item_id and not (self.content and self.content.strip()):
+            raise ValueError("工作内容和关联记录至少填写一项")
+        return self
+
 
 class WorklogUpdate(BaseModel):
+    content: str | None = Field(default=None, max_length=255)
+    project_id: int | None = None
     work_date: date | None = None
     days: float | None = Field(default=None, gt=0, le=365)
     kind: WorklogKind | None = None
@@ -33,9 +44,12 @@ class WorklogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    item_id: int
+    item_id: int | None = None
     item_code: str
     item_title: str
+    content: str
+    project_id: int | None = None
+    project_name: str | None = None
     user: UserBrief | None = None
     work_date: date
     days: float
@@ -64,9 +78,9 @@ class WorklogSummaryOut(BaseModel):
 
 
 class WorklogReportEntry(BaseModel):
-    """上报清单里的一条：按记录聚合，一行就是「做了什么 + 多少人天」。"""
+    """上报清单里的一条：按记录或独立工作内容聚合。"""
 
-    item_id: int
+    item_id: int | None = None
     code: str
     title: str
     project_name: str | None = None

@@ -20,6 +20,8 @@ const tags = ref<Api.Tag.ListItem[]>([]);
 const formVisible = ref(false);
 const editing = ref<Api.Tag.ListItem | null>(null);
 
+const tableThemeOverrides = { borderColor: 'var(--th-line)' };
+
 async function load() {
   startLoading();
   try {
@@ -68,9 +70,20 @@ function remove(tag: Api.Tag.ListItem) {
 
 const columns: NaiveUI.TableColumn<Api.Tag.ListItem>[] = [
   {
+    title: '序号',
+    key: 'index',
+    width: 64,
+    align: 'center',
+    titleAlign: 'center',
+    fixed: 'left',
+    render: (_row, index) => index + 1
+  },
+  {
     title: '标签',
     key: 'name',
     minWidth: 160,
+    align: 'left',
+    titleAlign: 'center',
     render: row =>
       h('div', { class: 'flex items-center gap-8px' }, [
         h('span', { class: 'size-8px rd-full', style: { background: row.color } }),
@@ -81,15 +94,19 @@ const columns: NaiveUI.TableColumn<Api.Tag.ListItem>[] = [
     title: '颜色',
     key: 'color',
     width: 120,
+    align: 'center',
+    titleAlign: 'center',
     render: row => h('span', { class: 'font-mono text-12px text-muted' }, row.color)
   },
   {
     title: '操作',
     key: 'actions',
     width: 110,
-    align: 'right',
+    align: 'center',
+    titleAlign: 'center',
+    fixed: 'right',
     render: row =>
-      h('div', { class: 'flex justify-end gap-4px' }, [
+      h('div', { class: 'flex justify-center gap-4px' }, [
         h(
           NButton,
           { size: 'small', quaternary: true, title: '编辑', onClick: () => openEdit(row) },
@@ -119,7 +136,17 @@ onMounted(load);
     </PageHeader>
 
     <div class="card overflow-hidden">
-      <NDataTable size="small" :bordered="false" :columns="columns" :data="tags" :loading="loading" :row-key="rowKey" />
+      <NDataTable
+        size="small"
+        :bordered="false"
+        :single-line="false"
+        :columns="columns"
+        :data="tags"
+        :loading="loading"
+        :row-key="rowKey"
+        :scroll-x="500"
+        :theme-overrides="tableThemeOverrides"
+      />
     </div>
 
     <TagFormDialog v-model:visible="formVisible" :tag="editing" @saved="refreshAll" />

@@ -91,7 +91,6 @@ class Item(Base, TimestampMixin):
     worklogs = relationship(
         "Worklog",
         back_populates="item",
-        cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="Worklog.work_date.desc()",
     )

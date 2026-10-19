@@ -69,7 +69,8 @@ export const themeSettings: App.Theme.ThemeSetting = {
     light: {
       colors: {
         container: 'rgb(255, 255, 255)',
-        layout: 'rgb(244, 246, 250)',
+        // 内容区底色只比白色冷一档：标签栏是白面，底色压深会露色差，卡片边界靠描边和阴影给。
+        layout: 'rgb(245, 248, 252)',
         inverted: 'rgb(0, 20, 40)',
         'base-text': 'rgb(31, 31, 31)'
       },
