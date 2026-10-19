@@ -1,0 +1,27 @@
+import { request } from '../request';
+import { toQueryParams } from '../request/shared';
+
+/** 菜单树 */
+export function fetchMenuTree(params: { keyword?: string; status?: string; menu_type?: string } = {}) {
+  return request<Api.Menu.Node[]>({ url: '/menus/tree', method: 'get', params: toQueryParams(params) });
+}
+
+/** 可绑定静态路由 */
+export function fetchMenuRoutes() {
+  return request<Record<string, { path: string; component: string }>>({ url: '/menus/routes', method: 'get' });
+}
+
+/** 新增菜单 */
+export function createMenu(payload: Api.Menu.CreatePayload) {
+  return request<Api.Menu.Node>({ url: '/menus', method: 'post', data: payload });
+}
+
+/** 更新菜单 */
+export function updateMenu(id: number, payload: Api.Menu.UpdatePayload) {
+  return request<Api.Menu.Node>({ url: `/menus/${id}`, method: 'patch', data: payload });
+}
+
+/** 删除菜单 */
+export function deleteMenu(id: number) {
+  return request<void>({ url: `/menus/${id}`, method: 'delete' });
+}

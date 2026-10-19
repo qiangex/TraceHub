@@ -36,6 +36,25 @@ class UserRole(StrEnum):
     VIEWER = "viewer"
 
 
+class MenuType(StrEnum):
+    """菜单类型：目录 M、页面 C、按钮 F。"""
+
+    DIRECTORY = "M"
+    MENU = "C"
+    BUTTON = "F"
+
+
+class DataScope(StrEnum):
+    """角色可访问的数据范围，使用 1–6 编号。"""
+
+    ALL = "1"
+    CUSTOM = "2"
+    DEPARTMENT = "3"
+    DEPARTMENT_AND_CHILDREN = "4"
+    SELF = "5"
+    DEPARTMENT_AND_CHILDREN_OR_SELF = "6"
+
+
 class LogKind(StrEnum):
     """跟进记录的类别。"""
 

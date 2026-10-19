@@ -1,39 +1,55 @@
-"""成员管理。"""
+"""用户管理。"""
 
-from fastapi import APIRouter, status
+from typing import Annotated
 
-from app.core.deps import AdminUser, CurrentUser, DbSession, WriterUser
+from fastapi import APIRouter, Depends, Query, status
+
+from app.core.deps import CurrentUser, DbSession, require_permission
+from app.models import User
 from app.schemas.user import UserBrief, UserCreate, UserOut, UserUpdate
 from app.services import user_service
 
-router = APIRouter(prefix="/users", tags=["成员"])
+router = APIRouter(prefix="/users", tags=["用户"])
 
 
-@router.get("", response_model=list[UserOut], summary="成员列表")
-def list_users(db: DbSession, _: CurrentUser, include_inactive: bool = False) -> list[UserOut]:
-    return [UserOut.model_validate(user) for user in user_service.list_users(db, include_inactive)]
+@router.get("", response_model=list[UserOut], summary="用户列表")
+def list_users(
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("system:user:list"))],
+    include_inactive: bool = False,
+    keyword: Annotated[str | None, Query(description="账号、姓名、邮箱或手机号关键词")] = None,
+    dept_id: Annotated[int | None, Query(description="部门 ID")] = None,
+) -> list[UserOut]:
+    return [
+        UserOut.model_validate(user)
+        for user in user_service.list_users(db, include_inactive, keyword, dept_id)
+    ]
 
 
-@router.get("/options", response_model=list[UserBrief], summary="成员下拉选项")
+@router.get("/options", response_model=list[UserBrief], summary="用户下拉选项")
 def user_options(db: DbSession, _: CurrentUser) -> list[UserBrief]:
     return [UserBrief.model_validate(user) for user in user_service.list_users(db)]
 
 
-@router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED, summary="新增成员")
-def create_user(payload: UserCreate, db: DbSession, _: AdminUser) -> UserOut:
+@router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED, summary="新增用户")
+def create_user(
+    payload: UserCreate,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("system:user:add"))],
+) -> UserOut:
     return UserOut.model_validate(user_service.create_user(db, payload))
 
 
-@router.patch("/{user_id}", response_model=UserOut, summary="更新成员")
-def update_user(user_id: int, payload: UserUpdate, db: DbSession, actor: WriterUser) -> UserOut:
+@router.patch("/{user_id}", response_model=UserOut, summary="更新用户")
+def update_user(user_id: int, payload: UserUpdate, db: DbSession, actor: CurrentUser) -> UserOut:
     target = user_service.get_user(db, user_id)
-    # 非管理员只能修改自己，且不能改角色与启用状态
-    if not actor.is_admin:
-        if actor.id != target.id:
-            from fastapi import HTTPException
+    return UserOut.model_validate(user_service.update_user_as_actor(db, target, payload, actor))
 
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只能修改自己的信息")
-        # 不是"设成 None"，是根本不带这两个字段：
-        # 带上 None 会被 update_user 当成"改成空值"，role / is_active 是 NOT NULL，直接炸 500。
-        payload = UserUpdate.model_validate(payload.model_dump(exclude={"role", "is_active"}, exclude_unset=True))
-    return UserOut.model_validate(user_service.update_user(db, target, payload, actor))
+
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT, summary="删除用户")
+def delete_user(
+    user_id: int,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_permission("system:user:remove"))],
+) -> None:
+    user_service.delete_user(db, user_service.get_user(db, user_id), actor)

@@ -34,13 +34,6 @@ export const PRIORITIES: OptionMeta<Api.Item.Priority>[] = [
   { value: 'low', label: '低', color: '#64748b' }
 ];
 
-/** 成员角色，取值与后端 UserRole 一致。 */
-export const USER_ROLES: OptionMeta<Api.User.Role>[] = [
-  { value: 'admin', label: '管理员', color: '#2563eb' },
-  { value: 'member', label: '成员', color: '#0891b2' },
-  { value: 'viewer', label: '只读', color: '#64748b' }
-];
-
 export const LOG_KINDS: Record<Api.Item.LogKind, string> = {
   comment: '留言',
   status_change: '状态变更',

@@ -228,8 +228,11 @@ const local: App.I18n.Schema = {
     summary_worklogs: '工时统计',
     documents: '文档导入',
     settings: '系统管理',
+    settings_dept: '部门管理',
+    settings_user: '用户管理',
+    settings_role: '角色管理',
+    settings_menu: '菜单管理',
     settings_tag: '标签管理',
-    settings_user: '成员管理',
     settings_ai: 'AI 能力',
     item: '记录详情'
   },

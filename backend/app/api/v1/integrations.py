@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.deps import DbSession, verify_ingest_token
-from app.models import Item, LogKind, User
+from app.models import Item, LogKind, Role, User, user_roles
 from app.models.enums import ITEM_STATUS_LABELS, UserRole
 from app.schemas.integration import TicketEventIn, TicketEventResult
 from app.schemas.item import ItemCreate, ItemUpdate
@@ -30,7 +30,18 @@ IngestGuard = Annotated[None, Depends(verify_ingest_token)]
 def _system_actor(db: Session) -> User:
     """外部写入需要一个操作者。优先用第一个管理员，避免伪造成员身份。"""
     actor = (
-        db.execute(select(User).where(User.role == UserRole.ADMIN, User.is_active.is_(True)).order_by(User.id))
+        db.execute(
+            select(User)
+            .join(user_roles, user_roles.c.user_id == User.id)
+            .join(Role, Role.id == user_roles.c.role_id)
+            .where(
+                User.is_active.is_(True),
+                Role.role_key == str(UserRole.ADMIN),
+                Role.status == "0",
+            )
+            .distinct()
+            .order_by(User.id)
+        )
         .scalars()
         .first()
     )

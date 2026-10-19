@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.permissions import get_role_keys, has_permission
 from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models import User, UserRole
@@ -37,7 +38,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def require_admin(user: CurrentUser) -> User:
-    if user.role != UserRole.ADMIN:
+    if not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员权限")
     return user
 
@@ -47,12 +48,23 @@ AdminUser = Annotated[User, Depends(require_admin)]
 
 def can_write(user: CurrentUser) -> User:
     """只读角色不能写入。"""
-    if user.role == UserRole.VIEWER:
+    if str(UserRole.VIEWER) in get_role_keys(user) and not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号为只读角色")
     return user
 
 
 WriterUser = Annotated[User, Depends(can_write)]
+
+
+def require_permission(permission: str):
+    """生成统一权限依赖，管理员自动放行。"""
+
+    def dependency(db: DbSession, user: CurrentUser) -> User:
+        if not has_permission(db, user, permission):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该功能的权限")
+        return user
+
+    return dependency
 
 
 def verify_ingest_token(

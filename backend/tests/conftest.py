@@ -24,7 +24,7 @@ from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app as fastapi_app
-from app.models import Project, User, UserRole
+from app.models import Project, Role, User, UserRole
 
 TEST_DATABASE_URL = os.getenv(
     "TEST_DATABASE_URL",
@@ -86,13 +86,21 @@ def client(db_session) -> Iterator[TestClient]:
 
 @pytest.fixture
 def admin_user(db_session) -> User:
+    admin_role = Role(
+        role_name="超级管理员",
+        role_key=str(UserRole.ADMIN),
+        role_sort=1,
+        data_scope="1",
+        status="0",
+        is_builtin=True,
+    )
     user = User(
         username="admin",
         display_name="管理员",
         email="admin@test.local",
-        role=UserRole.ADMIN,
         hashed_password=hash_password("admin123"),
     )
+    user.roles.append(admin_role)
     db_session.add(user)
     db_session.commit()
     db_session.refresh(user)

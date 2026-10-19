@@ -1,0 +1,37 @@
+import { request } from '../request';
+import { toQueryParams } from '../request/shared';
+
+/** 角色列表 */
+export function fetchRoles(params: { keyword?: string; status?: string } = {}) {
+  return request<Api.Role.Role[]>({ url: '/roles', method: 'get', params: toQueryParams(params) });
+}
+
+/** 角色选项 */
+export function fetchRoleOptions() {
+  return request<Api.Role.Brief[]>({ url: '/roles/options', method: 'get' });
+}
+
+/** 角色详情 */
+export function fetchRoleDetail(id: number) {
+  return request<Api.Role.Detail>({ url: `/roles/${id}`, method: 'get' });
+}
+
+/** 新增角色 */
+export function createRole(payload: Api.Role.CreatePayload) {
+  return request<Api.Role.Detail>({ url: '/roles', method: 'post', data: payload });
+}
+
+/** 更新角色 */
+export function updateRole(id: number, payload: Api.Role.UpdatePayload) {
+  return request<Api.Role.Detail>({ url: `/roles/${id}`, method: 'patch', data: payload });
+}
+
+/** 分配角色权限 */
+export function assignRoleMenus(id: number, menuIds: number[]) {
+  return request<Api.Role.Detail>({ url: `/roles/${id}/menus`, method: 'put', data: { menu_ids: menuIds } });
+}
+
+/** 删除角色 */
+export function deleteRole(id: number) {
+  return request<void>({ url: `/roles/${id}`, method: 'delete' });
+}

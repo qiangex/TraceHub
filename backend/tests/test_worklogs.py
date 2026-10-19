@@ -1,7 +1,7 @@
 """工时（人天）报工：明细、汇总、上报清单与导出。"""
 
 from app.core.security import hash_password
-from app.models import User, UserRole
+from app.models import User
 
 API = "/api/v1/worklogs"
 
@@ -91,7 +91,6 @@ def test_summary_groups_by_month_user_and_project(client, auth_headers, db_sessi
     other = User(
         username="lisi",
         display_name="李四",
-        role=UserRole.MEMBER,
         hashed_password=hash_password("lisi123"),
     )
     db_session.add(other)

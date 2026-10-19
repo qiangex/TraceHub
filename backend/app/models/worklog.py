@@ -32,7 +32,9 @@ class Worklog(Base, TimestampMixin):
     project_id: Mapped[int | None] = mapped_column(
         ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     work_date: Mapped[date] = mapped_column(Date, nullable=False)
     # 人天，精度到 0.5（半日）

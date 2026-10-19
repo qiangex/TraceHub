@@ -1,0 +1,31 @@
+import { request } from '../request';
+import { toQueryParams } from '../request/shared';
+
+/** 部门树 */
+export function fetchDeptTree(params: { keyword?: string; status?: string } = {}) {
+  return request<Api.Dept.Node[]>({
+    url: '/depts/tree',
+    method: 'get',
+    params: toQueryParams(params)
+  });
+}
+
+/** 部门树选项 */
+export function fetchDeptOptions() {
+  return request<Api.Dept.Brief[]>({ url: '/depts/options', method: 'get' });
+}
+
+/** 新增部门 */
+export function createDept(payload: Api.Dept.CreatePayload) {
+  return request<Api.Dept.Node>({ url: '/depts', method: 'post', data: payload });
+}
+
+/** 更新部门 */
+export function updateDept(id: number, payload: Api.Dept.UpdatePayload) {
+  return request<Api.Dept.Node>({ url: `/depts/${id}`, method: 'patch', data: payload });
+}
+
+/** 删除部门 */
+export function deleteDept(id: number) {
+  return request<void>({ url: `/depts/${id}`, method: 'delete' });
+}

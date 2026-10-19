@@ -3,11 +3,13 @@ import { NButton } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 
 interface ColumnActions {
+  rowNumberOf: (rowIndex: number) => number;
+  sortOrderOf: (key: 'name' | 'color') => 'ascend' | 'descend' | false;
   onEdit: (row: Api.Tag.ListItem) => void;
   onRemove: (row: Api.Tag.ListItem) => void;
 }
 
-/** 标签列表列定义；操作回调由页面注入。 */
+/** 标签列表列定义；序号、排序与操作回调由页面注入。 */
 export function createTagColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Tag.ListItem>[] {
   return [
     {
@@ -17,7 +19,8 @@ export function createTagColumns(actions: ColumnActions): NaiveUI.TableColumn<Ap
       align: 'center',
       titleAlign: 'center',
       fixed: 'left',
-      render: (_row, index) => index + 1
+      render: (_row, index) =>
+        h('span', { class: 'text-12px tabular-nums text-muted' }, actions.rowNumberOf(index))
     },
     {
       title: '标签',
@@ -25,10 +28,20 @@ export function createTagColumns(actions: ColumnActions): NaiveUI.TableColumn<Ap
       minWidth: 160,
       align: 'left',
       titleAlign: 'center',
+      sorter: true,
+      sortOrder: actions.sortOrderOf('name'),
       render: row =>
         h('div', { class: 'flex items-center gap-8px' }, [
-          h('span', { class: 'size-8px rd-full', style: { background: row.color } }),
-          row.name
+          h('span', {
+            style: {
+              width: '8px',
+              height: '8px',
+              flex: '0 0 8px',
+              borderRadius: '999px',
+              background: row.color
+            }
+          }),
+          h('span', { class: 'font-500 text-ink' }, row.name)
         ])
     },
     {
@@ -37,6 +50,8 @@ export function createTagColumns(actions: ColumnActions): NaiveUI.TableColumn<Ap
       width: 120,
       align: 'center',
       titleAlign: 'center',
+      sorter: true,
+      sortOrder: actions.sortOrderOf('color'),
       render: row => h('span', { class: 'font-mono text-12px text-muted' }, row.color)
     },
     {

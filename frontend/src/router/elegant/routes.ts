@@ -163,7 +163,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'settings',
       i18nKey: 'route.settings',
       icon: 'mdi:cog-outline',
-      order: 7
+      order: 4
     },
     children: [
       {
@@ -173,7 +173,44 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'settings_ai',
           i18nKey: 'route.settings_ai',
-          order: 3
+          order: 6,
+          icon: 'mdi:robot-outline'
+        }
+      },
+      {
+        name: 'settings_dept',
+        path: '/settings/dept',
+        component: 'view.settings_dept',
+        meta: {
+          title: 'settings_dept',
+          i18nKey: 'route.settings_dept',
+          icon: 'mdi:office-building-cog-outline',
+          order: 1,
+          roles: ['admin']
+        }
+      },
+      {
+        name: 'settings_menu',
+        path: '/settings/menu',
+        component: 'view.settings_menu',
+        meta: {
+          title: 'settings_menu',
+          i18nKey: 'route.settings_menu',
+          icon: 'mdi:menu-open',
+          order: 4,
+          roles: ['admin']
+        }
+      },
+      {
+        name: 'settings_role',
+        path: '/settings/role',
+        component: 'view.settings_role',
+        meta: {
+          title: 'settings_role',
+          i18nKey: 'route.settings_role',
+          icon: 'mdi:shield-account-outline',
+          order: 3,
+          roles: ['admin']
         }
       },
       {
@@ -183,7 +220,8 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'settings_tag',
           i18nKey: 'route.settings_tag',
-          order: 1
+          icon: 'mdi:tag-outline',
+          order: 5
         }
       },
       {
@@ -193,7 +231,9 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'settings_user',
           i18nKey: 'route.settings_user',
-          order: 2
+          icon: 'mdi:account-multiple-outline',
+          order: 2,
+          roles: ['admin']
         }
       }
     ]

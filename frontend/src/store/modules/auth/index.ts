@@ -35,14 +35,14 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     return VITE_AUTH_ROUTE_MODE === 'static' && userInfo.roles.includes(VITE_STATIC_SUPER_ROLE);
   });
 
-  /** 当前账号角色，取值来自后端 UserRole（admin / member / viewer） */
+  /** 当前账号主角色，保留给只读判断等单角色场景。 */
   const role = computed(() => userInfo.roles[0] ?? '');
 
-  /** 是否管理员：成员管理、停用账号这些入口只在管理员这里出现 */
-  const isAdmin = computed(() => role.value === 'admin');
+  /** 是否管理员：用户、角色、菜单和部门管理只在管理员这里出现 */
+  const isAdmin = computed(() => userInfo.roles.includes('admin'));
 
-  /** 只读角色不能写入 */
-  const canWrite = computed(() => role.value !== 'viewer');
+  /** 只读角色不能写入；管理员即使同时拥有只读角色也保持可写 */
+  const canWrite = computed(() => isAdmin.value || !userInfo.roles.includes('viewer'));
 
   /** Is login */
   const isLogin = computed(() => Boolean(token.value));
@@ -161,8 +161,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       Object.assign(userInfo, {
         userId: String(info.id),
         userName: info.display_name || info.username,
-        roles: [info.role],
-        buttons: []
+        roles: info.role_keys,
+        buttons: info.permissions
       });
 
       return true;

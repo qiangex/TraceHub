@@ -32,6 +32,9 @@ declare module "@elegant-router/types" {
     "records_search": "/records/search";
     "settings": "/settings";
     "settings_ai": "/settings/ai";
+    "settings_dept": "/settings/dept";
+    "settings_menu": "/settings/menu";
+    "settings_role": "/settings/role";
     "settings_tag": "/settings/tag";
     "settings_user": "/settings/user";
     "summary": "/summary";
@@ -108,6 +111,9 @@ declare module "@elegant-router/types" {
     | "records_projects"
     | "records_search"
     | "settings_ai"
+    | "settings_dept"
+    | "settings_menu"
+    | "settings_role"
     | "settings_tag"
     | "settings_user"
     | "summary_reports"

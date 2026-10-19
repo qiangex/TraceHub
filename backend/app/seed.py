@@ -12,7 +12,7 @@ from app.core.security import hash_password
 from app.core.time import local_today
 from app.db.base import utcnow
 from app.db.session import SessionLocal
-from app.models import Item, Project, Tag, User, UserRole
+from app.models import Dept, Item, Project, Role, Tag, User, UserRole
 from app.models.enums import CLOSED_STATUSES, ItemStatus, ItemType, Priority
 
 DEFAULT_ADMIN = {"username": "admin", "password": "admin123", "display_name": "管理员"}
@@ -78,12 +78,13 @@ def seed(db: Session) -> None:
             username=DEFAULT_ADMIN["username"],
             display_name=DEFAULT_ADMIN["display_name"],
             email="admin@tracehub.local",
-            role=UserRole.ADMIN,
             hashed_password=hash_password(DEFAULT_ADMIN["password"]),
         )
         db.add(admin)
         db.flush()
         print(f"已创建管理员：{admin.username} / {DEFAULT_ADMIN['password']}")
+
+    _seed_rbac(db, admin)
 
     projects: dict[str, Project] = {}
     for name in DEMO_PROJECTS:
@@ -120,6 +121,33 @@ def seed(db: Session) -> None:
         print(f"已创建 {len(DEMO_ITEMS)} 条演示记录")
 
     db.commit()
+
+
+def _seed_rbac(db: Session, admin: User) -> None:
+    """确保根部门、内置管理员角色和默认管理员的角色关联存在。"""
+    root = db.execute(select(Dept).order_by(Dept.id)).scalars().first()
+    if root is None:
+        root = Dept(ancestors="0", dept_name="TraceHub", order_num=0, status="0", remark="系统根部门")
+        db.add(root)
+        db.flush()
+    if admin.dept_id is None:
+        admin.dept_id = root.id
+
+    admin_role = db.execute(select(Role).where(Role.role_key == str(UserRole.ADMIN))).scalar_one_or_none()
+    if admin_role is None:
+        admin_role = Role(
+            role_name="超级管理员",
+            role_key=str(UserRole.ADMIN),
+            role_sort=1,
+            data_scope="1",
+            status="0",
+            is_builtin=True,
+            remark="拥有全部管理权限",
+        )
+        db.add(admin_role)
+        db.flush()
+    if admin_role not in admin.roles:
+        admin.roles.append(admin_role)
 
 
 def main() -> None:

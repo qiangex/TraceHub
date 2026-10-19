@@ -15,7 +15,7 @@ class UpdateLog(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True)
-    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True)
     kind: Mapped[str] = mapped_column(String(24), default=LogKind.COMMENT, nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     # 结构化补充信息，例如 {"from": "pending", "to": "in_progress"}

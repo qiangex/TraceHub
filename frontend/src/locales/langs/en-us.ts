@@ -232,8 +232,11 @@ const local: App.I18n.Schema = {
     summary_worklogs: 'Worklog',
     documents: 'Import',
     settings: 'System',
+    settings_dept: 'Depts',
+    settings_user: 'Users',
+    settings_role: 'Roles',
+    settings_menu: 'Menus',
     settings_tag: 'Tags',
-    settings_user: 'Members',
     settings_ai: 'AI Capability',
     item: 'Record Detail'
   },

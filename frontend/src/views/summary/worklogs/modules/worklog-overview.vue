@@ -35,7 +35,7 @@ function projectColor(index: number) {
 </script>
 
 <template>
-  <section class="worklog-overview relative mx-16px mt-14px shrink-0 overflow-hidden max-sm:mx-12px">
+  <section class="worklog-overview relative mx-16px mt-12px shrink-0 overflow-hidden max-sm:mx-12px">
     <div class="worklog-overview__content">
       <div class="worklog-period-chip">
         <SvgIcon icon="mdi:calendar-month-outline" />
@@ -44,13 +44,13 @@ function projectColor(index: number) {
         <span>{{ selectedProjectLabel }}</span>
       </div>
 
-      <p class="mt-14px mb-0 text-12px font-500 text-[var(--worklog-muted)]">{{ overviewTitle }}</p>
-      <div class="mt-4px flex items-end gap-7px">
+      <p class="mt-10px mb-0 text-12px font-500 text-[var(--worklog-muted)]">{{ overviewTitle }}</p>
+      <div class="mt-3px flex items-end gap-7px">
         <span class="worklog-total-value tabular-nums">{{ totalDaysLabel }}</span>
         <span class="mb-4px text-13px font-500 text-[var(--worklog-muted)]">人天</span>
       </div>
 
-      <div class="worklog-stats mt-18px">
+      <div class="worklog-stats mt-12px">
         <div>
           <strong>{{ summary?.total_count ?? 0 }}</strong>
           <span>笔报工</span>
@@ -74,10 +74,10 @@ function projectColor(index: number) {
         <span class="text-11px text-[var(--worklog-muted)]">{{ selectedUserLabel }}</span>
       </div>
 
-      <p v-if="!projectRows.length" class="mt-18px mb-0 text-12px text-[var(--worklog-muted)]">
+      <p v-if="!projectRows.length" class="mt-12px mb-0 text-12px text-[var(--worklog-muted)]">
         当前区间还没有归入项目的工时
       </p>
-      <div v-else class="worklog-project-scroll mt-13px space-y-11px">
+      <div v-else class="worklog-project-scroll mt-11px space-y-9px">
         <div v-for="(row, index) in projectRows" :key="row.key || row.label">
           <div class="flex items-center gap-7px text-11px">
             <span class="h-7px w-7px shrink-0 rd-full" :style="{ background: projectColor(index) }" />
@@ -87,7 +87,7 @@ function projectColor(index: number) {
               {{ row.days }}
             </span>
           </div>
-          <div class="worklog-project-track mt-5px">
+          <div class="worklog-project-track mt-4px">
             <div class="h-full rd-full" :style="{ width: projectWidth(row.days), background: projectColor(index) }" />
           </div>
         </div>

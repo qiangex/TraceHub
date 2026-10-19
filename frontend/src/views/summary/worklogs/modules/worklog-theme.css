@@ -33,7 +33,7 @@
 .worklog-overview {
   display: grid;
   grid-template-columns: minmax(310px, 0.9fr) minmax(360px, 1.1fr);
-  min-height: 168px;
+  min-height: 148px;
   border: 1px solid var(--worklog-hero-border);
   border-radius: 14px;
   background: var(--worklog-hero-bg);
@@ -55,12 +55,12 @@
 }
 
 .worklog-overview__content {
-  padding: 18px 24px 20px;
+  padding: 12px 22px 14px;
 }
 
 .worklog-total-value {
   color: var(--worklog-ink);
-  font-size: 42px;
+  font-size: 36px;
   font-weight: 650;
   line-height: 1;
   letter-spacing: -0.04em;
@@ -131,14 +131,14 @@
 .worklog-projects {
   position: relative;
   min-width: 0;
-  padding: 20px 24px 20px 28px;
+  padding: 15px 22px 15px 26px;
   border-left: 1px solid var(--worklog-hero-border);
 }
 
 .worklog-projects::before {
   position: absolute;
-  top: 20px;
-  bottom: 20px;
+  top: 15px;
+  bottom: 15px;
   left: -1px;
   width: 1px;
   background: linear-gradient(transparent, var(--worklog-hero-border) 18%, var(--worklog-hero-border) 82%, transparent);
@@ -153,7 +153,7 @@
 }
 
 .worklog-project-scroll {
-  max-height: 94px;
+  max-height: 78px;
   padding-right: 4px;
   overflow-y: auto;
 }
@@ -173,11 +173,11 @@
   }
 
   .worklog-overview__content {
-    padding: 16px 18px 18px;
+    padding: 14px 16px 15px;
   }
 
   .worklog-projects {
-    padding: 16px 18px 18px;
+    padding: 14px 16px 15px;
     border-top: 1px solid var(--worklog-hero-border);
     border-left: 0;
   }

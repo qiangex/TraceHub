@@ -7,17 +7,22 @@
 import pytest
 from fastapi import HTTPException
 
-from app.models import User, UserRole
+from app.models import User
 from app.schemas.user import UserUpdate
 from app.services import user_service
 
 API = "/api/v1/users"
 
 
-def _create(client, headers, username: str, role: str = "member") -> dict:
+def _create(client, headers, username: str, role_ids: list[int] | None = None) -> dict:
     response = client.post(
         API,
-        json={"username": username, "display_name": username, "password": "pass1234", "role": role},
+        json={
+            "username": username,
+            "display_name": username,
+            "password": "pass1234",
+            "role_ids": role_ids or [],
+        },
         headers=headers,
     )
     assert response.status_code == 201, response.text
@@ -67,7 +72,7 @@ def test_member_cannot_touch_other_users(client, auth_headers):
     # 停别人：直接 403
     assert client.patch(f"{API}/{admin_id}", json={"is_active": False}, headers=member_headers).status_code == 403
 
-    # 改自己：允许，但 role / is_active 会被忽略，改不动
+    # 改自己：允许，但 role_ids / is_active 会被忽略，改不动
     owned = client.patch(
         f"{API}/{member['id']}",
         json={"display_name": "王五", "is_active": False},
@@ -86,7 +91,6 @@ def test_last_active_admin_is_protected(db_session, admin_user):
     member = User(
         username="wangwu",
         display_name="王五",
-        role=UserRole.MEMBER,
         hashed_password=admin_user.hashed_password,
     )
     db_session.add(member)

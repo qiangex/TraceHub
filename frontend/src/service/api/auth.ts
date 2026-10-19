@@ -19,5 +19,5 @@ export function fetchLogin(username: string, password: string) {
 
 /** Get user info */
 export function fetchGetUserInfo() {
-  return request<Api.User.User>({ url: '/auth/me' });
+  return request<Api.Auth.CurrentUser>({ url: '/auth/me' });
 }

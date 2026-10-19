@@ -1,6 +1,7 @@
 import { h } from 'vue';
 import { RouterLink } from 'vue-router';
 import { NButton } from 'naive-ui';
+import SvgIcon from '@/components/custom/svg-icon.vue';
 
 interface ColumnActions {
   isAdmin: boolean;
@@ -91,11 +92,21 @@ export function createWorklogColumns(actions: ColumnActions): NaiveUI.TableColum
             fixed: 'right' as const,
             render: (row: Api.Worklog.Item) =>
               h('div', { class: 'flex justify-center gap-4px' }, [
-                h(NButton, { size: 'tiny', quaternary: true, onClick: () => actions.onEdit(row) }, () => '修改'),
                 h(
                   NButton,
-                  { size: 'tiny', quaternary: true, type: 'error', onClick: () => actions.onRemove(row) },
-                  () => '删除'
+                  { size: 'small', quaternary: true, title: '修改', onClick: () => actions.onEdit(row) },
+                  { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
+                ),
+                h(
+                  NButton,
+                  {
+                    size: 'small',
+                    quaternary: true,
+                    type: 'error',
+                    title: '删除',
+                    onClick: () => actions.onRemove(row)
+                  },
+                  { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
                 )
               ])
           }

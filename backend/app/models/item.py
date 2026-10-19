@@ -53,9 +53,9 @@ class Item(Base, TimestampMixin):
     source: Mapped[str | None] = mapped_column(String(255), nullable=True)
     raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    reporter_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reporter_id: Mapped[int | None] = mapped_column(ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True)
     assignee_id: Mapped[int | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
     status: Mapped[str] = mapped_column(String(24), default=ItemStatus.PENDING, nullable=False, index=True)

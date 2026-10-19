@@ -9,7 +9,12 @@ declare namespace Api {
     interface LoginResult {
       access_token: string;
       token_type: string;
-      user: Api.User.User;
+      user: CurrentUser;
+    }
+
+    interface CurrentUser extends Api.User.User {
+      role_keys: string[];
+      permissions: string[];
     }
 
     /**
