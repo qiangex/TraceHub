@@ -10,6 +10,7 @@ export function parseDocument(file: File, options: { projectId?: number | null; 
     url: '/documents/parse',
     method: 'post',
     data: form,
+    headers: { 'Content-Type': 'multipart/form-data' },
     params: toQueryParams({ project_id: options.projectId, mode: options.mode })
   });
 }

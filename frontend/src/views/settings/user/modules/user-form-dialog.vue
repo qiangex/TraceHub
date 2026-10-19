@@ -3,6 +3,10 @@ import { computed, reactive, ref, watch } from 'vue';
 import { USER_ROLES } from '@/constants/business';
 import { createUser, updateUser } from '@/service/api';
 
+defineOptions({
+  name: 'UserFormDialog'
+});
+
 /**
  * 成员新增 / 编辑表单。
  *

@@ -3,6 +3,10 @@ import { ITEM_STATUS_OPTIONS, ITEM_TYPE_OPTIONS } from '@/constants/business';
 import { useMetaStore } from '@/store/modules/meta';
 import type { LedgerFilterState } from '@/hooks/business/ledger';
 
+defineOptions({
+  name: 'LedgerFilterBar'
+});
+
 /** 台账的查询条；props 只读，条件变更抛 patch / reset 事件。 */
 const props = defineProps<{
   filters: LedgerFilterState;

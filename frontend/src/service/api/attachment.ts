@@ -10,7 +10,12 @@ export function uploadAttachment(itemId: number, file: File) {
   const form = new FormData();
   form.append('file', file);
 
-  return request<Api.Attachment.ListItem>({ url: `/items/${itemId}/attachments`, method: 'post', data: form });
+  return request<Api.Attachment.ListItem>({
+    url: `/items/${itemId}/attachments`,
+    method: 'post',
+    data: form,
+    headers: { 'Content-Type': 'multipart/form-data' }
+  });
 }
 
 /** 删除附件 */

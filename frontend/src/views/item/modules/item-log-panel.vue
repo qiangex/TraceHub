@@ -3,6 +3,10 @@ import { computed, ref } from 'vue';
 import { createItemLog, summarizeItem } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 
+defineOptions({
+  name: 'ItemLogPanel'
+});
+
 /** 跟进记录：写一条进展，或者让 AI 把已有的进展汇总成一段话。 */
 const props = defineProps<{ itemId: number; logs?: Api.Item.Log[] }>();
 

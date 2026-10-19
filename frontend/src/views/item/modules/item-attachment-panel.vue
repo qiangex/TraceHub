@@ -2,6 +2,10 @@
 import type { UploadCustomRequestOptions } from 'naive-ui';
 import { deleteAttachment, uploadAttachment } from '@/service/api';
 
+defineOptions({
+  name: 'ItemAttachmentPanel'
+});
+
 /** 附件面板：上传走自定义请求（带登录态），删除前确认。 */
 const props = defineProps<{ itemId: number; attachments: Api.Attachment.ListItem[] }>();
 

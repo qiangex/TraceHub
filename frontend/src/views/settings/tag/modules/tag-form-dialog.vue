@@ -2,6 +2,10 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { createTag, updateTag } from '@/service/api';
 
+defineOptions({
+  name: 'TagFormDialog'
+});
+
 /**
  * 标签新建 / 编辑表单。
  *

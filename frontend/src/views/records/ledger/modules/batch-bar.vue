@@ -5,6 +5,10 @@ import { useMetaStore } from '@/store/modules/meta';
 import { batchHasChanges } from './batch-draft';
 import type { BatchDraft } from './batch-draft';
 
+defineOptions({
+  name: 'LedgerBatchBar'
+});
+
 const props = defineProps<{
   count: number;
   pending: boolean;

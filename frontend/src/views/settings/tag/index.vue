@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { h, onMounted, ref } from 'vue';
-import { NButton } from 'naive-ui';
+import { onMounted, ref } from 'vue';
 import { useLoading } from '@sa/hooks';
 import { deleteTag, fetchTags } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import { createTagColumns } from './modules/table-columns';
 import TagFormDialog from './modules/tag-form-dialog.vue';
 
 /**
@@ -68,58 +68,10 @@ function remove(tag: Api.Tag.ListItem) {
   });
 }
 
-const columns: NaiveUI.TableColumn<Api.Tag.ListItem>[] = [
-  {
-    title: '序号',
-    key: 'index',
-    width: 64,
-    align: 'center',
-    titleAlign: 'center',
-    fixed: 'left',
-    render: (_row, index) => index + 1
-  },
-  {
-    title: '标签',
-    key: 'name',
-    minWidth: 160,
-    align: 'left',
-    titleAlign: 'center',
-    render: row =>
-      h('div', { class: 'flex items-center gap-8px' }, [
-        h('span', { class: 'size-8px rd-full', style: { background: row.color } }),
-        row.name
-      ])
-  },
-  {
-    title: '颜色',
-    key: 'color',
-    width: 120,
-    align: 'center',
-    titleAlign: 'center',
-    render: row => h('span', { class: 'font-mono text-12px text-muted' }, row.color)
-  },
-  {
-    title: '操作',
-    key: 'actions',
-    width: 110,
-    align: 'center',
-    titleAlign: 'center',
-    fixed: 'right',
-    render: row =>
-      h('div', { class: 'flex justify-center gap-4px' }, [
-        h(
-          NButton,
-          { size: 'small', quaternary: true, title: '编辑', onClick: () => openEdit(row) },
-          { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-        ),
-        h(
-          NButton,
-          { size: 'small', quaternary: true, type: 'error', title: '删除', onClick: () => remove(row) },
-          { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-        )
-      ])
-  }
-];
+const columns = createTagColumns({
+  onEdit: openEdit,
+  onRemove: remove
+});
 
 onMounted(load);
 </script>

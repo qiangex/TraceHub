@@ -3,6 +3,10 @@ import { computed, reactive, ref, watch } from 'vue';
 import { createProject, updateProject } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 
+defineOptions({
+  name: 'ProjectFormDialog'
+});
+
 /** 项目新建 / 编辑表单。页面只负责开关，字段和提交都在这里。 */
 const props = defineProps<{ project?: Api.Project.ListItem | null }>();
 

@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import dayjs from 'dayjs';
-import { createWorklog, deleteWorklog, fetchWorklogs, updateWorklog } from '@/service/api';
+import { fetchWorklogs } from '@/service/api';
+import { useWorklogMutations } from '@/hooks/business/worklog';
 import { useAuthStore } from '@/store/modules/auth';
 import { formatDate } from '@/utils/common';
+
+defineOptions({
+  name: 'ItemWorklogPanel'
+});
 
 /**
  * 记录详情里的报工面板。
@@ -16,10 +21,10 @@ const props = defineProps<{ itemId: number; estimatedDays?: number | null }>();
 const emit = defineEmits<{ changed: [] }>();
 
 const authStore = useAuthStore();
+const { saving, saveWorklog, removeWorklog } = useWorklogMutations();
 
 const worklogs = ref<Api.Worklog.Item[]>([]);
 const loading = ref(false);
-const submitting = ref(false);
 const editingId = ref<number | null>(null);
 
 const form = reactive({
@@ -68,28 +73,20 @@ async function submit() {
     return;
   }
 
-  submitting.value = true;
-  try {
-    const payload = {
-      item_id: props.itemId,
-      work_date: form.work_date,
-      days: Number(form.days),
-      note: form.note || null
-    };
+  const payload: Api.Worklog.Payload = {
+    item_id: props.itemId,
+    work_date: form.work_date,
+    days: Number(form.days),
+    note: form.note || null
+  };
+  const saved = await saveWorklog(editingId.value, payload);
 
-    const { error } = editingId.value
-      ? await updateWorklog(editingId.value, payload)
-      : await createWorklog(payload);
+  if (!saved) return;
 
-    if (error) return;
-
-    window.$message?.success(editingId.value ? '已更新报工' : '已记一笔工时');
-    resetForm();
-    await load();
-    emit('changed');
-  } finally {
-    submitting.value = false;
-  }
+  window.$message?.success(editingId.value ? '已更新报工' : '已记一笔工时');
+  resetForm();
+  await load();
+  emit('changed');
 }
 
 function remove(row: Api.Worklog.Item) {
@@ -99,9 +96,9 @@ function remove(row: Api.Worklog.Item) {
     positiveText: '删除',
     negativeText: '取消',
     onPositiveClick: async () => {
-      const { error } = await deleteWorklog(row.id);
+      const removed = await removeWorklog(row.id);
 
-      if (error) return;
+      if (!removed) return;
 
       window.$message?.success('已删除');
       await load();
@@ -157,7 +154,7 @@ onMounted(load);
       </div>
       <div class="flex justify-end gap-8px">
         <NButton v-if="editingId" size="small" quaternary @click="resetForm">取消</NButton>
-        <NButton size="small" type="primary" :loading="submitting" @click="submit">
+        <NButton size="small" type="primary" :loading="saving" @click="submit">
           {{ editingId ? '保存修改' : '记一笔工时' }}
         </NButton>
       </div>

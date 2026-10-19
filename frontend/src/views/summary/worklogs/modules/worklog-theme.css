@@ -1,0 +1,196 @@
+.worklog-page {
+  --worklog-ink: #10213a;
+  --worklog-ink-soft: #36465d;
+  --worklog-muted: #708097;
+  --worklog-hero-bg: linear-gradient(125deg, #edf5ff 0%, #f8fbff 54%, #eefaf7 100%);
+  --worklog-hero-border: rgb(46 107 196 / 0.14);
+  --worklog-hero-glow: rgb(37 99 235 / 0.12);
+  --worklog-track: rgb(30 64 112 / 0.09);
+  --worklog-chip: rgb(255 255 255 / 0.7);
+  --worklog-project-1: #2563eb;
+  --worklog-project-2: #0f9f8f;
+  --worklog-project-3: #e28a14;
+  --worklog-project-4: #d75d7f;
+  --worklog-project-5: #64748b;
+}
+
+.dark .worklog-page {
+  --worklog-ink: #edf3fb;
+  --worklog-ink-soft: #c9d5e5;
+  --worklog-muted: #94a3b8;
+  --worklog-hero-bg: linear-gradient(125deg, #182230 0%, #1b2532 54%, #182b29 100%);
+  --worklog-hero-border: rgb(255 255 255 / 0.07);
+  --worklog-hero-glow: rgb(59 130 246 / 0.2);
+  --worklog-track: rgb(255 255 255 / 0.1);
+  --worklog-chip: rgb(255 255 255 / 0.06);
+  --worklog-project-1: #60a5fa;
+  --worklog-project-2: #2dd4bf;
+  --worklog-project-3: #fbbf24;
+  --worklog-project-4: #fb7185;
+  --worklog-project-5: #94a3b8;
+}
+
+.worklog-overview {
+  display: grid;
+  grid-template-columns: minmax(310px, 0.9fr) minmax(360px, 1.1fr);
+  min-height: 168px;
+  border: 1px solid var(--worklog-hero-border);
+  border-radius: 14px;
+  background: var(--worklog-hero-bg);
+  box-shadow:
+    0 1px 2px rgb(15 27 45 / 0.03),
+    0 18px 36px -32px rgb(15 27 45 / 0.45);
+}
+
+.worklog-overview::after {
+  position: absolute;
+  top: -96px;
+  right: -44px;
+  width: 230px;
+  height: 230px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--worklog-hero-glow) 0%, transparent 68%);
+  content: '';
+  pointer-events: none;
+}
+
+.worklog-overview__content {
+  padding: 18px 24px 20px;
+}
+
+.worklog-total-value {
+  color: var(--worklog-ink);
+  font-size: 42px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.worklog-period-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--worklog-hero-border);
+  border-radius: 999px;
+  background: var(--worklog-chip);
+  color: var(--worklog-muted);
+  font-size: 11px;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+}
+
+.worklog-period-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worklog-period-chip__dot {
+  flex: 0 0 auto;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.worklog-stats {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.worklog-stats div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.worklog-stats strong {
+  color: var(--worklog-ink);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.worklog-stats span {
+  color: var(--worklog-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.worklog-stats i {
+  width: 1px;
+  height: 14px;
+  background: var(--worklog-hero-border);
+}
+
+.worklog-projects {
+  position: relative;
+  min-width: 0;
+  padding: 20px 24px 20px 28px;
+  border-left: 1px solid var(--worklog-hero-border);
+}
+
+.worklog-projects::before {
+  position: absolute;
+  top: 20px;
+  bottom: 20px;
+  left: -1px;
+  width: 1px;
+  background: linear-gradient(transparent, var(--worklog-hero-border) 18%, var(--worklog-hero-border) 82%, transparent);
+  content: '';
+}
+
+.worklog-project-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--worklog-track);
+}
+
+.worklog-project-scroll {
+  max-height: 94px;
+  padding-right: 4px;
+  overflow-y: auto;
+}
+
+.worklog-project-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.worklog-project-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--worklog-track);
+}
+
+@media (max-width: 767px) {
+  .worklog-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .worklog-overview__content {
+    padding: 16px 18px 18px;
+  }
+
+  .worklog-projects {
+    padding: 16px 18px 18px;
+    border-top: 1px solid var(--worklog-hero-border);
+    border-left: 0;
+  }
+
+  .worklog-projects::before {
+    display: none;
+  }
+
+  .worklog-stats {
+    gap: 10px;
+  }
+
+  .worklog-stats span {
+    font-size: 10px;
+  }
+}
