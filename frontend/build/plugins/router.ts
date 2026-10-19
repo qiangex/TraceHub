@@ -9,7 +9,7 @@ import ElegantVueRouter from '@elegant-router/vue/vite';
  * 但"图标 / 排序 / 是否显示在菜单里"这类信息框架推不出来，在这里集中声明。
  * 新增页面时：先建 src/views/<路由名>/index.vue，再补一张表里的条目。
  *
- * 顺序按实际工作流排：入口（待办）→ 记录（收集整理）→ 汇总（上报）→ 辅助（问答）→ 系统管理。
+ * 顺序按实际工作流排：入口（待办）→ 记录（收集整理）→ 汇总（上报）→ 系统管理。
  * 目录即分组：`views/records/ledger/index.vue` 得到路由名 `records_ledger`，
  * 分组目录（records / summary / settings 本身）不放 index.vue，只作为父菜单。
  */
@@ -22,18 +22,16 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   // 组内按"先主数据、后业务数据"排：先有项目，记录才有归属
   records_projects: { icon: 'mdi:folder-multiple-outline', order: 1 },
   records_ledger: { icon: 'mdi:format-list-bulleted-square', order: 2 },
-  records_board: { icon: 'mdi:view-column-outline', order: 3 },
+  records_search: { icon: 'mdi:database-search-outline', order: 3 },
+  records_board: { icon: 'mdi:view-column-outline', order: 4 },
 
   // 汇总：对外上报
   summary: { icon: 'mdi:chart-box-outline', order: 3 },
   summary_reports: { icon: 'mdi:file-chart-outline', order: 1 },
   summary_worklogs: { icon: 'mdi:clock-time-four-outline', order: 2 },
 
-  // 辅助
-  qa: { icon: 'mdi:comment-question-outline', order: 4 },
-
   // 系统管理
-  settings: { icon: 'mdi:cog-outline', order: 5 },
+  settings: { icon: 'mdi:cog-outline', order: 4 },
   settings_tag: { order: 1 },
   settings_user: { order: 2 },
   settings_ai: { order: 3 },

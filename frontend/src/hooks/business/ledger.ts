@@ -46,7 +46,7 @@ export function useLedger(reload: () => Promise<void>) {
   const authStore = useAuthStore();
 
   const quickView = ref<LedgerView>(LedgerView.All);
-  /** 由外部链接带进来、但不在面板上展示的时间条件（智能问答、周报、待办中心） */
+  /** 由外部链接带进来、但不在面板上展示的时间条件（台账检索、周报、待办中心） */
   const extraRange = ref<Api.Item.Filters>({});
 
   const filters = reactive<LedgerFilterState>({

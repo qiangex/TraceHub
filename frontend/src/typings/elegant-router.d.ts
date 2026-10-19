@@ -25,11 +25,11 @@ declare module "@elegant-router/types" {
     "inbox": "/inbox";
     "item": "/item/:id";
     "login": "/login/:module(pwd-login)?";
-    "qa": "/qa";
     "records": "/records";
     "records_board": "/records/board";
     "records_ledger": "/records/ledger";
     "records_projects": "/records/projects";
+    "records_search": "/records/search";
     "settings": "/settings";
     "settings_ai": "/settings/ai";
     "settings_tag": "/settings/tag";
@@ -76,7 +76,6 @@ declare module "@elegant-router/types" {
     | "inbox"
     | "item"
     | "login"
-    | "qa"
     | "records"
     | "settings"
     | "summary"
@@ -104,10 +103,10 @@ declare module "@elegant-router/types" {
     | "documents"
     | "inbox"
     | "item"
-    | "qa"
     | "records_board"
     | "records_ledger"
     | "records_projects"
+    | "records_search"
     | "settings_ai"
     | "settings_tag"
     | "settings_user"

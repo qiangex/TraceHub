@@ -99,17 +99,6 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
-    name: 'qa',
-    path: '/qa',
-    component: 'layout.base$view.qa',
-    meta: {
-      title: 'qa',
-      i18nKey: 'route.qa',
-      icon: 'mdi:comment-question-outline',
-      order: 4
-    }
-  },
-  {
     name: 'records',
     path: '/records',
     component: 'layout.base',
@@ -128,7 +117,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_board',
           i18nKey: 'route.records_board',
           icon: 'mdi:view-column-outline',
-          order: 3
+          order: 4
         }
       },
       {
@@ -151,6 +140,17 @@ export const generatedRoutes: GeneratedRoute[] = [
           i18nKey: 'route.records_projects',
           icon: 'mdi:folder-multiple-outline',
           order: 1
+        }
+      },
+      {
+        name: 'records_search',
+        path: '/records/search',
+        component: 'view.records_search',
+        meta: {
+          title: 'records_search',
+          i18nKey: 'route.records_search',
+          icon: 'mdi:database-search-outline',
+          order: 3
         }
       }
     ]
