@@ -8,7 +8,6 @@ import MenuFormDialog from './modules/menu-form-dialog.vue';
 
 const keyword = ref('');
 const statusFilter = ref<'all' | '0' | '1'>('all');
-const typeFilter = ref<'all' | Api.Menu.MenuType>('all');
 const refreshing = ref(false);
 const formMenuTree = ref<Api.Menu.Node[]>([]);
 const routes = ref<Record<string, { path: string; component: string }>>({});
@@ -16,18 +15,14 @@ const formVisible = ref(false);
 const editing = ref<Api.Menu.Node | null>(null);
 const defaultParentId = ref<number | null>(null);
 const expandedRowKeys = ref<Array<string | number>>([]);
+/** 参考 plus-ui 的菜单页：树默认折叠，需要时手动展开。 */
+const isExpandAll = ref(false);
 
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
   { label: '全部状态', value: 'all' },
   { label: '正常', value: '0' },
   { label: '停用', value: '1' }
-];
-const typeOptions = [
-  { label: '全部类型', value: 'all' },
-  { label: '目录', value: 'M' },
-  { label: '页面', value: 'C' },
-  { label: '按钮', value: 'F' }
 ];
 
 const { columns, data, loading, columnChecks, getData } = useNaiveTable<
@@ -37,8 +32,7 @@ const { columns, data, loading, columnChecks, getData } = useNaiveTable<
   api: () =>
     fetchMenuTree({
       keyword: keyword.value || undefined,
-      status: statusFilter.value === 'all' ? undefined : statusFilter.value,
-      menu_type: typeFilter.value === 'all' ? undefined : typeFilter.value
+      status: statusFilter.value === 'all' ? undefined : statusFilter.value
     }),
   transform: response => response.data ?? [],
   immediate: false,
@@ -54,6 +48,12 @@ const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
 );
 
+const totalCount = computed(() => countNodes(data.value));
+
+function countNodes(nodes: Api.Menu.Node[]): number {
+  return nodes.reduce((sum, node) => sum + 1 + countNodes(node.children), 0);
+}
+
 function collectExpandedKeys(nodes: Api.Menu.Node[]): number[] {
   return nodes.flatMap(node => [
     ...(node.children.length ? [node.id] : []),
@@ -61,8 +61,11 @@ function collectExpandedKeys(nodes: Api.Menu.Node[]): number[] {
   ]);
 }
 
+/** 搜索、筛选或刷新后按当前展开状态维持树的展开层级。 */
 watch(data, rows => {
-  expandedRowKeys.value = collectExpandedKeys(rows);
+  if (isExpandAll.value) {
+    expandedRowKeys.value = collectExpandedKeys(rows);
+  }
 });
 
 async function loadReferences() {
@@ -121,35 +124,76 @@ function remove(row: Api.Menu.Node) {
   });
 }
 
-watch([keyword, statusFilter, typeFilter], async () => {
-  await getData();
-});
+function toggleExpandAll() {
+  isExpandAll.value = !isExpandAll.value;
+  expandedRowKeys.value = isExpandAll.value ? collectExpandedKeys(data.value) : [];
+}
+
+function handleQuery() {
+  void getData();
+}
+
+function handleReset() {
+  keyword.value = '';
+  statusFilter.value = 'all';
+  void getData();
+}
 
 onMounted(refreshAll);
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-1 flex-col">
-    <PageHeader>
-      <template #left>
-        <span class="text-12px text-muted">维护静态路由的显示、权限码与按钮入口</span>
-      </template>
-      <template #actions>
-        <NButton type="primary" size="small" @click="openCreate">
-          <template #icon><SvgIcon icon="mdi:menu-open" /></template>
-          新建菜单
-        </NButton>
-      </template>
-    </PageHeader>
-
+  <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
-        <NInput v-model:value="keyword" class="w-full sm:w-260px" size="small" clearable placeholder="名称、路由名或权限码">
-          <template #prefix><SvgIcon icon="mdi:magnify" /></template>
-        </NInput>
-        <NSelect v-model:value="typeFilter" class="w-full sm:w-130px" size="small" :options="typeOptions" />
-        <NSelect v-model:value="statusFilter" class="w-full sm:w-130px" size="small" :options="statusOptions" />
-        <TableColumnSetting v-model:columns="columnChecks" class="ml-auto" />
+      <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
+        <div class="flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
+          <div class="min-w-0">
+            <h3 class="m-0 text-14px font-medium text-ink">菜单列表</h3>
+            <p class="m-0 mt-2px text-12px text-muted">
+              共 {{ totalCount }} 条，支持菜单树形层级维护、权限标识与组件路径配置。
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-6px">
+            <NButton type="primary" size="small" @click="openCreate">
+              <template #icon><SvgIcon icon="mdi:menu-open" /></template>
+              新增
+            </NButton>
+            <NButton quaternary size="small" @click="toggleExpandAll">
+              <template #icon>
+                <SvgIcon :icon="isExpandAll ? 'mdi:unfold-less-horizontal' : 'mdi:unfold-more-horizontal'" />
+              </template>
+              展开/折叠
+            </NButton>
+            <NButton quaternary size="small" title="刷新" @click="refreshAll">
+              <template #icon><SvgIcon icon="mdi:refresh" /></template>
+            </NButton>
+            <TableColumnSetting v-model:columns="columnChecks" />
+          </div>
+        </div>
+      </div>
+      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
+        <div class="grid grid-cols-2 items-end gap-x-12px gap-y-10px lg:flex lg:flex-wrap">
+          <div class="col-span-2 min-w-0 lg:min-w-260px lg:flex-1">
+            <div class="flex flex-col gap-5px">
+              <span class="field-label">菜单名称</span>
+              <NInput
+                v-model:value="keyword"
+                size="small"
+                clearable
+                placeholder="请输入菜单名称"
+                @keyup.enter="handleQuery"
+              />
+            </div>
+          </div>
+          <div class="flex min-w-0 flex-col gap-5px lg:w-140px">
+            <span class="field-label">状态</span>
+            <NSelect v-model:value="statusFilter" size="small" :options="statusOptions" />
+          </div>
+          <div class="col-span-2 flex items-center gap-8px lg:ml-auto">
+            <NButton type="primary" size="small" @click="handleQuery">搜索</NButton>
+            <NButton size="small" @click="handleReset">重置</NButton>
+          </div>
+        </div>
       </div>
 
       <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">

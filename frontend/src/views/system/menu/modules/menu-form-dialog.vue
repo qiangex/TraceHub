@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import type { TreeOption } from 'naive-ui';
+import type { FormInst, FormRules, TreeOption } from 'naive-ui';
 import { createMenu, updateMenu } from '@/service/api';
 
 defineOptions({
@@ -17,6 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [] }>();
 const visible = defineModel<boolean>('visible', { required: true });
 const submitting = ref(false);
+const formRef = ref<FormInst | null>(null);
 
 const form = reactive({
   parent_id: null as number | null,
@@ -38,13 +39,55 @@ const form = reactive({
 });
 
 const isEdit = computed(() => Boolean(props.menu));
-const parentOptions = computed(() => toMenuOptions(props.menuTree.filter(menu => menu.menu_type !== 'F')));
+
+const rules: FormRules = {
+  menu_name: { required: true, message: '菜单名称不能为空', trigger: ['blur', 'change'] },
+  route_name: {
+    validator: (_rule, value: string | null) => {
+      if (form.menu_type === 'C' && !value) return new Error('页面菜单必须选择已注册的静态路由');
+      return true;
+    },
+    trigger: ['blur', 'change']
+  },
+  perms: {
+    validator: (_rule, value: string) => {
+      if (form.menu_type === 'F' && !(value ?? '').trim()) return new Error('按钮菜单必须填写权限标识');
+      return true;
+    },
+    trigger: ['blur', 'change']
+  }
+};
+
+/** 编辑时排除当前菜单及其子节点，避免把菜单挂到自己下面。 */
+const excludedIds = computed(() => {
+  if (!props.menu) return new Set<number>();
+  const ids = new Set<number>();
+  const walk = (nodes: Api.Menu.Node[]) => {
+    nodes.forEach(node => {
+      ids.add(node.id);
+      walk(node.children ?? []);
+    });
+  };
+  walk([props.menu]);
+  return ids;
+});
+
+/** 上级只能选目录/页面，按钮不可作父级；编辑时同时剔除自身子树。 */
+const parentOptions = computed(() => {
+  const prune = (nodes: Api.Menu.Node[]): Api.Menu.Node[] =>
+    nodes
+      .filter(node => node.menu_type !== 'F' && !excludedIds.value.has(node.id))
+      .map(node => ({ ...node, children: prune(node.children ?? []) }));
+  return toMenuOptions(prune(props.menuTree));
+});
+
 const routeOptions = computed(() =>
   Object.entries(props.routes).map(([key, route]) => ({
     label: `${key}  ${route.path}`,
     value: key
   }))
 );
+
 const typeOptions = [
   { label: '目录', value: 'M' },
   { label: '页面', value: 'C' },
@@ -71,6 +114,7 @@ watch(visible, open => {
     active_menu: props.menu?.active_menu ?? '',
     remark: props.menu?.remark ?? ''
   });
+  formRef.value?.restoreValidation();
 });
 
 watch(
@@ -127,16 +171,9 @@ function payload() {
 }
 
 async function save() {
-  if (!form.menu_name.trim()) {
-    window.$message?.warning('菜单名称不能为空');
-    return;
-  }
-  if (form.menu_type === 'C' && !form.route_name) {
-    window.$message?.warning('页面菜单必须选择已注册的静态路由');
-    return;
-  }
-  if (form.menu_type === 'F' && !form.perms.trim()) {
-    window.$message?.warning('按钮菜单必须填写权限标识');
+  try {
+    await formRef.value?.validate();
+  } catch {
     return;
   }
 
@@ -178,9 +215,9 @@ function submit() {
     :title="isEdit ? '编辑菜单' : '新建菜单'"
     style="width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
-    <NForm label-placement="top">
+    <NForm ref="formRef" :model="form" :rules="rules" label-placement="top">
       <div class="grid gap-x-12px sm:grid-cols-2">
-        <NFormItem label="上级菜单">
+        <NFormItem label="上级菜单" path="parent_id">
           <NTreeSelect
             v-model:value="form.parent_id"
             :options="parentOptions"
@@ -195,13 +232,13 @@ function submit() {
             </NRadioButton>
           </NRadioGroup>
         </NFormItem>
-        <NFormItem label="菜单名称" required>
+        <NFormItem label="菜单名称" path="menu_name" required>
           <NInput v-model:value="form.menu_name" placeholder="显示名称" />
         </NFormItem>
         <NFormItem label="显示顺序">
           <NInputNumber v-model:value="form.order_num" class="w-full" :min="0" />
         </NFormItem>
-        <NFormItem v-if="form.menu_type !== 'F'" label="路由名称">
+        <NFormItem v-if="form.menu_type !== 'F'" label="路由名称" path="route_name" :required="form.menu_type === 'C'">
           <NSelect
             v-model:value="form.route_name"
             :options="routeOptions"
@@ -211,10 +248,10 @@ function submit() {
             :placeholder="form.menu_type === 'C' ? '选择已注册页面' : '目录可不绑定路由'"
           />
         </NFormItem>
-        <NFormItem v-if="form.menu_type !== 'F'" label="路由地址">
-          <NInput v-model:value="form.path" placeholder="/settings/example" />
+        <NFormItem v-if="form.menu_type !== 'F'" label="路由地址" path="path">
+          <NInput v-model:value="form.path" placeholder="/system/example" />
         </NFormItem>
-        <NFormItem label="权限标识" :required="form.menu_type === 'F'">
+        <NFormItem label="权限标识" path="perms" :required="form.menu_type === 'F'">
           <NInput v-model:value="form.perms" placeholder="例如：system:user:add" />
         </NFormItem>
         <NFormItem label="图标">
@@ -239,7 +276,7 @@ function submit() {
           />
         </NFormItem>
       </div>
-      <NFormItem v-if="form.menu_type !== 'F'" label="组件路径">
+      <NFormItem v-if="form.menu_type !== 'F'" label="组件路径" path="component">
         <NInput v-model:value="form.component" :disabled="form.menu_type === 'C'" placeholder="由静态路由自动带出" />
       </NFormItem>
       <NFormItem label="备注">

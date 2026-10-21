@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { updateUser } from '@/service/api';
+
+defineOptions({
+  name: 'UserAuthRoleDialog'
+});
+
+const props = defineProps<{
+  user?: Api.User.User | null;
+  roleOptions: Api.Role.Brief[];
+}>();
+
+const emit = defineEmits<{ saved: [] }>();
+const visible = defineModel<boolean>('visible', { required: true });
+const submitting = ref(false);
+const roleIds = ref<number[]>([]);
+
+const roleCheckOptions = computed(() =>
+  props.roleOptions.map(role => ({
+    label: role.role_name,
+    value: role.id
+  }))
+);
+
+watch(visible, open => {
+  if (!open) return;
+  roleIds.value = props.user?.roles.map(role => role.id) ?? [];
+});
+
+async function save() {
+  if (!props.user) return;
+  if (!props.roleOptions.length) {
+    window.$message?.warning('暂无可分配的角色');
+    return;
+  }
+
+  submitting.value = true;
+  try {
+    const { error } = await updateUser(props.user.id, { role_ids: roleIds.value });
+    if (error) return;
+
+    window.$message?.success('角色已更新');
+    emit('saved');
+    visible.value = false;
+  } finally {
+    submitting.value = false;
+  }
+}
+</script>
+
+<template>
+  <NModal
+    v-model:show="visible"
+    preset="card"
+    :title="user ? `分配角色 · ${user.display_name}` : '分配角色'"
+    style="width: min(480px, calc(100vw - 32px))"
+  >
+    <p class="mb-12px mt-0 text-12px text-muted">勾选该账号拥有的角色，保存后立即生效。</p>
+    <div class="max-h-380px overflow-auto rd-8px border border-line p-12px">
+      <NCheckboxGroup v-model:value="roleIds" class="flex flex-col gap-10px">
+        <NCheckbox
+          v-for="role in roleCheckOptions"
+          :key="role.value"
+          :value="role.value"
+          :label="role.label"
+        />
+      </NCheckboxGroup>
+    </div>
+
+    <template #footer>
+      <div class="flex justify-end gap-8px">
+        <NButton @click="visible = false">取消</NButton>
+        <NButton type="primary" :loading="submitting" @click="save">保存</NButton>
+      </div>
+    </template>
+  </NModal>
+</template>

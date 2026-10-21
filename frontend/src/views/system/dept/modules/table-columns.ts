@@ -1,6 +1,7 @@
 import { h } from 'vue';
-import { NButton } from 'naive-ui';
+import { NButton, NTag } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import { formatDateTime } from '@/utils/common';
 
 interface ColumnActions {
   onAddChild: (row: Api.Dept.Node) => void;
@@ -8,7 +9,7 @@ interface ColumnActions {
   onRemove: (row: Api.Dept.Node) => void;
 }
 
-/** 部门树表格列定义。 */
+/** 部门树表格列定义：参考 plus-ui 部门管理，状态以文本标签展示，修改状态走编辑弹窗。 */
 export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Dept.Node>[] {
   return [
     {
@@ -18,13 +19,17 @@ export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       align: 'left',
       titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex items-center gap-8px' }, [
-          h(SvgIcon, {
-            icon: row.children.length ? 'mdi:office-building-marker-outline' : 'mdi:office-building-outline',
-            class: 'text-primary'
-          }),
-          h('span', { class: 'font-500 text-ink' }, row.dept_name)
-        ])
+        // 必须是行内元素，Naive UI 的树形缩进和展开箭头才会与名称保持在同一行。
+        h(
+          'span',
+          {
+            class: row.parent_id === null
+              ? 'inline-block max-w-full truncate align-middle font-600 text-ink'
+              : 'inline-block max-w-full truncate align-middle font-500 text-ink',
+            title: row.dept_name
+          },
+          row.dept_name
+        )
     },
     {
       title: '负责人',
@@ -33,30 +38,6 @@ export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       align: 'center',
       titleAlign: 'center',
       render: row => row.leader_name || '-'
-    },
-    {
-      title: '联系电话',
-      key: 'phone_number',
-      minWidth: 140,
-      align: 'center',
-      titleAlign: 'center',
-      render: row => row.phone_number || '-'
-    },
-    {
-      title: '邮箱',
-      key: 'email',
-      minWidth: 190,
-      align: 'left',
-      titleAlign: 'center',
-      render: row => row.email || '-'
-    },
-    {
-      title: '用户数',
-      key: 'user_count',
-      width: 100,
-      align: 'center',
-      titleAlign: 'center',
-      render: row => h('span', { class: 'tabular-nums' }, row.user_count)
     },
     {
       title: '排序',
@@ -68,19 +49,23 @@ export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<A
     {
       title: '状态',
       key: 'status',
-      width: 100,
+      width: 90,
       align: 'center',
       titleAlign: 'center',
       render: row =>
         h(
-          'span',
-          {
-            class: `rd-999px px-8px text-12px leading-19px ${
-              row.status === '0' ? 'bg-ok-soft text-ok' : 'bg-sunken text-muted'
-            }`
-          },
-          row.status === '0' ? '正常' : '停用'
+          NTag,
+          { size: 'small', bordered: false, type: row.status === '0' ? 'success' : 'error' },
+          { default: () => (row.status === '0' ? '正常' : '停用') }
         )
+    },
+    {
+      title: '创建时间',
+      key: 'created_at',
+      minWidth: 170,
+      align: 'center',
+      titleAlign: 'center',
+      render: row => h('span', { class: 'tabular-nums' }, formatDateTime(row.created_at))
     },
     {
       title: '操作',
@@ -94,7 +79,7 @@ export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           h(
             NButton,
             { size: 'small', quaternary: true, title: '新增子部门', onClick: () => actions.onAddChild(row) },
-            { icon: () => h(SvgIcon, { icon: 'mdi:plus-box-outline' }) }
+            { icon: () => h(SvgIcon, { icon: 'mdi:plus' }) }
           ),
           h(
             NButton,

@@ -21,7 +21,6 @@ class Dept(Base, TimestampMixin):
     # 负责人只保存用户 ID，避免与用户表形成循环外键。
     leader_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     phone_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(1), default="0", nullable=False, index=True)
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
 

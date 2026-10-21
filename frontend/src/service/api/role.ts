@@ -26,6 +26,21 @@ export function updateRole(id: number, payload: Api.Role.UpdatePayload) {
   return request<Api.Role.Detail>({ url: `/roles/${id}`, method: 'patch', data: payload });
 }
 
+/** 角色已分配用户 */
+export function fetchRoleUsers(id: number) {
+  return request<Api.User.User[]>({ url: `/roles/${id}/users`, method: 'get' });
+}
+
+/** 角色候选用户 */
+export function fetchRoleUserOptions(id: number) {
+  return request<Api.User.User[]>({ url: `/roles/${id}/user-options`, method: 'get' });
+}
+
+/** 同步角色用户 */
+export function updateRoleUsers(id: number, payload: Api.Role.UserUpdatePayload) {
+  return request<Api.User.User[]>({ url: `/roles/${id}/users`, method: 'put', data: payload });
+}
+
 /** 分配角色权限 */
 export function assignRoleMenus(id: number, menuIds: number[]) {
   return request<Api.Role.Detail>({ url: `/roles/${id}/menus`, method: 'put', data: { menu_ids: menuIds } });

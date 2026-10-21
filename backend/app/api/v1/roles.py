@@ -6,7 +6,16 @@ from fastapi import APIRouter, Depends, Query, status
 
 from app.core.deps import CurrentUser, DbSession, require_permission
 from app.models import User
-from app.schemas.role import RoleBrief, RoleCreate, RoleDetail, RoleMenuUpdate, RoleOut, RoleUpdate
+from app.schemas.role import (
+    RoleBrief,
+    RoleCreate,
+    RoleDetail,
+    RoleMenuUpdate,
+    RoleOut,
+    RoleUpdate,
+    RoleUserUpdate,
+)
+from app.schemas.user import UserOut
 from app.services import role_service
 
 router = APIRouter(prefix="/roles", tags=["角色"])
@@ -64,6 +73,38 @@ def assign_role_menus(
     _: Annotated[User, Depends(require_permission("system:role:assign"))],
 ) -> RoleDetail:
     return role_service.assign_role_menus(db, role_service.get_role(db, role_id), payload.menu_ids)
+
+
+@router.get("/{role_id}/users", response_model=list[UserOut], summary="角色用户列表")
+def list_role_users(
+    role_id: int,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("system:role:assign"))],
+) -> list[UserOut]:
+    role = role_service.get_role(db, role_id)
+    return [UserOut.model_validate(user) for user in role_service.list_role_users(db, role)]
+
+
+@router.get("/{role_id}/user-options", response_model=list[UserOut], summary="角色候选用户")
+def role_user_options(
+    role_id: int,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("system:role:assign"))],
+) -> list[UserOut]:
+    role_service.get_role(db, role_id)
+    return [UserOut.model_validate(user) for user in role_service.list_role_user_options(db)]
+
+
+@router.put("/{role_id}/users", response_model=list[UserOut], summary="同步角色用户")
+def update_role_users(
+    role_id: int,
+    payload: RoleUserUpdate,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("system:role:assign"))],
+) -> list[UserOut]:
+    role = role_service.get_role(db, role_id)
+    users = role_service.set_role_users(db, role, payload.user_ids)
+    return [UserOut.model_validate(user) for user in users]
 
 
 @router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT, summary="删除角色")

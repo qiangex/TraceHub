@@ -1,6 +1,7 @@
 import { h } from 'vue';
-import { NButton } from 'naive-ui';
+import { NButton, NTag } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import { formatDateTime } from '@/utils/common';
 
 interface ColumnActions {
   onAddChild: (row: Api.Menu.Node) => void;
@@ -20,7 +21,7 @@ const typeClasses: Record<Api.Menu.MenuType, string> = {
   F: 'bg-warn-soft text-warn'
 };
 
-/** 菜单树表格列定义。 */
+/** 菜单树表格列定义：参考 plus-ui 菜单管理，状态以文本标签展示，修改状态走编辑弹窗。 */
 export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Menu.Node>[] {
   return [
     {
@@ -49,20 +50,11 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
         )
     },
     {
-      title: '路由名',
-      key: 'route_name',
-      minWidth: 150,
+      title: '排序',
+      key: 'order_num',
+      width: 90,
       align: 'center',
-      titleAlign: 'center',
-      render: row => row.route_name || '-'
-    },
-    {
-      title: '路由地址',
-      key: 'path',
-      minWidth: 170,
-      align: 'left',
-      titleAlign: 'center',
-      render: row => row.path || '-'
+      titleAlign: 'center'
     },
     {
       title: '权限标识',
@@ -73,36 +65,33 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       render: row => row.perms || '-'
     },
     {
-      title: '排序',
-      key: 'order_num',
-      width: 90,
-      align: 'center',
-      titleAlign: 'center'
-    },
-    {
-      title: '显示',
-      key: 'visible',
-      width: 90,
-      align: 'center',
+      title: '组件路径',
+      key: 'component',
+      minWidth: 180,
+      align: 'left',
       titleAlign: 'center',
-      render: row => (row.visible === '0' ? '显示' : '隐藏')
+      render: row => row.component || '-'
     },
     {
       title: '状态',
       key: 'status',
-      width: 100,
+      width: 90,
       align: 'center',
       titleAlign: 'center',
       render: row =>
         h(
-          'span',
-          {
-            class: `rd-999px px-8px text-12px leading-19px ${
-              row.status === '0' ? 'bg-ok-soft text-ok' : 'bg-sunken text-muted'
-            }`
-          },
-          row.status === '0' ? '正常' : '停用'
+          NTag,
+          { size: 'small', bordered: false, type: row.status === '0' ? 'success' : 'error' },
+          { default: () => (row.status === '0' ? '正常' : '停用') }
         )
+    },
+    {
+      title: '创建时间',
+      key: 'created_at',
+      minWidth: 170,
+      align: 'center',
+      titleAlign: 'center',
+      render: row => h('span', { class: 'tabular-nums' }, formatDateTime(row.created_at))
     },
     {
       title: '操作',

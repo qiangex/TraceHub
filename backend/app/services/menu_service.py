@@ -20,13 +20,13 @@ STATIC_ROUTES: dict[str, dict[str, str]] = {
     "summary": {"path": "/summary", "component": ""},
     "summary_reports": {"path": "/summary/reports", "component": "views/summary/reports/index.vue"},
     "summary_worklogs": {"path": "/summary/worklogs", "component": "views/summary/worklogs/index.vue"},
-    "settings": {"path": "/settings", "component": ""},
-    "settings_tag": {"path": "/settings/tag", "component": "views/settings/tag/index.vue"},
-    "settings_user": {"path": "/settings/user", "component": "views/settings/user/index.vue"},
-    "settings_role": {"path": "/settings/role", "component": "views/settings/role/index.vue"},
-    "settings_menu": {"path": "/settings/menu", "component": "views/settings/menu/index.vue"},
-    "settings_dept": {"path": "/settings/dept", "component": "views/settings/dept/index.vue"},
-    "settings_ai": {"path": "/settings/ai", "component": "views/settings/ai/index.vue"},
+    "sys": {"path": "/system", "component": ""},
+    "sys_tag": {"path": "/system/tag", "component": "views/system/tag/index.vue"},
+    "sys_user": {"path": "/system/user", "component": "views/system/user/index.vue"},
+    "sys_role": {"path": "/system/role", "component": "views/system/role/index.vue"},
+    "sys_menu": {"path": "/system/menu", "component": "views/system/menu/index.vue"},
+    "sys_dept": {"path": "/system/dept", "component": "views/system/dept/index.vue"},
+    "sys_ai": {"path": "/system/ai", "component": "views/system/ai/index.vue"},
 }
 
 

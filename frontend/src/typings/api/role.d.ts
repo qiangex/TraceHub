@@ -29,11 +29,10 @@ declare namespace Api {
 
     interface CreatePayload {
       role_name: string;
-      role_key: string;
       role_sort: number;
-      data_scope: string;
-      menu_check_strictly: boolean;
-      dept_check_strictly: boolean;
+      data_scope?: string;
+      menu_check_strictly?: boolean;
+      dept_check_strictly?: boolean;
       status: '0' | '1';
       remark?: string | null;
       menu_ids?: number[];
@@ -41,5 +40,9 @@ declare namespace Api {
     }
 
     type UpdatePayload = Partial<CreatePayload>;
+
+    interface UserUpdatePayload {
+      user_ids: number[];
+    }
   }
 }

@@ -156,89 +156,6 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
-    name: 'settings',
-    path: '/settings',
-    component: 'layout.base',
-    meta: {
-      title: 'settings',
-      i18nKey: 'route.settings',
-      icon: 'mdi:cog-outline',
-      order: 4
-    },
-    children: [
-      {
-        name: 'settings_ai',
-        path: '/settings/ai',
-        component: 'view.settings_ai',
-        meta: {
-          title: 'settings_ai',
-          i18nKey: 'route.settings_ai',
-          order: 6,
-          icon: 'mdi:robot-outline'
-        }
-      },
-      {
-        name: 'settings_dept',
-        path: '/settings/dept',
-        component: 'view.settings_dept',
-        meta: {
-          title: 'settings_dept',
-          i18nKey: 'route.settings_dept',
-          icon: 'mdi:office-building-cog-outline',
-          order: 1,
-          roles: ['admin']
-        }
-      },
-      {
-        name: 'settings_menu',
-        path: '/settings/menu',
-        component: 'view.settings_menu',
-        meta: {
-          title: 'settings_menu',
-          i18nKey: 'route.settings_menu',
-          icon: 'mdi:menu-open',
-          order: 4,
-          roles: ['admin']
-        }
-      },
-      {
-        name: 'settings_role',
-        path: '/settings/role',
-        component: 'view.settings_role',
-        meta: {
-          title: 'settings_role',
-          i18nKey: 'route.settings_role',
-          icon: 'mdi:shield-account-outline',
-          order: 3,
-          roles: ['admin']
-        }
-      },
-      {
-        name: 'settings_tag',
-        path: '/settings/tag',
-        component: 'view.settings_tag',
-        meta: {
-          title: 'settings_tag',
-          i18nKey: 'route.settings_tag',
-          icon: 'mdi:tag-outline',
-          order: 5
-        }
-      },
-      {
-        name: 'settings_user',
-        path: '/settings/user',
-        component: 'view.settings_user',
-        meta: {
-          title: 'settings_user',
-          i18nKey: 'route.settings_user',
-          icon: 'mdi:account-multiple-outline',
-          order: 2,
-          roles: ['admin']
-        }
-      }
-    ]
-  },
-  {
     name: 'summary',
     path: '/summary',
     component: 'layout.base',
@@ -269,6 +186,89 @@ export const generatedRoutes: GeneratedRoute[] = [
           i18nKey: 'route.summary_worklogs',
           icon: 'mdi:clock-time-four-outline',
           order: 2
+        }
+      }
+    ]
+  },
+  {
+    name: 'sys',
+    path: '/system',
+    component: 'layout.base',
+    meta: {
+      title: 'sys',
+      i18nKey: 'route.sys',
+      icon: 'mdi:cog-outline',
+      order: 4
+    },
+    children: [
+      {
+        name: 'sys_ai',
+        path: '/system/ai',
+        component: 'view.sys_ai',
+        meta: {
+          title: 'sys_ai',
+          i18nKey: 'route.sys_ai',
+          icon: 'mdi:robot-outline',
+          order: 6
+        }
+      },
+      {
+        name: 'sys_dept',
+        path: '/system/dept',
+        component: 'view.sys_dept',
+        meta: {
+          title: 'sys_dept',
+          i18nKey: 'route.sys_dept',
+          icon: 'mdi:office-building-cog-outline',
+          order: 1,
+          roles: ['admin']
+        }
+      },
+      {
+        name: 'sys_menu',
+        path: '/system/menu',
+        component: 'view.sys_menu',
+        meta: {
+          title: 'sys_menu',
+          i18nKey: 'route.sys_menu',
+          icon: 'mdi:menu-open',
+          order: 4,
+          roles: ['admin']
+        }
+      },
+      {
+        name: 'sys_role',
+        path: '/system/role',
+        component: 'view.sys_role',
+        meta: {
+          title: 'sys_role',
+          i18nKey: 'route.sys_role',
+          icon: 'mdi:shield-account-outline',
+          order: 3,
+          roles: ['admin']
+        }
+      },
+      {
+        name: 'sys_tag',
+        path: '/system/tag',
+        component: 'view.sys_tag',
+        meta: {
+          title: 'sys_tag',
+          i18nKey: 'route.sys_tag',
+          icon: 'mdi:tag-outline',
+          order: 5
+        }
+      },
+      {
+        name: 'sys_user',
+        path: '/system/user',
+        component: 'view.sys_user',
+        meta: {
+          title: 'sys_user',
+          i18nKey: 'route.sys_user',
+          icon: 'mdi:account-multiple-outline',
+          order: 2,
+          roles: ['admin']
         }
       }
     ]

@@ -11,7 +11,6 @@ class DeptBase(BaseModel):
     order_num: int = 0
     leader_id: int | None = None
     phone_number: str | None = Field(default=None, max_length=32)
-    email: str | None = Field(default=None, max_length=255)
     status: str = Field(default="0", pattern="^[01]$")
     remark: str | None = Field(default=None, max_length=500)
 
@@ -26,7 +25,6 @@ class DeptUpdate(BaseModel):
     order_num: int | None = None
     leader_id: int | None = None
     phone_number: str | None = Field(default=None, max_length=32)
-    email: str | None = Field(default=None, max_length=255)
     status: str | None = Field(default=None, pattern="^[01]$")
     remark: str | None = Field(default=None, max_length=500)
 
@@ -42,7 +40,6 @@ class DeptOut(BaseModel):
     leader_id: int | None = None
     leader_name: str | None = None
     phone_number: str | None = None
-    email: str | None = None
     status: str
     remark: str | None = None
     created_at: datetime

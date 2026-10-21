@@ -149,7 +149,7 @@ declare namespace Api {
 
 要点：
 
-- **两级以上靠名字里的 `_` 分隔**（`views/settings/tag/` → `settings_tag`）。
+- **两级以上靠名字里的 `_` 分隔**（`views/system/tag/` → `system_tag`，再经路由名转换得到 `sys_tag`）。
   带下划线的名字会被解析成"父路由 + 子路由"，父路由没有页面时框架照样会造一个出来，
   所以必须给它 `hideInMenu: true`，否则菜单里会多出一个点不动的分组。
 - **详情页不要塞进多词目录**。`views/item_detail/[id].vue` 会被拆成"父 `item` + 子 `item_detail`"，
@@ -161,7 +161,7 @@ declare namespace Api {
 - **需要特殊路由**（免登录、外链、异常页）改 `router/routes/builtin.ts`，并在 `meta` 上标
   `constant` / `hideInMenu`。
 - **菜单按工作流分层，目录即分组**：`views/records/ledger/index.vue` → 路由名 `records_ledger`。
-  纯分组目录（`records` / `summary` / `settings`）**不放 `index.vue`**，它只当父菜单；
+  纯分组目录（`records` / `summary` / `system`）**不放 `index.vue`**，它只当父菜单；
   分组本身也要在 `businessRouteMeta` 里给 `icon` / `order`，否则排序会飘。
 - 菜单命名：一级用 2–4 个字概括一段工作流（待办中心 / 记录管理 / 报表中心 / 系统管理），
   叶子页用"名词 + 用途"（记录台账 / 记录看板 / 周报汇总），别混用"中心 / 台账 / 看板 / 汇总"四个后缀。
@@ -173,7 +173,7 @@ declare namespace Api {
   `hooks/business/*`），漏一处就是运行时报"找不到路由"。
 - **页面骨架用 `<PageHeader>`，标题可选**：标签页 + 面包屑已经说明在哪一页，默认不写 `title`；
   上下文（当前视图 / 条数 / 时间范围）放 `#left` 插槽，操作按钮放 `#actions`。
-  新建 / 编辑这类偶发表单收进弹窗，不要摊在页面上（见 `settings/tag/modules/tag-form-dialog.vue`）。
+  新建 / 编辑这类偶发表单收进弹窗，不要摊在页面上（见 `system/tag/modules/tag-form-dialog.vue`）。
 
 ### 3.5 组件分两层
 

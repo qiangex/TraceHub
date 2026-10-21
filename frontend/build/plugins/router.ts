@@ -11,7 +11,7 @@ import ElegantVueRouter from '@elegant-router/vue/vite';
  *
  * 顺序按实际工作流排：入口（待办）→ 记录（收集整理）→ 汇总（上报）→ 系统管理。
  * 目录即分组：`views/records/ledger/index.vue` 得到路由名 `records_ledger`，
- * 分组目录（records / summary / settings 本身）不放 index.vue，只作为父菜单。
+ * 分组目录（records / summary / system 本身）不放 index.vue，只作为父菜单。
  */
 const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   // 入口：进来先看待办
@@ -31,13 +31,13 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   summary_worklogs: { icon: 'mdi:clock-time-four-outline', order: 2 },
 
   // 系统管理
-  settings: { icon: 'mdi:cog-outline', order: 4 },
-  settings_dept: { icon: 'mdi:office-building-cog-outline', order: 1, roles: ['admin'] },
-  settings_user: { icon: 'mdi:account-multiple-outline', order: 2, roles: ['admin'] },
-  settings_role: { icon: 'mdi:shield-account-outline', order: 3, roles: ['admin'] },
-  settings_menu: { icon: 'mdi:menu-open', order: 4, roles: ['admin'] },
-  settings_tag: { icon: 'mdi:tag-outline', order: 5 },
-  settings_ai: { icon: 'mdi:robot-outline', order: 6 },
+  sys: { icon: 'mdi:cog-outline', order: 4 },
+  sys_dept: { icon: 'mdi:office-building-cog-outline', order: 1, roles: ['admin'] },
+  sys_user: { icon: 'mdi:account-multiple-outline', order: 2, roles: ['admin'] },
+  sys_role: { icon: 'mdi:shield-account-outline', order: 3, roles: ['admin'] },
+  sys_menu: { icon: 'mdi:menu-open', order: 4, roles: ['admin'] },
+  sys_tag: { icon: 'mdi:tag-outline', order: 5 },
+  sys_ai: { icon: 'mdi:robot-outline', order: 6 },
 
   // 文档导入是偶发操作，不占一级菜单：入口在「记录台账」的工具栏，
   // 进来之后左侧菜单仍然停在"记录台账"上（和详情页一个用法）。
@@ -54,6 +54,9 @@ export function setupElegantRouter() {
       base: 'src/layouts/base-layout/index.vue',
       blank: 'src/layouts/blank-layout/index.vue'
     },
+    routeNameTransformer(routeName) {
+      return routeName.replace(/^system(?=_|$)/, 'sys');
+    },
     routePathTransformer(routeName, routePath) {
       const key = routeName as RouteKey;
 
@@ -63,6 +66,11 @@ export function setupElegantRouter() {
         const moduleReg = modules.join('|');
 
         return `/login/:module(${moduleReg})?`;
+      }
+
+      // Route keys are shortened to sys_*, while the public URL stays under /system.
+      if (routePath === '/sys' || routePath.startsWith('/sys/')) {
+        return routePath.replace(/^\/sys(?=\/|$)/, '/system');
       }
 
       return routePath;

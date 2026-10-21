@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import {
-  deleteDept,
-  fetchDeptOptions,
-  fetchDeptTree,
-  fetchUserOptions
-} from '@/service/api';
+import { watchDebounced } from '@vueuse/core';
+import { deleteDept, fetchDeptOptions, fetchDeptTree, fetchUserOptions } from '@/service/api';
 import { useNaiveTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { createDeptColumns } from './modules/table-columns';
@@ -20,6 +16,7 @@ const formVisible = ref(false);
 const editing = ref<Api.Dept.Node | null>(null);
 const defaultParentId = ref<number | null>(null);
 const expandedRowKeys = ref<Array<string | number>>([]);
+const isExpandAll = ref(true);
 
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
@@ -28,7 +25,7 @@ const statusOptions = [
   { label: '停用', value: '1' }
 ];
 
-const { columns, data, loading, columnChecks, getData } = useNaiveTable<
+const { columns, data, loading, getData } = useNaiveTable<
   Awaited<ReturnType<typeof fetchDeptTree>>,
   Api.Dept.Node
 >({
@@ -51,6 +48,13 @@ const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
 );
 
+const canReset = computed(() => Boolean(keyword.value.trim()) || statusFilter.value !== 'all');
+const totalCount = computed(() => countNodes(data.value));
+
+function countNodes(nodes: Api.Dept.Node[]): number {
+  return nodes.reduce((sum, node) => sum + 1 + countNodes(node.children), 0);
+}
+
 function collectExpandedKeys(nodes: Api.Dept.Node[]): number[] {
   return nodes.flatMap(node => [
     ...(node.children.length ? [node.id] : []),
@@ -58,9 +62,15 @@ function collectExpandedKeys(nodes: Api.Dept.Node[]): number[] {
   ]);
 }
 
+/** 搜索、筛选或刷新后按当前展开状态维持树的展开层级。 */
 watch(data, rows => {
-  expandedRowKeys.value = collectExpandedKeys(rows);
+  if (isExpandAll.value) {
+    expandedRowKeys.value = collectExpandedKeys(rows);
+  }
 });
+
+/** 名称和状态变化后自动查询，防抖避免连续输入时重复请求。 */
+watchDebounced([keyword, statusFilter], () => void getData(), { debounce: 300, maxWait: 1000 });
 
 async function loadOptions() {
   const [{ data: depts }, { data: users }] = await Promise.all([
@@ -118,34 +128,76 @@ function remove(row: Api.Dept.Node) {
   });
 }
 
-watch([keyword, statusFilter], async () => {
-  await getData();
-});
+function toggleExpandAll() {
+  isExpandAll.value = !isExpandAll.value;
+  expandedRowKeys.value = isExpandAll.value ? collectExpandedKeys(data.value) : [];
+}
+
+function handleReset() {
+  keyword.value = '';
+  statusFilter.value = 'all';
+}
 
 onMounted(refreshAll);
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-1 flex-col">
-    <PageHeader>
-      <template #left>
-        <span class="text-12px text-muted">维护组织层级、负责人和部门状态</span>
-      </template>
-      <template #actions>
-        <NButton type="primary" size="small" @click="openCreate">
-          <template #icon><SvgIcon icon="mdi:office-building-plus-outline" /></template>
-          新建部门
-        </NButton>
-      </template>
-    </PageHeader>
-
+  <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
-        <NInput v-model:value="keyword" class="w-full sm:w-260px" size="small" clearable placeholder="部门名称">
-          <template #prefix><SvgIcon icon="mdi:magnify" /></template>
-        </NInput>
-        <NSelect v-model:value="statusFilter" class="w-full sm:w-130px" size="small" :options="statusOptions" />
-        <TableColumnSetting v-model:columns="columnChecks" class="ml-auto" />
+      <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
+        <div class="flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
+          <div class="min-w-0">
+            <h3 class="m-0 text-14px font-medium text-ink">部门列表</h3>
+            <p class="m-0 mt-2px text-12px text-muted">
+              共 {{ totalCount }} 条，支持树形层级维护、负责人绑定和部门状态管理。
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-6px">
+            <NButton type="primary" size="small" @click="openCreate">
+              <template #icon><SvgIcon icon="mdi:plus" /></template>
+              新增
+            </NButton>
+            <NButton quaternary size="small" @click="toggleExpandAll">
+              <template #icon>
+                <SvgIcon :icon="isExpandAll ? 'mdi:unfold-less-horizontal' : 'mdi:unfold-more-horizontal'" />
+              </template>
+              展开/折叠
+            </NButton>
+          </div>
+        </div>
+      </div>
+      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
+        <div class="flex flex-wrap items-center gap-x-16px gap-y-10px">
+          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+            <span class="shrink-0 text-12px text-muted whitespace-nowrap">部门名称</span>
+            <NInput
+              v-model:value="keyword"
+              class="w-260px max-sm:min-w-0 max-sm:flex-1"
+              size="small"
+              clearable
+              placeholder="请输入部门名称"
+            />
+          </div>
+          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+            <span class="shrink-0 text-12px text-muted whitespace-nowrap">状态</span>
+            <NSelect
+              v-model:value="statusFilter"
+              class="w-140px max-sm:min-w-0 max-sm:flex-1"
+              size="small"
+              :options="statusOptions"
+            />
+          </div>
+          <NButton
+            class="max-sm:w-full"
+            size="small"
+            secondary
+            :disabled="!canReset"
+            @click="handleReset"
+          >
+            <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
+            重置筛选
+          </NButton>
+        </div>
       </div>
 
       <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
@@ -160,6 +212,7 @@ onMounted(refreshAll);
             :columns="columns"
             :data="data"
             :loading="loading || refreshing"
+            :indent="20"
             :row-key="rowKey"
             :scroll-x="scrollX"
             :pagination="false"

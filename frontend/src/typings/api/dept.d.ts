@@ -9,7 +9,6 @@ declare namespace Api {
       leader_id: number | null;
       leader_name: string | null;
       phone_number: string | null;
-      email: string | null;
       status: '0' | '1';
       remark: string | null;
       user_count: number;
@@ -32,7 +31,6 @@ declare namespace Api {
       order_num: number;
       leader_id?: number | null;
       phone_number?: string | null;
-      email?: string | null;
       status: '0' | '1';
       remark?: string | null;
     }

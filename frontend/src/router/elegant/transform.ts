@@ -176,16 +176,16 @@ const routeMap: RouteMap = {
   "records_ledger": "/records/ledger",
   "records_projects": "/records/projects",
   "records_search": "/records/search",
-  "settings": "/settings",
-  "settings_ai": "/settings/ai",
-  "settings_dept": "/settings/dept",
-  "settings_menu": "/settings/menu",
-  "settings_role": "/settings/role",
-  "settings_tag": "/settings/tag",
-  "settings_user": "/settings/user",
   "summary": "/summary",
   "summary_reports": "/summary/reports",
-  "summary_worklogs": "/summary/worklogs"
+  "summary_worklogs": "/summary/worklogs",
+  "sys": "/system",
+  "sys_ai": "/system/ai",
+  "sys_dept": "/system/dept",
+  "sys_menu": "/system/menu",
+  "sys_role": "/system/role",
+  "sys_tag": "/system/tag",
+  "sys_user": "/system/user"
 };
 
 /**
