@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { watchDebounced } from '@vueuse/core';
 import type { TreeOption } from 'naive-ui';
 import {
   deleteUser,
   fetchDeptOptions,
-  fetchDeptTree,
   fetchRoleOptions,
   fetchUsers,
   updateUser
@@ -35,18 +35,18 @@ type StatusFilter = 'all' | 'active' | 'inactive';
 const authStore = useAuthStore();
 const metaStore = useMetaStore();
 
+const DEFAULT_SIDEBAR_WIDTH = 220;
+const MIN_SIDEBAR_WIDTH = 180;
+const MAX_SIDEBAR_WIDTH = 360;
+const SIDEBAR_KEYBOARD_STEP = 16;
+
 const allUsers = ref<Api.User.User[]>([]);
 const roleOptions = ref<Api.Role.Brief[]>([]);
 const deptOptions = ref<Api.Dept.Brief[]>([]);
-const deptTree = ref<Api.Dept.Node[]>([]);
 const keyword = ref('');
-const displayKeyword = ref('');
-const phoneKeyword = ref('');
 const statusFilter = ref<StatusFilter>('all');
-const createdRange = ref<[number, number] | null>(null);
 const deptFilter = ref<number | null>(null);
 const deptKeyword = ref('');
-const treeCollapsed = ref(false);
 const treeExpandedKeys = ref<Array<string | number>>([]);
 const checkedRowKeys = ref<Array<string | number>>([]);
 const refreshing = ref(false);
@@ -54,8 +54,9 @@ const formVisible = ref(false);
 const editing = ref<Api.User.User | null>(null);
 const authRoleVisible = ref(false);
 const authRoleTarget = ref<Api.User.User | null>(null);
+const sidebarWidth = ref(DEFAULT_SIDEBAR_WIDTH);
+const resizingSidebar = ref(false);
 
-const ALL_DEPT_KEY = 'all-depts';
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
   { label: '全部状态', value: 'all' },
@@ -63,19 +64,18 @@ const statusOptions = [
   { label: '停用', value: 'inactive' }
 ];
 
-const treeOptions = computed<TreeOption[]>(() => [
-  {
-    key: ALL_DEPT_KEY,
-    label: '全部部门',
-    children: toTreeOptions(deptTree.value)
-  }
-]);
+let resizeStartX = 0;
+let resizeStartWidth = 0;
+let previousBodyCursor = '';
+let previousBodyUserSelect = '';
+
+const treeOptions = computed<TreeOption[]>(() => toTreeOptions(deptOptions.value));
 
 const treeSelectedKeys = computed<Array<string | number>>(() =>
-  deptFilter.value == null ? [ALL_DEPT_KEY] : [deptFilter.value]
+  deptFilter.value == null ? [] : [deptFilter.value]
 );
 
-const { columns, data, loading, pagination, mobilePagination, columnChecks, getData } =
+const { columns, data, loading, pagination, mobilePagination, getData } =
   useNaivePaginatedTable<UserPage, Api.User.User>({
     api: async (): Promise<UserPage> => createUserPage(),
     transform: response => response,
@@ -95,15 +95,41 @@ const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
 );
 
-function toTreeOptions(nodes: Api.Dept.Node[]): TreeOption[] {
+const canReset = computed(
+  () =>
+    Boolean(keyword.value.trim()) || statusFilter.value !== 'all' || deptFilter.value !== null
+);
+
+const filteredUsers = computed(() => {
+  const query = keyword.value.trim().toLocaleLowerCase('zh-CN');
+
+  return allUsers.value
+    .filter(user => {
+      const keywordMatched =
+        !query ||
+        [user.username, user.display_name, user.phone_number, user.email]
+          .filter(Boolean)
+          .some(value => String(value).toLocaleLowerCase('zh-CN').includes(query));
+      const statusMatched =
+        statusFilter.value === 'all' ||
+        (statusFilter.value === 'active' ? user.is_active : !user.is_active);
+      const deptMatched = deptFilter.value == null || user.dept_id === deptFilter.value;
+      return keywordMatched && statusMatched && deptMatched;
+    })
+    .sort((left, right) =>
+      String(left.username ?? '').localeCompare(String(right.username ?? ''), 'zh-CN')
+    );
+});
+
+function toTreeOptions(nodes: Api.Dept.Brief[]): TreeOption[] {
   return nodes.map(node => ({
     key: node.id,
     label: node.dept_name,
-    children: toTreeOptions(node.children)
+    ...(node.children.length ? { children: toTreeOptions(node.children) } : {})
   }));
 }
 
-function collectDeptKeys(nodes: Api.Dept.Node[]): Array<string | number> {
+function collectDeptKeys(nodes: Api.Dept.Brief[]): Array<string | number> {
   return nodes.flatMap(node => [
     ...(node.children.length ? [node.id] : []),
     ...collectDeptKeys(node.children)
@@ -111,8 +137,8 @@ function collectDeptKeys(nodes: Api.Dept.Node[]): Array<string | number> {
 }
 
 /** 部门树取回后默认全部展开（保留用户手动折叠的层级）。 */
-watch(deptTree, tree => {
-  treeExpandedKeys.value = [ALL_DEPT_KEY, ...collectDeptKeys(tree)];
+watch(deptOptions, tree => {
+  treeExpandedKeys.value = collectDeptKeys(tree);
 });
 
 function filterDeptNode(pattern: string, option: TreeOption) {
@@ -124,55 +150,24 @@ function filterDeptNode(pattern: string, option: TreeOption) {
 }
 
 function createUserPage(): UserPage {
-  const nameQuery = keyword.value.trim().toLocaleLowerCase('zh-CN');
-  const displayQuery = displayKeyword.value.trim().toLocaleLowerCase('zh-CN');
-  const phoneQuery = phoneKeyword.value.trim();
-  const [start, end] = createdRange.value ?? [null, null];
-  const rangeEnd = end == null ? null : end + 86_399_999;
-
-  let rows = allUsers.value.filter(user => {
-    const nameMatched =
-      !nameQuery || user.username.toLocaleLowerCase('zh-CN').includes(nameQuery);
-    const displayMatched =
-      !displayQuery ||
-      (user.display_name ?? '').toLocaleLowerCase('zh-CN').includes(displayQuery);
-    const phoneMatched = !phoneQuery || (user.phone_number ?? '').includes(phoneQuery);
-    const statusMatched =
-      statusFilter.value === 'all' ||
-      (statusFilter.value === 'active' ? user.is_active : !user.is_active);
-    const deptMatched = !deptFilter.value || user.dept_id === deptFilter.value;
-    const createdAt = new Date(user.created_at).getTime();
-    const createdMatched =
-      (start == null || createdAt >= start) && (rangeEnd == null || createdAt <= rangeEnd);
-    return (
-      nameMatched && displayMatched && phoneMatched && statusMatched && deptMatched && createdMatched
-    );
-  });
-
-  rows = [...rows].sort((left, right) =>
-    String(left.username ?? '').localeCompare(String(right.username ?? ''), 'zh-CN')
-  );
-
   const page = pagination.page ?? 1;
   const pageSize = pagination.pageSize ?? 10;
   const startIndex = (page - 1) * pageSize;
   return {
-    data: rows.slice(startIndex, startIndex + pageSize),
+    data: filteredUsers.value.slice(startIndex, startIndex + pageSize),
     pageNum: page,
     pageSize,
-    total: rows.length
+    total: filteredUsers.value.length
   };
 }
 
 async function loadReferences() {
-  const [{ data: roles }, { data: depts }, { data: tree }] = await Promise.all([
+  const [{ data: roles }, { data: depts }] = await Promise.all([
     fetchRoleOptions(),
-    fetchDeptOptions(),
-    fetchDeptTree()
+    fetchDeptOptions()
   ]);
   roleOptions.value = roles ?? [];
   deptOptions.value = depts ?? [];
-  deptTree.value = tree ?? [];
 }
 
 async function loadUsers() {
@@ -181,10 +176,9 @@ async function loadUsers() {
     const { data: users } = await fetchUsers({ include_inactive: true });
     allUsers.value = users ?? [];
     const pageSize = pagination.pageSize ?? 10;
-    const maxPage = Math.max(Math.ceil(allUsers.value.length / pageSize), 1);
+    const maxPage = Math.max(Math.ceil(filteredUsers.value.length / pageSize), 1);
     if ((pagination.page ?? 1) > maxPage) {
       pagination.page = maxPage;
-      return;
     }
     await getData();
   } finally {
@@ -290,43 +284,85 @@ async function removeSelected() {
 
 function handleTreeSelect(keys: Array<string | number>) {
   const key = keys[keys.length - 1];
-  deptFilter.value = key === ALL_DEPT_KEY || key == null ? null : Number(key);
-  if (pagination.page !== 1) {
-    pagination.page = 1;
-    return;
-  }
-  void getData();
-}
-
-function handleQuery() {
-  void getData();
+  deptFilter.value = key == null ? null : Number(key);
 }
 
 function handleReset() {
   keyword.value = '';
-  displayKeyword.value = '';
-  phoneKeyword.value = '';
   statusFilter.value = 'all';
-  createdRange.value = null;
   deptFilter.value = null;
-  checkedRowKeys.value = [];
-  void getData();
 }
 
+function clampSidebarWidth(width: number) {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
+}
+
+function handleSidebarResize(event: PointerEvent) {
+  sidebarWidth.value = clampSidebarWidth(resizeStartWidth + event.clientX - resizeStartX);
+}
+
+function stopSidebarResize() {
+  if (!resizingSidebar.value) return;
+
+  resizingSidebar.value = false;
+  window.removeEventListener('pointermove', handleSidebarResize);
+  window.removeEventListener('pointerup', stopSidebarResize);
+  window.removeEventListener('pointercancel', stopSidebarResize);
+  document.body.style.cursor = previousBodyCursor;
+  document.body.style.userSelect = previousBodyUserSelect;
+}
+
+function startSidebarResize(event: PointerEvent) {
+  if (event.button !== 0) return;
+
+  resizeStartX = event.clientX;
+  resizeStartWidth = sidebarWidth.value;
+  resizingSidebar.value = true;
+  previousBodyCursor = document.body.style.cursor;
+  previousBodyUserSelect = document.body.style.userSelect;
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+  window.addEventListener('pointermove', handleSidebarResize);
+  window.addEventListener('pointerup', stopSidebarResize);
+  window.addEventListener('pointercancel', stopSidebarResize);
+  event.preventDefault();
+}
+
+function resizeSidebarBy(delta: number) {
+  sidebarWidth.value = clampSidebarWidth(sidebarWidth.value + delta);
+}
+
+watchDebounced(
+  [keyword, statusFilter, deptFilter],
+  () => {
+    checkedRowKeys.value = [];
+    if (pagination.page !== 1) {
+      pagination.page = 1;
+    }
+    void getData();
+  },
+  { debounce: 300, maxWait: 1000 }
+);
+
 onMounted(refreshAll);
+onBeforeUnmount(stopSidebarResize);
 </script>
 
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-12px">
-    <div class="flex min-h-0 min-w-0 flex-1 gap-12px max-sm:gap-0">
-      <aside v-show="!treeCollapsed" class="card flex w-220px shrink-0 flex-col overflow-hidden max-sm:hidden">
-        <div class="flex items-center justify-between border-b border-line px-12px py-10px">
+    <div class="card flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <aside
+        class="flex shrink-0 flex-col max-sm:hidden"
+        :style="{ width: `${sidebarWidth}px` }"
+      >
+        <div
+          class="flex shrink-0 items-center border-b border-line px-12px py-10px lg:h-42px lg:py-0"
+        >
           <span class="text-14px font-medium">部门结构</span>
-          <NButton quaternary size="small" title="收起面板" @click="treeCollapsed = true">
-            <template #icon><SvgIcon icon="mdi:chevron-double-left" /></template>
-          </NButton>
         </div>
-        <div class="border-b border-line px-12px py-8px">
+        <div
+          class="flex shrink-0 items-center border-b border-line px-12px py-8px lg:h-52px lg:py-0"
+        >
           <NInput v-model:value="deptKeyword" size="small" clearable placeholder="搜索部门">
             <template #prefix><SvgIcon icon="mdi:magnify" /></template>
           </NInput>
@@ -334,7 +370,7 @@ onMounted(refreshAll);
         <div class="min-h-0 flex-1 overflow-auto p-8px">
           <NTree
             v-model:expanded-keys="treeExpandedKeys"
-            :options="treeOptions"
+            :data="treeOptions"
             :pattern="deptKeyword"
             :filter="filterDeptNode"
             :selected-keys="treeSelectedKeys"
@@ -345,17 +381,37 @@ onMounted(refreshAll);
         </div>
       </aside>
 
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-12px">
-        <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
-            <div class="flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
-              <div class="min-w-0">
-                <h3 class="m-0 text-14px font-medium text-ink">用户列表</h3>
-                <p class="m-0 mt-2px text-12px text-muted">
-                  共 {{ allUsers.length }} 条，支持账号、部门、角色与启停状态维护。
-                </p>
-              </div>
+      <div
+        class="group relative w-8px shrink-0 touch-none cursor-col-resize outline-none max-sm:hidden"
+        role="separator"
+        aria-label="调整部门结构宽度"
+        aria-orientation="vertical"
+        :aria-valuemin="MIN_SIDEBAR_WIDTH"
+        :aria-valuemax="MAX_SIDEBAR_WIDTH"
+        :aria-valuenow="sidebarWidth"
+        tabindex="0"
+        @pointerdown="startSidebarResize"
+        @keydown.left.prevent="resizeSidebarBy(-SIDEBAR_KEYBOARD_STEP)"
+        @keydown.right.prevent="resizeSidebarBy(SIDEBAR_KEYBOARD_STEP)"
+      >
+        <span
+          class="absolute inset-y-0 left-1/2 w-2px -translate-x-1/2 bg-line transition-colors group-hover:bg-primary group-focus-visible:bg-primary"
+          :class="{ '!bg-primary': resizingSidebar }"
+        />
+      </div>
+
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div
+            class="flex shrink-0 items-center border-b border-line px-16px py-12px max-sm:px-12px lg:h-42px lg:py-0"
+          >
+            <div class="w-full flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
+              <h3 class="m-0 text-14px font-medium text-ink">用户列表</h3>
               <div class="flex flex-wrap items-center gap-6px">
+                <NButton type="primary" size="small" @click="openCreate">
+                  <template #icon><SvgIcon icon="mdi:account-plus-outline" /></template>
+                  新增
+                </NButton>
                 <NButton
                   size="small"
                   type="error"
@@ -364,65 +420,44 @@ onMounted(refreshAll);
                   @click="removeSelected"
                 >
                   <template #icon><SvgIcon icon="mdi:delete-outline" /></template>
-                  批量删除{{ checkedRowKeys.length > 0 ? ` (${checkedRowKeys.length})` : '' }}
+                  删除
                 </NButton>
-                <NButton type="primary" size="small" @click="openCreate">
-                  <template #icon><SvgIcon icon="mdi:account-plus-outline" /></template>
-                  新增
-                </NButton>
-                <NButton quaternary size="small" title="刷新" @click="refreshAll">
-                  <template #icon><SvgIcon icon="mdi:refresh" /></template>
-                </NButton>
-                <TableColumnSetting v-model:columns="columnChecks" />
               </div>
             </div>
           </div>
-          <div class="shrink-0 px-16px py-12px max-sm:px-12px">
-            <div class="grid grid-cols-2 items-end gap-x-12px gap-y-10px lg:flex lg:flex-wrap">
-              <div class="col-span-2 min-w-0 lg:min-w-200px lg:flex-1">
-                <div class="flex flex-col gap-5px">
-                  <span class="field-label">用户名称</span>
-                  <NInput
-                    v-model:value="keyword"
-                    size="small"
-                    clearable
-                    placeholder="请输入用户名称"
-                    @keyup.enter="handleQuery"
-                  />
-                </div>
-              </div>
-              <div class="flex min-w-0 flex-col gap-5px lg:w-180px">
-                <span class="field-label">用户昵称</span>
+          <div
+            class="flex shrink-0 items-center border-b border-line px-16px py-12px max-sm:px-12px lg:h-52px lg:py-0"
+          >
+            <div class="w-full flex flex-wrap items-center gap-x-16px gap-y-10px">
+              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+                <span class="shrink-0 text-12px text-muted whitespace-nowrap">用户信息</span>
                 <NInput
-                  v-model:value="displayKeyword"
+                  v-model:value="keyword"
+                  class="w-260px max-sm:min-w-0 max-sm:flex-1"
                   size="small"
                   clearable
-                  placeholder="请输入用户昵称"
-                  @keyup.enter="handleQuery"
+                  placeholder="账号 / 姓名 / 手机号"
                 />
               </div>
-              <div class="flex min-w-0 flex-col gap-5px lg:w-180px">
-                <span class="field-label">手机号码</span>
-                <NInput
-                  v-model:value="phoneKeyword"
+              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+                <span class="shrink-0 text-12px text-muted whitespace-nowrap">状态</span>
+                <NSelect
+                  v-model:value="statusFilter"
+                  class="w-140px max-sm:min-w-0 max-sm:flex-1"
                   size="small"
-                  clearable
-                  placeholder="请输入手机号码"
-                  @keyup.enter="handleQuery"
+                  :options="statusOptions"
                 />
               </div>
-              <div class="flex min-w-0 flex-col gap-5px lg:w-130px">
-                <span class="field-label">状态</span>
-                <NSelect v-model:value="statusFilter" size="small" :options="statusOptions" />
-              </div>
-              <div class="flex min-w-0 flex-col gap-5px lg:w-260px">
-                <span class="field-label">创建时间</span>
-                <NDatePicker v-model:value="createdRange" type="daterange" size="small" clearable />
-              </div>
-              <div class="col-span-2 flex items-center gap-8px lg:ml-auto">
-                <NButton type="primary" size="small" @click="handleQuery">搜索</NButton>
-                <NButton size="small" @click="handleReset">重置</NButton>
-              </div>
+              <NButton
+                class="max-sm:w-full"
+                size="small"
+                secondary
+                :disabled="!canReset"
+                @click="handleReset"
+              >
+                <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
+                重置筛选
+              </NButton>
             </div>
           </div>
 
@@ -445,7 +480,21 @@ onMounted(refreshAll);
                 :theme-overrides="tableThemeOverrides"
               >
                 <template #empty>
-                  <p class="m-0 py-16px text-center text-12px text-muted">没有匹配的用户</p>
+                  <div class="flex flex-col items-center gap-10px py-24px">
+                    <SvgIcon
+                      :icon="canReset ? 'mdi:filter-variant' : 'mdi:account-group-outline'"
+                      class="text-28px text-muted"
+                    />
+                    <p class="m-0 text-13px text-muted">
+                      {{ canReset ? '没有匹配当前筛选条件的用户' : '还没有用户' }}
+                    </p>
+                    <NButton v-if="canReset" size="small" secondary @click="handleReset">
+                      清除筛选
+                    </NButton>
+                    <NButton v-else size="small" type="primary" @click="openCreate">
+                      新增用户
+                    </NButton>
+                  </div>
                 </template>
               </NDataTable>
             </div>
@@ -461,6 +510,7 @@ onMounted(refreshAll);
     <UserFormDialog
       v-model:visible="formVisible"
       :user="editing"
+      :is-self="editing ? isSelf(editing) : false"
       :role-options="roleOptions"
       :dept-options="deptOptions"
       @saved="refreshAll"

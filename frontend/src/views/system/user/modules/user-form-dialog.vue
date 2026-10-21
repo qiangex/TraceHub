@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import type { FormInst, FormRules, TreeSelectOption } from 'naive-ui';
 import { createUser, updateUser } from '@/service/api';
 
@@ -9,6 +9,7 @@ defineOptions({
 
 const props = defineProps<{
   user?: Api.User.User | null;
+  isSelf?: boolean;
   roleOptions: Api.Role.Brief[];
   deptOptions: Api.Dept.Brief[];
 }>();
@@ -50,9 +51,23 @@ const rules = computed<FormRules>(() => ({
           trigger: ['input', 'blur']
         }
       ],
-  email: [{ type: 'email', message: '请输入正确的邮箱地址', trigger: ['blur', 'change'] }],
+  email: [
+    {
+      validator: (_rule, value: string) => {
+        const email = (value ?? '').trim();
+        return !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || new Error('请输入正确的邮箱地址');
+      },
+      trigger: ['input', 'blur']
+    }
+  ],
   phone_number: [
-    { pattern: /^1[3456789][0-9]\d{8}$/, message: '请输入正确的手机号码', trigger: ['input', 'blur'] }
+    {
+      validator: (_rule, value: string) => {
+        const phone = (value ?? '').trim();
+        return !phone || /^1[3-9]\d{9}$/.test(phone) || new Error('请输入正确的手机号码');
+      },
+      trigger: ['input', 'blur']
+    }
   ],
   role_ids: [{ type: 'array', required: true, message: '请至少选择一个角色', trigger: ['change', 'blur'] }]
 }));
@@ -78,15 +93,18 @@ watch(visible, open => {
     remark: props.user?.remark ?? '',
     is_active: props.user?.is_active ?? true
   });
-  formRef.value?.restoreValidation();
+  void nextTick(() => formRef.value?.restoreValidation());
 });
 
 function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
-  return nodes.map(node => ({
-    label: node.dept_name,
-    key: node.id,
-    children: toDeptOptions(node.children)
-  }));
+  return nodes.map(node => {
+    const children = toDeptOptions(node.children);
+    return {
+      label: node.dept_name,
+      key: node.id,
+      ...(children.length ? { children } : {})
+    };
+  });
 }
 
 function payload() {
@@ -102,46 +120,46 @@ function payload() {
   };
 }
 
-async function save() {
-  const { error } = props.user
-    ? await updateUser(props.user.id, {
-        ...payload(),
-        ...(form.password ? { password: form.password } : {})
-      })
-    : await createUser({
-        username: form.username.trim(),
-        password: form.password,
-        ...payload()
-      });
+async function persist() {
+  submitting.value = true;
+  try {
+    const data = payload();
+    const { error } = props.user
+      ? await updateUser(props.user.id, {
+          ...data,
+          ...(form.password ? { password: form.password } : {})
+        })
+      : await createUser({
+          username: form.username.trim(),
+          password: form.password,
+          ...data
+        });
+    if (error) return;
 
-  if (error) return;
-
-  window.$message?.success(props.user ? '已保存' : '已创建');
-  emit('saved');
-  visible.value = false;
+    window.$message?.success(props.user ? '已保存' : '已创建');
+    emit('saved');
+    visible.value = false;
+  } finally {
+    submitting.value = false;
+  }
 }
 
 async function submit() {
   const valid = await formRef.value?.validate().catch(() => false);
   if (!valid) return;
 
-  submitting.value = true;
-  try {
-    if (!isEdit.value) {
-      await save();
-      return;
-    }
-
-    window.$dialog?.warning({
-      title: '确认保存修改',
-      content: `确认保存用户「${form.display_name}」的修改？`,
-      positiveText: '确认保存',
-      negativeText: '取消',
-      onPositiveClick: save
-    });
-  } finally {
-    submitting.value = false;
+  if (!isEdit.value) {
+    await persist();
+    return;
   }
+
+  window.$dialog?.warning({
+    title: '确认保存修改',
+    content: `确认保存用户「${form.display_name.trim()}」的修改？`,
+    positiveText: '确认保存',
+    negativeText: '取消',
+    onPositiveClick: persist
+  });
 }
 </script>
 
@@ -150,61 +168,116 @@ async function submit() {
     v-model:show="visible"
     preset="card"
     content-scrollable
+    :auto-focus="false"
+    :close-on-esc="!submitting"
+    :mask-closable="!submitting"
     :title="isEdit ? '编辑用户' : '新建用户'"
-    style="width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+    style="width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
-    <NForm ref="formRef" :model="form" :rules="rules" label-placement="top">
-      <div class="grid gap-x-12px sm:grid-cols-2">
+    <NForm
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      label-placement="left"
+      label-align="right"
+      label-width="88"
+    >
+      <div class="mb-10px">
+        <h4 class="m-0 text-13px font-600 text-ink">账号信息</h4>
+        <p class="m-0 mt-2px text-12px text-muted">账号创建后不可修改，其他资料可随时维护。</p>
+      </div>
+      <div class="grid gap-x-14px sm:grid-cols-2">
         <NFormItem label="账号" path="username" required>
-          <NInput v-model:value="form.username" :disabled="isEdit" placeholder="登录账号" />
+          <NInput
+            v-model:value="form.username"
+            :disabled="isEdit"
+            maxlength="64"
+            show-count
+            placeholder="登录账号"
+          />
         </NFormItem>
         <NFormItem label="姓名" path="display_name" required>
-          <NInput v-model:value="form.display_name" placeholder="显示姓名" />
+          <NInput
+            v-model:value="form.display_name"
+            maxlength="64"
+            show-count
+            placeholder="显示姓名"
+          />
         </NFormItem>
         <NFormItem :label="isEdit ? '重置密码' : '初始密码'" path="password" :required="!isEdit">
           <NInput
             v-model:value="form.password"
             type="password"
             show-password-on="click"
+            maxlength="128"
             :placeholder="isEdit ? '留空表示不改' : '至少 6 位'"
           />
         </NFormItem>
+        <NFormItem label="手机号码" path="phone_number">
+          <NInput v-model:value="form.phone_number" maxlength="32" placeholder="选填" />
+        </NFormItem>
+        <NFormItem label="邮箱" path="email">
+          <NInput v-model:value="form.email" maxlength="255" placeholder="选填" />
+        </NFormItem>
+        <NFormItem label="岗位" path="job_title">
+          <NInput
+            v-model:value="form.job_title"
+            maxlength="64"
+            placeholder="例如：项目经理"
+          />
+        </NFormItem>
+      </div>
+
+      <div class="mb-10px mt-2px border-t border-line pt-14px">
+        <h4 class="m-0 text-13px font-600 text-ink">组织与权限</h4>
+        <p class="m-0 mt-2px text-12px text-muted">部门用于筛选和报表归属，角色决定账号可访问的功能。</p>
+      </div>
+      <div class="grid gap-x-14px sm:grid-cols-2">
         <NFormItem label="部门" path="dept_id">
           <NTreeSelect
             v-model:value="form.dept_id"
             :options="deptSelectOptions"
             clearable
+            filterable
             placeholder="选择部门"
           />
         </NFormItem>
-        <NFormItem label="角色" path="role_ids" required>
-          <NSelect v-model:value="form.role_ids" :options="roleSelectOptions" multiple placeholder="选择角色" />
-        </NFormItem>
-        <NFormItem label="岗位" path="job_title">
-          <NInput v-model:value="form.job_title" placeholder="例如：项目经理" />
-        </NFormItem>
-        <NFormItem label="手机号" path="phone_number">
-          <NInput v-model:value="form.phone_number" placeholder="选填" />
-        </NFormItem>
-        <NFormItem label="邮箱" path="email">
-          <NInput v-model:value="form.email" placeholder="选填" />
-        </NFormItem>
         <NFormItem label="状态" path="is_active">
-          <NSwitch v-model:value="form.is_active">
+          <NSwitch v-model:value="form.is_active" :disabled="isSelf">
             <template #checked>启用</template>
             <template #unchecked>停用</template>
           </NSwitch>
+          <span v-if="isSelf" class="ml-8px text-12px text-muted">当前登录账号不能停用</span>
+        </NFormItem>
+        <NFormItem class="sm:col-span-2" label="角色" path="role_ids" required>
+          <NSelect
+            v-model:value="form.role_ids"
+            :options="roleSelectOptions"
+            multiple
+            filterable
+            placeholder="选择角色"
+          />
         </NFormItem>
       </div>
+
       <NFormItem label="备注" path="remark">
-        <NInput v-model:value="form.remark" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" />
+        <NInput
+          v-model:value="form.remark"
+          type="textarea"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          maxlength="500"
+          show-count
+          placeholder="补充职责、协作方式等信息"
+        />
       </NFormItem>
     </NForm>
 
     <template #footer>
       <div class="flex justify-end gap-8px">
-        <NButton @click="visible = false">取消</NButton>
-        <NButton type="primary" :loading="submitting" @click="submit">保存</NButton>
+        <NButton :disabled="submitting" @click="visible = false">取消</NButton>
+        <NButton type="primary" :loading="submitting" @click="submit">
+          {{ isEdit ? '保存修改' : '创建用户' }}
+        </NButton>
       </div>
     </template>
   </NModal>
