@@ -27,8 +27,6 @@ class MenuBase(BaseModel):
 class MenuCreate(MenuBase):
     """新增菜单。"""
 
-    is_builtin: bool = False
-
 
 class MenuUpdate(BaseModel):
     parent_id: int | None = None
@@ -47,6 +45,12 @@ class MenuUpdate(BaseModel):
     icon: str | None = Field(default=None, max_length=100)
     active_menu: str | None = Field(default=None, max_length=255)
     remark: str | None = Field(default=None, max_length=500)
+
+
+class MenuCascadeDelete(BaseModel):
+    """级联删除选中的菜单及其全部子菜单。"""
+
+    menu_ids: list[int] = Field(min_length=1)
 
 
 class MenuOut(BaseModel):
@@ -68,7 +72,6 @@ class MenuOut(BaseModel):
     perms: str | None = None
     icon: str | None = None
     active_menu: str | None = None
-    is_builtin: bool
     remark: str | None = None
     created_at: datetime
     updated_at: datetime

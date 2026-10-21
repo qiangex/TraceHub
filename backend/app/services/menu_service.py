@@ -3,7 +3,7 @@
 from collections import defaultdict
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import Menu, MenuType
@@ -34,13 +34,10 @@ def list_menus(
     db: Session,
     keyword: str | None = None,
     menu_status: str | None = None,
-    menu_type: str | None = None,
 ) -> list[Menu]:
     stmt = select(Menu).order_by(Menu.order_num, Menu.id)
     if menu_status in {"0", "1"}:
         stmt = stmt.where(Menu.status == menu_status)
-    if menu_type in {"M", "C", "F"}:
-        stmt = stmt.where(Menu.menu_type == menu_type)
     if keyword:
         value = f"%{keyword.strip()}%"
         stmt = stmt.where(Menu.menu_name.ilike(value) | Menu.perms.ilike(value) | Menu.route_name.ilike(value))
@@ -58,12 +55,11 @@ def build_tree(
     db: Session,
     keyword: str | None = None,
     menu_status: str | None = None,
-    menu_type: str | None = None,
 ) -> list[MenuNode]:
     all_menus = list(db.execute(select(Menu).order_by(Menu.order_num, Menu.id)).scalars())
     by_id = {menu.id: menu for menu in all_menus}
     matched_ids: set[int] | None = None
-    if keyword or menu_status in {"0", "1"} or menu_type in {"M", "C", "F"}:
+    if keyword or menu_status in {"0", "1"}:
         query = (keyword or "").strip().lower()
         matched_ids = {
             menu.id
@@ -75,7 +71,6 @@ def build_tree(
                 or query in (menu.route_name or "").lower()
             )
             and (menu_status not in {"0", "1"} or menu.status == menu_status)
-            and (menu_type not in {"M", "C", "F"} or menu.menu_type == menu_type)
         }
         for menu_id in list(matched_ids):
             current = by_id.get(menu_id)
@@ -102,7 +97,6 @@ def build_tree(
 def create_menu(db: Session, payload: MenuCreate) -> Menu:
     _validate_parent(db, payload.parent_id)
     data = payload.model_dump()
-    data["is_builtin"] = False
     _validate_menu_payload(db, data)
     if data["menu_type"] == MenuType.MENU:
         route = STATIC_ROUTES[data["route_name"]]
@@ -126,10 +120,6 @@ def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
     }
     if "parent_id" in data:
         _validate_parent(db, data["parent_id"], exclude_id=menu.id)
-    if menu.is_builtin and (
-        merged["menu_type"] != menu.menu_type or merged["route_name"] != menu.route_name
-    ):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="内置菜单不能修改类型或路由名")
     _validate_menu_payload(db, merged, exclude_id=menu.id)
 
     for field_name, value in data.items():
@@ -145,11 +135,34 @@ def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
 
 
 def delete_menu(db: Session, menu: Menu) -> None:
-    if menu.is_builtin:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="内置菜单不能删除")
     if db.execute(select(Menu.id).where(Menu.parent_id == menu.id).limit(1)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先删除该菜单下的子菜单")
     db.delete(menu)
+    db.commit()
+
+
+def cascade_delete_menus(db: Session, menu_ids: list[int]) -> None:
+    """删除选中菜单及其所有子孙菜单。"""
+    unique_ids = set(menu_ids)
+    menus = list(db.execute(select(Menu).where(Menu.id.in_(unique_ids))).scalars())
+    if len(menus) != len(unique_ids):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="部分菜单不存在")
+
+    all_menus = list(db.execute(select(Menu)).scalars())
+    children: dict[int | None, list[Menu]] = defaultdict(list)
+    for menu in all_menus:
+        children[menu.parent_id].append(menu)
+
+    deleting = {menu.id for menu in menus}
+    stack = list(deleting)
+    while stack:
+        parent_id = stack.pop()
+        for child in children.get(parent_id, []):
+            if child.id not in deleting:
+                deleting.add(child.id)
+                stack.append(child.id)
+
+    db.execute(delete(Menu).where(Menu.id.in_(deleting)))
     db.commit()
 
 
@@ -173,8 +186,9 @@ def _validate_menu_payload(db: Session, data: dict, exclude_id: int | None = Non
     perms = data.get("perms")
 
     if menu_type == MenuType.MENU:
-        if not route_name or route_name not in STATIC_ROUTES:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="页面菜单必须关联已注册的静态路由")
+        route = STATIC_ROUTES.get(route_name or "")
+        if not route or not route["component"]:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="页面菜单必须关联已注册页面")
     if menu_type == MenuType.BUTTON and not perms:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="按钮菜单必须填写权限标识")
 

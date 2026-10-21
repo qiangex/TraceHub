@@ -1,12 +1,12 @@
 import { h } from 'vue';
-import { NButton, NTag } from 'naive-ui';
+import { NButton, NSwitch } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
-import { formatDateTime } from '@/utils/common';
 
 interface ColumnActions {
   onAddChild: (row: Api.Menu.Node) => void;
   onEdit: (row: Api.Menu.Node) => void;
   onRemove: (row: Api.Menu.Node) => void;
+  onToggleStatus: (row: Api.Menu.Node) => void;
 }
 
 const typeLabels: Record<Api.Menu.MenuType, string> = {
@@ -21,7 +21,19 @@ const typeClasses: Record<Api.Menu.MenuType, string> = {
   F: 'bg-warn-soft text-warn'
 };
 
-/** 菜单树表格列定义：参考 plus-ui 菜单管理，状态以文本标签展示，修改状态走编辑弹窗。 */
+const iconClasses: Record<Api.Menu.MenuType, string> = {
+  M: 'text-primary',
+  C: 'text-ok',
+  F: 'text-warn'
+};
+
+const fallbackIcons: Record<Api.Menu.MenuType, string> = {
+  M: 'mdi:folder-outline',
+  C: 'mdi:file-document-outline',
+  F: 'mdi:gesture-tap-button'
+};
+
+/** 菜单树表格列定义：菜单名称与树的展开入口保持同一行，状态用开关快速启停。 */
 export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Menu.Node>[] {
   return [
     {
@@ -31,15 +43,33 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       align: 'left',
       titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex items-center gap-8px' }, [
-          h(SvgIcon, { icon: row.icon || 'mdi:menu', class: 'text-primary' }),
-          h('span', { class: 'font-500 text-ink' }, row.menu_name)
-        ])
+        h(
+          'span',
+          { class: 'inline-flex min-w-0 max-w-[calc(100%-24px)] items-center gap-8px align-middle' },
+          [
+            h(SvgIcon, {
+              icon: row.icon || fallbackIcons[row.menu_type],
+              class: `shrink-0 text-16px ${iconClasses[row.menu_type]}`,
+              'aria-hidden': true
+            }),
+            h(
+              'span',
+              {
+                class:
+                  row.parent_id === null
+                    ? 'min-w-0 truncate font-600 text-ink'
+                    : 'min-w-0 truncate font-500 text-ink',
+                title: row.menu_name
+              },
+              row.menu_name
+            )
+          ]
+        )
     },
     {
       title: '类型',
       key: 'menu_type',
-      width: 90,
+      width: 100,
       align: 'center',
       titleAlign: 'center',
       render: row =>
@@ -52,25 +82,33 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
     {
       title: '排序',
       key: 'order_num',
-      width: 90,
+      width: 100,
       align: 'center',
       titleAlign: 'center'
     },
     {
-      title: '权限标识',
-      key: 'perms',
-      minWidth: 170,
+      title: '访问路径',
+      key: 'route_info',
+      width: 180,
       align: 'left',
       titleAlign: 'center',
-      render: row => row.perms || '-'
+      render: row =>
+        h(
+          'span',
+          {
+            class: 'block truncate font-mono text-12px text-ink',
+            title: [row.path, row.component].filter(Boolean).join('\n')
+          },
+          row.path || '-'
+        )
     },
     {
-      title: '组件路径',
-      key: 'component',
-      minWidth: 180,
-      align: 'left',
+      title: '权限标识',
+      key: 'perms',
+      width: 180,
+      align: 'center',
       titleAlign: 'center',
-      render: row => row.component || '-'
+      render: row => h('span', { class: 'font-mono text-12px text-muted' }, row.perms || '-')
     },
     {
       title: '状态',
@@ -79,24 +117,17 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       align: 'center',
       titleAlign: 'center',
       render: row =>
-        h(
-          NTag,
-          { size: 'small', bordered: false, type: row.status === '0' ? 'success' : 'error' },
-          { default: () => (row.status === '0' ? '正常' : '停用') }
-        )
-    },
-    {
-      title: '创建时间',
-      key: 'created_at',
-      minWidth: 170,
-      align: 'center',
-      titleAlign: 'center',
-      render: row => h('span', { class: 'tabular-nums' }, formatDateTime(row.created_at))
+        h(NSwitch, {
+          value: row.status === '0',
+          size: 'small',
+          'aria-label': row.status === '0' ? '停用菜单' : '启用菜单',
+          onUpdateValue: () => actions.onToggleStatus(row)
+        })
     },
     {
       title: '操作',
       key: 'actions',
-      width: 132,
+      minWidth: 160,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
@@ -109,13 +140,20 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
               quaternary: true,
               disabled: row.menu_type === 'F',
               title: row.menu_type === 'F' ? '按钮不能添加子项' : '新增子项',
+              'aria-label': '新增子项',
               onClick: () => actions.onAddChild(row)
             },
-            { icon: () => h(SvgIcon, { icon: 'mdi:plus-box-outline' }) }
+            { icon: () => h(SvgIcon, { icon: 'mdi:plus' }) }
           ),
           h(
             NButton,
-            { size: 'small', quaternary: true, title: '编辑', onClick: () => actions.onEdit(row) },
+            {
+              size: 'small',
+              quaternary: true,
+              title: '编辑',
+              'aria-label': '编辑',
+              onClick: () => actions.onEdit(row)
+            },
             { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
           ),
           h(
@@ -124,8 +162,8 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
               size: 'small',
               quaternary: true,
               type: 'error',
-              disabled: row.is_builtin,
-              title: row.is_builtin ? '内置菜单不能删除' : '删除',
+              title: '删除',
+              'aria-label': '删除',
               onClick: () => actions.onRemove(row)
             },
             { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }

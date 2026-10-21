@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, status
 
 from app.core.deps import DbSession, require_permission
 from app.models import User
-from app.schemas.menu import MenuCreate, MenuNode, MenuOut, MenuUpdate
+from app.schemas.menu import MenuCascadeDelete, MenuCreate, MenuNode, MenuOut, MenuUpdate
 from app.services import menu_service
 
 router = APIRouter(prefix="/menus", tags=["菜单"])
@@ -18,9 +18,8 @@ def menu_tree(
     _: Annotated[User, Depends(require_permission("system:menu:list"))],
     keyword: Annotated[str | None, Query(description="菜单名称、路由名或权限标识关键词")] = None,
     menu_status: Annotated[str | None, Query(alias="status", description="菜单状态：0 正常，1 停用")] = None,
-    menu_type: Annotated[str | None, Query(description="菜单类型：M 目录，C 页面，F 按钮")] = None,
 ) -> list[MenuNode]:
-    return menu_service.build_tree(db, keyword, menu_status, menu_type)
+    return menu_service.build_tree(db, keyword, menu_status)
 
 
 @router.get("/routes", response_model=dict[str, dict[str, str]], summary="可绑定静态路由")
@@ -37,6 +36,15 @@ def create_menu(
     _: Annotated[User, Depends(require_permission("system:menu:add"))],
 ) -> MenuOut:
     return MenuOut.model_validate(menu_service.create_menu(db, payload))
+
+
+@router.post("/cascade-delete", status_code=status.HTTP_204_NO_CONTENT, summary="级联删除菜单")
+def cascade_delete_menus(
+    payload: MenuCascadeDelete,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("system:menu:remove"))],
+) -> None:
+    menu_service.cascade_delete_menus(db, payload.menu_ids)
 
 
 @router.patch("/{menu_id}", response_model=MenuOut, summary="更新菜单")

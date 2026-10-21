@@ -18,26 +18,26 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   inbox: { icon: 'mdi:clipboard-text-clock-outline', order: 1 },
 
   // 记录：收集与整理
-  records: { icon: 'mdi:inbox-arrow-down-outline', order: 2 },
+  records: { icon: 'mdi:archive-arrow-down-outline', order: 2 },
   // 组内按"先主数据、后业务数据"排：先有项目，记录才有归属
-  records_projects: { icon: 'mdi:folder-multiple-outline', order: 1 },
-  records_ledger: { icon: 'mdi:format-list-bulleted-square', order: 2 },
-  records_search: { icon: 'mdi:database-search-outline', order: 3 },
+  records_projects: { icon: 'mdi:briefcase-variant-outline', order: 1 },
+  records_ledger: { icon: 'mdi:notebook-edit-outline', order: 2 },
+  records_search: { icon: 'mdi:file-search-outline', order: 3 },
   records_board: { icon: 'mdi:view-column-outline', order: 4 },
 
   // 汇总：对外上报
   summary: { icon: 'mdi:chart-box-outline', order: 3 },
-  summary_reports: { icon: 'mdi:file-chart-outline', order: 1 },
-  summary_worklogs: { icon: 'mdi:clock-time-four-outline', order: 2 },
+  summary_reports: { icon: 'mdi:calendar-week-outline', order: 1 },
+  summary_worklogs: { icon: 'mdi:clock-edit-outline', order: 2 },
 
   // 系统管理
-  sys: { icon: 'mdi:cog-outline', order: 4 },
-  sys_dept: { icon: 'mdi:office-building-cog-outline', order: 1, roles: ['admin'] },
+  sys: { icon: 'mdi:application-cog-outline', order: 4 },
+  sys_dept: { icon: 'mdi:sitemap-outline', order: 1, roles: ['admin'] },
   sys_user: { icon: 'mdi:account-multiple-outline', order: 2, roles: ['admin'] },
   sys_role: { icon: 'mdi:shield-account-outline', order: 3, roles: ['admin'] },
-  sys_menu: { icon: 'mdi:menu-open', order: 4, roles: ['admin'] },
+  sys_menu: { icon: 'mdi:file-tree-outline', order: 4, roles: ['admin'] },
   sys_tag: { icon: 'mdi:tag-outline', order: 5 },
-  sys_ai: { icon: 'mdi:robot-outline', order: 6 },
+  sys_ai: { icon: 'mdi:head-cog-outline', order: 6 },
 
   // 文档导入是偶发操作，不占一级菜单：入口在「记录台账」的工具栏，
   // 进来之后左侧菜单仍然停在"记录台账"上（和详情页一个用法）。

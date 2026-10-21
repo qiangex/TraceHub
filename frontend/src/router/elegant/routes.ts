@@ -105,7 +105,7 @@ export const generatedRoutes: GeneratedRoute[] = [
     meta: {
       title: 'records',
       i18nKey: 'route.records',
-      icon: 'mdi:inbox-arrow-down-outline',
+      icon: 'mdi:archive-arrow-down-outline',
       order: 2
     },
     children: [
@@ -127,7 +127,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'records_ledger',
           i18nKey: 'route.records_ledger',
-          icon: 'mdi:format-list-bulleted-square',
+          icon: 'mdi:notebook-edit-outline',
           order: 2
         }
       },
@@ -138,7 +138,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'records_projects',
           i18nKey: 'route.records_projects',
-          icon: 'mdi:folder-multiple-outline',
+          icon: 'mdi:briefcase-variant-outline',
           order: 1
         }
       },
@@ -149,7 +149,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'records_search',
           i18nKey: 'route.records_search',
-          icon: 'mdi:database-search-outline',
+          icon: 'mdi:file-search-outline',
           order: 3
         }
       }
@@ -173,7 +173,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'summary_reports',
           i18nKey: 'route.summary_reports',
-          icon: 'mdi:file-chart-outline',
+          icon: 'mdi:calendar-week-outline',
           order: 1
         }
       },
@@ -184,7 +184,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'summary_worklogs',
           i18nKey: 'route.summary_worklogs',
-          icon: 'mdi:clock-time-four-outline',
+          icon: 'mdi:clock-edit-outline',
           order: 2
         }
       }
@@ -197,7 +197,7 @@ export const generatedRoutes: GeneratedRoute[] = [
     meta: {
       title: 'sys',
       i18nKey: 'route.sys',
-      icon: 'mdi:cog-outline',
+      icon: 'mdi:application-cog-outline',
       order: 4
     },
     children: [
@@ -208,7 +208,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'sys_ai',
           i18nKey: 'route.sys_ai',
-          icon: 'mdi:robot-outline',
+          icon: 'mdi:head-cog-outline',
           order: 6
         }
       },
@@ -219,7 +219,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'sys_dept',
           i18nKey: 'route.sys_dept',
-          icon: 'mdi:office-building-cog-outline',
+          icon: 'mdi:sitemap-outline',
           order: 1,
           roles: ['admin']
         }
@@ -231,7 +231,7 @@ export const generatedRoutes: GeneratedRoute[] = [
         meta: {
           title: 'sys_menu',
           i18nKey: 'route.sys_menu',
-          icon: 'mdi:menu-open',
+          icon: 'mdi:file-tree-outline',
           order: 4,
           roles: ['admin']
         }

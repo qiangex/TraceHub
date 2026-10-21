@@ -2,7 +2,7 @@ import { request } from '../request';
 import { toQueryParams } from '../request/shared';
 
 /** 菜单树 */
-export function fetchMenuTree(params: { keyword?: string; status?: string; menu_type?: string } = {}) {
+export function fetchMenuTree(params: { keyword?: string; status?: string } = {}) {
   return request<Api.Menu.Node[]>({ url: '/menus/tree', method: 'get', params: toQueryParams(params) });
 }
 
@@ -24,4 +24,13 @@ export function updateMenu(id: number, payload: Api.Menu.UpdatePayload) {
 /** 删除菜单 */
 export function deleteMenu(id: number) {
   return request<void>({ url: `/menus/${id}`, method: 'delete' });
+}
+
+/** 级联删除菜单及其子菜单 */
+export function cascadeDeleteMenus(payload: Api.Menu.CascadeDeletePayload) {
+  return request<void>({
+    url: '/menus/cascade-delete',
+    method: 'post',
+    data: payload
+  });
 }

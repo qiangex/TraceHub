@@ -116,7 +116,6 @@ def test_custom_permission_allows_only_assigned_api(client, auth_headers, db_ses
         menu_type="F",
         perms="system:role:list",
         status="0",
-        is_builtin=False,
     )
     db_session.add(role_list_menu)
     db_session.commit()
@@ -132,7 +131,7 @@ def test_custom_permission_allows_only_assigned_api(client, auth_headers, db_ses
     assert me["permissions"] == ["system:role:list"]
 
 
-def test_only_builtin_admin_role_and_builtin_menu_are_protected(client, auth_headers, db_session, admin_user):
+def test_only_builtin_admin_role_is_protected(client, auth_headers, db_session, admin_user):
     admin_role = admin_user.roles[0]
     response = client.delete(f"/api/v1/roles/{admin_role.id}", headers=auth_headers)
     assert response.status_code == 400
@@ -146,20 +145,19 @@ def test_only_builtin_admin_role_and_builtin_menu_are_protected(client, auth_hea
         status="0",
         is_builtin=True,
     )
-    builtin_menu = Menu(
-        menu_name="内置菜单",
+    editable_menu = Menu(
+        menu_name="普通菜单",
         menu_type="F",
         perms="system:builtin:test",
         status="0",
-        is_builtin=True,
     )
-    db_session.add_all([builtin_role, builtin_menu])
+    db_session.add_all([builtin_role, editable_menu])
     db_session.commit()
     db_session.refresh(builtin_role)
-    db_session.refresh(builtin_menu)
+    db_session.refresh(editable_menu)
 
     assert client.delete(f"/api/v1/roles/{builtin_role.id}", headers=auth_headers).status_code == 204
-    assert client.delete(f"/api/v1/menus/{builtin_menu.id}", headers=auth_headers).status_code == 400
+    assert client.delete(f"/api/v1/menus/{editable_menu.id}", headers=auth_headers).status_code == 204
 
 
 def test_role_menu_assignment_persists_and_updates_permissions(client, auth_headers, db_session):
@@ -168,14 +166,12 @@ def test_role_menu_assignment_persists_and_updates_permissions(client, auth_head
         menu_type="F",
         perms="system:role:list",
         status="0",
-        is_builtin=False,
     )
     menu_tree = Menu(
         menu_name="菜单查看",
         menu_type="F",
         perms="system:menu:list",
         status="0",
-        is_builtin=False,
     )
     db_session.add_all([role_menu, menu_tree])
     db_session.commit()
@@ -241,7 +237,23 @@ def test_menu_page_must_use_registered_static_route(client, auth_headers):
         headers=auth_headers,
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "页面菜单必须关联已注册的静态路由"
+    assert response.json()["detail"] == "页面菜单必须关联已注册页面"
+
+
+def test_menu_page_cannot_bind_a_directory_route(client, auth_headers):
+    response = client.post(
+        "/api/v1/menus",
+        json={
+            "menu_name": "目录伪装页面",
+            "menu_type": "C",
+            "route_name": "records",
+            "path": "/records",
+            "status": "0",
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "页面菜单必须关联已注册页面"
 
 
 def test_system_management_routes_use_system_namespace(client, auth_headers):
@@ -278,13 +290,50 @@ def test_button_menu_cannot_be_parent(client, auth_headers):
     assert response.json()["detail"] == "按钮菜单不能作为上级菜单"
 
 
+def test_cascade_delete_removes_selected_menu_subtree(client, auth_headers):
+    parent = client.post(
+        "/api/v1/menus",
+        json={"menu_name": "临时目录", "menu_type": "M", "path": "/temporary", "status": "0"},
+        headers=auth_headers,
+    )
+    assert parent.status_code == 201, parent.text
+
+    child = client.post(
+        "/api/v1/menus",
+        json={
+            "menu_name": "临时按钮",
+            "menu_type": "F",
+            "parent_id": parent.json()["id"],
+            "perms": "system:temporary:test",
+            "status": "0",
+        },
+        headers=auth_headers,
+    )
+    assert child.status_code == 201, child.text
+    role = _create_role(client, auth_headers, "cascade_delete_role", [child.json()["id"]])
+
+    response = client.post(
+        "/api/v1/menus/cascade-delete",
+        json={"menu_ids": [parent.json()["id"]]},
+        headers=auth_headers,
+    )
+    assert response.status_code == 204, response.text
+
+    tree = client.get("/api/v1/menus/tree", headers=auth_headers)
+    assert tree.status_code == 200
+    assert not any(node["menu_name"] == "临时目录" for node in tree.json())
+
+    role_detail = client.get(f"/api/v1/roles/{role['id']}", headers=auth_headers)
+    assert role_detail.status_code == 200
+    assert role_detail.json()["menu_ids"] == []
+
+
 def test_removing_assigned_roles_revokes_permissions(client, auth_headers, db_session):
     role_list_menu = Menu(
         menu_name="角色查看",
         menu_type="F",
         perms="system:role:list",
         status="0",
-        is_builtin=False,
     )
     db_session.add(role_list_menu)
     db_session.commit()

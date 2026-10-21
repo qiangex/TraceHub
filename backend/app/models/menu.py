@@ -1,6 +1,6 @@
 """菜单与按钮权限。"""
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -29,5 +29,4 @@ class Menu(Base, TimestampMixin):
     perms: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     icon: Mapped[str | None] = mapped_column(String(100), nullable=True)
     active_menu: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -59,7 +59,6 @@ def _create_system_tables() -> None:
         sa.Column("order_num", sa.Integer(), nullable=False),
         sa.Column("leader_id", sa.Integer(), nullable=True),
         sa.Column("phone_number", sa.String(length=32), nullable=True),
-        sa.Column("email", sa.String(length=255), nullable=True),
         sa.Column("status", sa.String(length=1), nullable=False),
         sa.Column("remark", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
@@ -88,7 +87,6 @@ def _create_system_tables() -> None:
         sa.Column("perms", sa.String(length=100), nullable=True),
         sa.Column("icon", sa.String(length=100), nullable=True),
         sa.Column("active_menu", sa.String(length=255), nullable=True),
-        sa.Column("is_builtin", sa.Boolean(), nullable=False),
         sa.Column("remark", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
@@ -319,8 +317,8 @@ def _seed_rbac() -> None:
 
     role_rows = [
         ("超级管理员", "admin", 1, "1", True, "拥有全部管理权限"),
-        ("成员", "member", 2, "1", True, "可维护日常业务数据"),
-        ("只读成员", "viewer", 3, "1", True, "只能查看数据"),
+        ("成员", "member", 2, "1", False, "可维护日常业务数据"),
+        ("只读成员", "viewer", 3, "1", False, "只能查看数据"),
     ]
     role_ids: dict[str, int] = {}
     for role_name, role_key, role_sort, data_scope, is_builtin, remark in role_rows:
@@ -347,7 +345,7 @@ def _seed_rbac() -> None:
 
     menu_rows = [
         ("inbox", None, "待办中心", 1, "/inbox", "inbox", "C", "mdi:clipboard-text-clock-outline", None),
-        ("records", None, "记录管理", 2, "/records", None, "M", "mdi:inbox-arrow-down-outline", None),
+        ("records", None, "记录管理", 2, "/records", None, "M", "mdi:archive-arrow-down-outline", None),
         (
             "records_projects",
             "records",
@@ -356,7 +354,7 @@ def _seed_rbac() -> None:
             "/records/projects",
             "records_projects",
             "C",
-            "mdi:folder-multiple-outline",
+            "mdi:briefcase-variant-outline",
             None,
         ),
         (
@@ -367,7 +365,7 @@ def _seed_rbac() -> None:
             "/records/ledger",
             "records_ledger",
             "C",
-            "mdi:format-list-bulleted-square",
+            "mdi:notebook-edit-outline",
             None,
         ),
         (
@@ -378,7 +376,7 @@ def _seed_rbac() -> None:
             "/records/search",
             "records_search",
             "C",
-            "mdi:database-search-outline",
+            "mdi:file-search-outline",
             None,
         ),
         (
@@ -401,7 +399,7 @@ def _seed_rbac() -> None:
             "/summary/reports",
             "summary_reports",
             "C",
-            "mdi:file-chart-outline",
+            "mdi:calendar-week-outline",
             None,
         ),
         (
@@ -412,74 +410,74 @@ def _seed_rbac() -> None:
             "/summary/worklogs",
             "summary_worklogs",
             "C",
-            "mdi:clock-time-four-outline",
+            "mdi:clock-edit-outline",
             None,
         ),
-        ("settings", None, "系统管理", 4, "/settings", None, "M", "mdi:cog-outline", None),
+        ("sys", None, "系统管理", 4, "/system", None, "M", "mdi:application-cog-outline", None),
         (
-            "settings_dept",
-            "settings",
+            "sys_dept",
+            "sys",
             "部门管理",
             1,
-            "/settings/dept",
-            "settings_dept",
+            "/system/dept",
+            "sys_dept",
             "C",
-            "mdi:office-building-cog-outline",
+            "mdi:sitemap-outline",
             "system:dept:list",
         ),
         (
-            "settings_user",
-            "settings",
+            "sys_user",
+            "sys",
             "用户管理",
             2,
-            "/settings/user",
-            "settings_user",
+            "/system/user",
+            "sys_user",
             "C",
             "mdi:account-multiple-outline",
             "system:user:list",
         ),
         (
-            "settings_role",
-            "settings",
+            "sys_role",
+            "sys",
             "角色管理",
             3,
-            "/settings/role",
-            "settings_role",
+            "/system/role",
+            "sys_role",
             "C",
             "mdi:shield-account-outline",
             "system:role:list",
         ),
         (
-            "settings_menu",
-            "settings",
+            "sys_menu",
+            "sys",
             "菜单管理",
             4,
-            "/settings/menu",
-            "settings_menu",
+            "/system/menu",
+            "sys_menu",
             "C",
-            "mdi:menu-open",
+            "mdi:file-tree-outline",
             "system:menu:list",
         ),
         (
-            "settings_tag",
-            "settings",
+            "sys_tag",
+            "sys",
             "标签管理",
             5,
-            "/settings/tag",
-            "settings_tag",
+            "/system/tag",
+            "sys_tag",
             "C",
             "mdi:tag-outline",
             None,
         ),
         (
-            "settings_ai",
-            "settings",
+            "sys_ai",
+            "sys",
             "AI 能力",
             6,
-            "/settings/ai",
-            "settings_ai",
+            "/system/ai",
+            "sys_ai",
             "C",
-            "mdi:robot-outline",
+            "mdi:head-cog-outline",
             None,
         ),
     ]
@@ -491,11 +489,11 @@ def _seed_rbac() -> None:
                 """
                 INSERT INTO sys_menu (
                     parent_id, menu_name, order_num, path, route_name, menu_type,
-                    is_frame, is_cache, visible, status, perms, icon, is_builtin, remark
+                    is_frame, is_cache, visible, status, perms, icon, remark
                 )
                 VALUES (
                     :parent_id, :menu_name, :order_num, :path, :route_name, :menu_type,
-                    'N', 'Y', '0', '0', :perms, :icon, true, :remark
+                    'N', 'Y', '0', '0', :perms, :icon, :remark
                 )
                 RETURNING id
                 """
@@ -514,19 +512,19 @@ def _seed_rbac() -> None:
         ).scalar_one()
 
     button_rows = [
-        ("settings_user", "用户新增", "system:user:add", 1),
-        ("settings_user", "用户修改", "system:user:edit", 2),
-        ("settings_user", "用户删除", "system:user:remove", 3),
-        ("settings_role", "角色新增", "system:role:add", 1),
-        ("settings_role", "角色修改", "system:role:edit", 2),
-        ("settings_role", "角色删除", "system:role:remove", 3),
-        ("settings_role", "分配权限", "system:role:assign", 4),
-        ("settings_menu", "菜单新增", "system:menu:add", 1),
-        ("settings_menu", "菜单修改", "system:menu:edit", 2),
-        ("settings_menu", "菜单删除", "system:menu:remove", 3),
-        ("settings_dept", "部门新增", "system:dept:add", 1),
-        ("settings_dept", "部门修改", "system:dept:edit", 2),
-        ("settings_dept", "部门删除", "system:dept:remove", 3),
+        ("sys_user", "用户新增", "system:user:add", 1),
+        ("sys_user", "用户修改", "system:user:edit", 2),
+        ("sys_user", "用户删除", "system:user:remove", 3),
+        ("sys_role", "角色新增", "system:role:add", 1),
+        ("sys_role", "角色修改", "system:role:edit", 2),
+        ("sys_role", "角色删除", "system:role:remove", 3),
+        ("sys_role", "分配权限", "system:role:assign", 4),
+        ("sys_menu", "菜单新增", "system:menu:add", 1),
+        ("sys_menu", "菜单修改", "system:menu:edit", 2),
+        ("sys_menu", "菜单删除", "system:menu:remove", 3),
+        ("sys_dept", "部门新增", "system:dept:add", 1),
+        ("sys_dept", "部门修改", "system:dept:edit", 2),
+        ("sys_dept", "部门删除", "system:dept:remove", 3),
     ]
     for parent_key, menu_name, perms, order_num in button_rows:
         menu_ids[perms] = bind.execute(
@@ -534,11 +532,11 @@ def _seed_rbac() -> None:
                 """
                 INSERT INTO sys_menu (
                     parent_id, menu_name, order_num, menu_type, is_frame, is_cache,
-                    visible, status, perms, is_builtin, remark
+                    visible, status, perms, remark
                 )
                 VALUES (
                     :parent_id, :menu_name, :order_num, 'F', 'N', 'Y',
-                    '0', '0', :perms, true, '按钮权限'
+                    '0', '0', :perms, '按钮权限'
                 )
                 RETURNING id
                 """
@@ -561,8 +559,8 @@ def _seed_rbac() -> None:
         "summary",
         "summary_reports",
         "summary_worklogs",
-        "settings",
-        "settings_tag",
+        "sys",
+        "sys_tag",
     ]
     for role_key, assigned_ids in (
         ("admin", list(menu_ids.values())),

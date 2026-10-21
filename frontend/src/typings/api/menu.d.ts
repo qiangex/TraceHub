@@ -19,7 +19,6 @@ declare namespace Api {
       perms: string | null;
       icon: string | null;
       active_menu: string | null;
-      is_builtin: boolean;
       remark: string | null;
       children: Node[];
       created_at: string;
@@ -46,5 +45,9 @@ declare namespace Api {
     }
 
     type UpdatePayload = Partial<CreatePayload>;
+
+    interface CascadeDeletePayload {
+      menu_ids: number[];
+    }
   }
 }
