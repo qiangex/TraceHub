@@ -7,10 +7,8 @@ defineProps<{
   monthOptions: Array<{ label: string; value: string }>;
   projectOptions: Array<{ label: string; value: number }>;
   userOptions: Array<{ label: string; value: number }>;
-  isAdmin: boolean;
   canReset: boolean;
   canExport: boolean;
-  canWrite: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,7 +43,6 @@ const userId = defineModel<number | null>('userId', { required: true });
         aria-label="项目"
       />
       <NSelect
-        v-if="isAdmin"
         v-model:value="userId"
         class="w-160px max-sm:w-[calc(50%-4px)]"
         size="small"
@@ -66,7 +63,7 @@ const userId = defineModel<number | null>('userId', { required: true });
         <template #icon><SvgIcon icon="mdi:download-outline" /></template>
         导出 CSV
       </NButton>
-      <NButton v-if="canWrite" size="small" type="primary" @click="emit('create')">
+      <NButton size="small" type="primary" @click="emit('create')">
         <template #icon><SvgIcon icon="mdi:plus" /></template>
         记一笔工时
       </NButton>

@@ -21,7 +21,6 @@ class Menu(Base, TimestampMixin):
     route_name: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True, index=True)
     component: Mapped[str | None] = mapped_column(String(255), nullable=True)
     query_param: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    is_frame: Mapped[str] = mapped_column(String(1), default="N", nullable=False)
     is_cache: Mapped[str] = mapped_column(String(1), default="Y", nullable=False)
     menu_type: Mapped[str] = mapped_column(String(1), nullable=False, index=True)
     visible: Mapped[str] = mapped_column(String(1), default="0", nullable=False)

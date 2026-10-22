@@ -2,8 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import dayjs from 'dayjs';
 import { fetchWorklogs } from '@/service/api';
+import { WORKLOG_WRITE_MENU_KEYS } from '@/constants/menu-access';
+import { useAuth } from '@/hooks/business/auth';
 import { useWorklogMutations } from '@/hooks/business/worklog';
-import { useAuthStore } from '@/store/modules/auth';
 import { formatDate } from '@/utils/common';
 
 defineOptions({
@@ -20,8 +21,9 @@ const props = defineProps<{ itemId: number; estimatedDays?: number | null }>();
 
 const emit = defineEmits<{ changed: [] }>();
 
-const authStore = useAuthStore();
+const { hasMenuAccess } = useAuth();
 const { saving, saveWorklog, removeWorklog } = useWorklogMutations();
+const canManageWorklogs = computed(() => hasMenuAccess(WORKLOG_WRITE_MENU_KEYS));
 
 const worklogs = ref<Api.Worklog.Item[]>([]);
 const loading = ref(false);
@@ -124,7 +126,7 @@ onMounted(load);
       估点 {{ estimatedDays ?? '未填' }} 人天（估算口径，可在编辑里改）
     </p>
 
-    <div v-if="authStore.canWrite" class="mb-14px flex flex-col gap-10px rd-8px bg-sunken p-12px">
+    <div v-if="canManageWorklogs" class="mb-14px flex flex-col gap-10px rd-8px bg-sunken p-12px">
       <div class="grid grid-cols-[minmax(0,1fr)_90px] gap-8px">
         <div class="flex flex-col gap-4px">
           <span class="text-11px text-muted">日期</span>
@@ -169,7 +171,7 @@ onMounted(load);
             <span class="rd-4px bg-primary-50 px-6px py-1px text-12px font-600 tabular-nums text-primary">
               {{ row.days }} 人天
             </span>
-            <div v-if="authStore.canWrite" class="ml-auto flex shrink-0 items-center gap-2px">
+            <div v-if="canManageWorklogs" class="ml-auto flex shrink-0 items-center gap-2px">
               <NButton size="tiny" quaternary @click="startEdit(row)">编辑</NButton>
               <NButton size="tiny" quaternary type="error" @click="remove(row)">删除</NButton>
             </div>

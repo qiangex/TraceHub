@@ -261,7 +261,7 @@ itemChangedBus.on(reload);
             :loading="loading"
             :checked-row-keys="checkedIds"
             :row-key="rowKey"
-            :scroll-x="1360"
+            :scroll-x="1470"
             @update:sorter="handleSorter"
             @update:checked-row-keys="updateCheckedIds"
           />

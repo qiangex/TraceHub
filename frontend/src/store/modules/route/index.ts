@@ -12,10 +12,12 @@ import { ROOT_ROUTE } from '@/router/routes/builtin';
 import { useAuthStore } from '../auth';
 import { useTabStore } from '../tab';
 import {
-  filterAuthRoutesByRoles,
+  applyMenuRouteMeta,
+  filterAuthRoutesByMenuAccess,
   filterRoutesByDev,
   getBreadcrumbsByRoute,
   getCacheRouteNames,
+  getFirstMenuRouteKey,
   getGlobalMenusByAuthRoutes,
   getSelectedMenuKeyPathByKey,
   isRouteExistByRouteName,
@@ -133,11 +135,16 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
 
   /** Reset store */
   async function resetStore() {
-    const routeStore = useRouteStore();
-
-    routeStore.$reset();
-
+    setIsInitConstantRoute(false);
+    setIsInitAuthRoute(false);
+    routeHome.value = import.meta.env.VITE_ROUTE_HOME;
+    constantRoutes.value = [];
+    authRoutes.value = [];
+    menus.value = [];
+    cacheRoutes.value = [];
+    excludeCacheRoutes.value = [];
     resetVueRoutes();
+    handleUpdateRootRouteRedirect(routeHome.value);
 
     // after reset store, need to re-init constant route
     await initConstantRoute();
@@ -182,6 +189,12 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
       await authStore.initUserInfo();
     }
 
+    // A failed or expired session reset the stores; do not initialize an empty
+    // route set and mark it as ready, otherwise the next login skips auth routes.
+    if (!authStore.userInfo.userId) {
+      return;
+    }
+
     if (authRouteMode.value === 'static') {
       initStaticAuthRoute();
     } else {
@@ -194,13 +207,19 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   /** Init static auth route */
   function initStaticAuthRoute() {
     const { authRoutes: staticAuthRoutes } = createStaticRoutes();
+    const accessibleRoutes = filterAuthRoutesByMenuAccess(
+      staticAuthRoutes,
+      authStore.userInfo.menuRouteKeys
+    );
+    const menuAwareRoutes = applyMenuRouteMeta(accessibleRoutes, authStore.userInfo.menuRoutes);
 
-    if (authStore.isStaticSuper) {
-      addAuthRoutes(staticAuthRoutes);
-    } else {
-      const filteredAuthRoutes = filterAuthRoutesByRoles(staticAuthRoutes, authStore.userInfo.roles);
+    addAuthRoutes(menuAwareRoutes);
 
-      addAuthRoutes(filteredAuthRoutes);
+    const homeRouteKey = getFirstMenuRouteKey(sortRoutesByOrder([...menuAwareRoutes]));
+
+    if (homeRouteKey) {
+      setRouteHome(homeRouteKey);
+      handleUpdateRootRouteRedirect(homeRouteKey);
     }
 
     handleConstantAndAuthRoutes();

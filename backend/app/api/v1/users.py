@@ -4,7 +4,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.deps import CurrentUser, DbSession, require_permission
+from app.core.data_scope import can_access_user, resolve_data_scope
+from app.core.deps import CurrentUser, DbSession, require_menu_access, require_permission
 from app.models import User
 from app.schemas.user import UserBrief, UserCreate, UserOut, UserUpdate
 from app.services import user_service
@@ -27,17 +28,41 @@ def list_users(
 
 
 @router.get("/options", response_model=list[UserBrief], summary="用户下拉选项")
-def user_options(db: DbSession, _: CurrentUser) -> list[UserBrief]:
-    return [UserBrief.model_validate(user) for user in user_service.list_users(db)]
+def user_options(
+    db: DbSession,
+    user: Annotated[
+        User,
+        Depends(
+            require_menu_access(
+                "inbox",
+                "records_projects",
+                "records_ledger",
+                "records_search",
+                "records_board",
+                "summary_reports",
+                "summary_worklogs",
+                "sys_dept",
+                "sys_user",
+            )
+        ),
+    ],
+    include_inactive: bool = False,
+) -> list[UserBrief]:
+    data_scope = resolve_data_scope(db, user)
+    return [
+        UserBrief.model_validate(item)
+        for item in user_service.list_users(db, include_inactive=include_inactive)
+        if can_access_user(item, data_scope)
+    ]
 
 
 @router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED, summary="新增用户")
 def create_user(
     payload: UserCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:user:add"))],
+    actor: Annotated[User, Depends(require_permission("system:user:add"))],
 ) -> UserOut:
-    return UserOut.model_validate(user_service.create_user(db, payload))
+    return UserOut.model_validate(user_service.create_user(db, payload, actor))
 
 
 @router.patch("/{user_id}", response_model=UserOut, summary="更新用户")

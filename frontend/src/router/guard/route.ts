@@ -3,7 +3,7 @@ import type { RouteKey, RoutePath } from '@elegant-router/types';
 import { localStg } from '@/utils/storage';
 import { useAuthStore } from '@/store/modules/auth';
 import { useRouteStore } from '@/store/modules/route';
-import { getRouteName } from '@/router/elegant/transform';
+import { getRouteName, getRoutePath } from '@/router/elegant/transform';
 
 /**
  * create route guard
@@ -26,10 +26,16 @@ export function createRouteGuard(router: Router) {
 
     const isLogin = Boolean(localStg.get('token'));
     const needLogin = !to.meta.constant;
-    const routeRoles = to.meta.roles || [];
+    const routeMenuKey = to.meta.menuKey;
+    const routeMenuKeys = to.meta.menuKeys?.length
+      ? to.meta.menuKeys
+      : routeMenuKey
+        ? [routeMenuKey]
+        : [];
 
-    const hasRole = authStore.userInfo.roles.some(role => routeRoles.includes(role));
-    const hasAuth = authStore.isStaticSuper || !routeRoles.length || hasRole;
+    const hasMenuAccess =
+      !routeMenuKeys.length ||
+      routeMenuKeys.some(menuKey => authStore.userInfo.menuRouteKeys.includes(menuKey));
 
     // if it is login route when logged in, then switch to the root page
     if (to.name === loginRoute && isLogin) {
@@ -47,7 +53,7 @@ export function createRouteGuard(router: Router) {
     }
 
     // if the user is logged in but does not have authorization, then switch to the 403 page
-    if (!hasAuth) {
+    if (!hasMenuAccess) {
       return { name: noAuthorizationRoute };
     }
 
@@ -63,6 +69,7 @@ export function createRouteGuard(router: Router) {
  */
 async function initRoute(to: RouteLocationNormalized): Promise<RouteLocationRaw | null> {
   const routeStore = useRouteStore();
+  const authStore = useAuthStore();
 
   const notFoundRoute: RouteKey = 'not-found';
   const isNotFoundRoute = to.name === notFoundRoute;
@@ -113,6 +120,24 @@ async function initRoute(to: RouteLocationNormalized): Promise<RouteLocationRaw 
     // the route is captured by the "not-found" route because the auth route is not initialized
     // after the auth route is initialized, redirect to the original route
     if (isNotFoundRoute) {
+      const configuredHomePath = getRoutePath(import.meta.env.VITE_ROUTE_HOME);
+
+      // Login can carry the global home path as its redirect target. If this user
+      // cannot access it, enter the first menu assigned to the user instead.
+      if (to.path === configuredHomePath) {
+        const configuredHomeKey = import.meta.env.VITE_ROUTE_HOME as RouteKey;
+        const menuRouteKeys = authStore.userInfo.menuRouteKeys;
+        const canAccessConfiguredHome = menuRouteKeys.includes(configuredHomeKey);
+
+        if (!canAccessConfiguredHome) {
+          const canAccessUserHome = menuRouteKeys.includes(routeStore.routeHome);
+
+          return canAccessUserHome
+            ? { name: routeStore.routeHome, replace: true }
+            : { name: '403', replace: true };
+        }
+      }
+
       const rootRoute: RouteKey = 'root';
       const path = to.redirectedFrom?.name === rootRoute ? '/' : to.fullPath;
 

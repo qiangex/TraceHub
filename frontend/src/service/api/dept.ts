@@ -15,6 +15,11 @@ export function fetchDeptOptions() {
   return request<Api.Dept.Brief[]>({ url: '/depts/options', method: 'get' });
 }
 
+/** 业务表单可选部门树（按当前数据权限裁剪） */
+export function fetchBusinessDeptOptions() {
+  return request<Api.Dept.Brief[]>({ url: '/depts/business-options', method: 'get' });
+}
+
 /** 新增部门 */
 export function createDept(payload: Api.Dept.CreatePayload) {
   return request<Api.Dept.Node>({ url: '/depts', method: 'post', data: payload });

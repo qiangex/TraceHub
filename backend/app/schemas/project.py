@@ -10,6 +10,7 @@ from app.schemas.user import UserBrief
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     description: str | None = None
+    dept_id: int | None = None
     owner_id: int | None = None
     status: str = "active"
     sort_order: int = 0
@@ -18,6 +19,7 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     description: str | None = None
+    dept_id: int | None = None
     owner_id: int | None = None
     status: str | None = None
     sort_order: int | None = None
@@ -29,6 +31,8 @@ class ProjectOut(BaseModel):
     id: int
     name: str
     description: str | None = None
+    dept_id: int
+    dept_name: str | None = None
     status: str
     sort_order: int
     owner: UserBrief | None = None
@@ -41,6 +45,8 @@ class ProjectSummary(BaseModel):
 
     project_id: int
     name: str
+    dept_id: int | None = None
+    dept_name: str | None = None
     total: int = 0
     pending: int = 0
     in_progress: int = 0

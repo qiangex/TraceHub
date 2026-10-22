@@ -16,6 +16,7 @@ class WorklogCreate(BaseModel):
     item_id: int | None = Field(default=None, description="关联记录 ID，可不传")
     content: str | None = Field(default=None, max_length=255, description="工作内容；未关联记录时必填")
     project_id: int | None = Field(default=None, description="项目 ID，可为空")
+    dept_id: int | None = Field(default=None, description="归属部门；默认按关联记录、项目或报工人部门")
     work_date: date = Field(description="报工归属日期，决定这笔工时落在哪个月")
     days: float = Field(gt=0, le=365, description="人天，支持 0.5 半日")
     kind: WorklogKind = Field(default=WorklogKind.ACTUAL, description="实际报工 / 事后调整")
@@ -33,6 +34,7 @@ class WorklogCreate(BaseModel):
 class WorklogUpdate(BaseModel):
     content: str | None = Field(default=None, max_length=255)
     project_id: int | None = None
+    dept_id: int | None = None
     work_date: date | None = None
     days: float | None = Field(default=None, gt=0, le=365)
     kind: WorklogKind | None = None
@@ -50,6 +52,8 @@ class WorklogOut(BaseModel):
     content: str
     project_id: int | None = None
     project_name: str | None = None
+    dept_id: int
+    dept_name: str | None = None
     user: UserBrief | None = None
     work_date: date
     days: float

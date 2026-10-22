@@ -9,6 +9,7 @@ defineOptions({
 
 const props = defineProps<{
   role?: Api.Role.Role | null;
+  protectedRole?: boolean;
 }>();
 
 const emit = defineEmits<{ saved: [] }>();
@@ -38,7 +39,6 @@ const rules: FormRules = {
 };
 
 const isEdit = computed(() => Boolean(props.role));
-const isBuiltinAdmin = computed(() => props.role?.is_builtin && props.role.role_key === 'admin');
 
 watch(visible, open => {
   if (!open) return;
@@ -114,16 +114,16 @@ async function submit() {
         <NInputNumber v-model:value="form.role_sort" class="w-full" :min="0" :precision="0" />
       </NFormItem>
       <NFormItem label="角色状态" path="status">
-        <NRadioGroup v-model:value="form.status" :disabled="isBuiltinAdmin">
+        <NRadioGroup v-model:value="form.status" :disabled="protectedRole">
           <NRadioButton value="0">正常</NRadioButton>
           <NRadioButton value="1">停用</NRadioButton>
         </NRadioGroup>
+        <span v-if="protectedRole" class="ml-8px text-12px text-muted">
+          系统管理员角色不能停用
+        </span>
       </NFormItem>
       <NFormItem v-if="isEdit" label="权限字符">
         <NInput :value="role?.role_key ?? ''" class="font-mono" readonly />
-      </NFormItem>
-      <NFormItem v-if="isBuiltinAdmin">
-        <p class="m-0 text-12px text-muted">超级管理员角色不能停用，权限字符由系统生成且不可修改。</p>
       </NFormItem>
       <NFormItem label="备注" path="remark">
         <NInput

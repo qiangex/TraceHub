@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     username: str = Field(min_length=2, max_length=64)
     display_name: str = Field(min_length=1, max_length=64)
     email: str | None = None
@@ -18,9 +20,12 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     password: str = Field(min_length=6, max_length=128)
     role_ids: list[int] = Field(default_factory=list)
+    is_active: bool = True
 
 
 class UserUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     display_name: str | None = Field(default=None, max_length=64)
     email: str | None = None
     role_ids: list[int] | None = None
@@ -38,6 +43,7 @@ class UserRoleBrief(BaseModel):
     id: int
     role_name: str
     role_key: str
+    status: str
 
 
 class UserOut(BaseModel):
@@ -67,3 +73,6 @@ class UserBrief(BaseModel):
     id: int
     username: str
     display_name: str
+    dept_id: int | None = None
+    dept_name: str | None = None
+    is_active: bool

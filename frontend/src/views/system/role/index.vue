@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { watchDebounced } from '@vueuse/core';
-import { deleteRole, fetchDeptOptions, fetchMenuTree, fetchRoles, updateRole } from '@/service/api';
+import {
+  deleteRole,
+  fetchDeptOptions,
+  fetchRoleMenuOptions,
+  fetchRoles,
+  updateRole
+} from '@/service/api';
+import { isProtectedAdminRole } from '@/constants/rbac';
+import { useAuth } from '@/hooks/business/auth';
 import { useNaivePaginatedTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { createRoleColumns } from './modules/table-columns';
@@ -22,6 +30,8 @@ const deptOptions = ref<Api.Dept.Brief[]>([]);
 const keyword = ref('');
 const statusFilter = ref<'all' | '0' | '1'>('all');
 const refreshing = ref(false);
+const referencesLoading = ref(false);
+const referencesReady = ref(false);
 const checkedRowKeys = ref<Array<string | number>>([]);
 const formVisible = ref(false);
 const editing = ref<Api.Role.Role | null>(null);
@@ -29,6 +39,13 @@ const permissionVisible = ref(false);
 const permissionTarget = ref<Api.Role.Role | null>(null);
 const usersVisible = ref(false);
 const usersTarget = ref<Api.Role.Role | null>(null);
+const { hasAuth } = useAuth();
+
+const canAdd = computed(() => hasAuth('system:role:add'));
+const canEdit = computed(() => hasAuth('system:role:edit'));
+const canRemove = computed(() => hasAuth('system:role:remove'));
+const canAssign = computed(() => hasAuth('system:role:assign'));
+const canAssignUsers = computed(() => hasAuth('system:role:member'));
 
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
@@ -68,6 +85,11 @@ const { columns, data, loading, pagination, mobilePagination, getData } =
     immediate: false,
     columns: () =>
       createRoleColumns({
+        canEdit: canEdit.value,
+        canRemove: canRemove.value,
+        canAssign: canAssign.value,
+        canAssignUsers: canAssignUsers.value,
+        hasSelection: canEdit.value || canRemove.value,
         onEdit: openEdit,
         onRemove: remove,
         onToggleStatus: toggleStatus,
@@ -110,12 +132,24 @@ async function loadRoles() {
 }
 
 async function loadReferences() {
-  const [{ data: menus }, { data: depts }] = await Promise.all([
-    fetchMenuTree(),
-    fetchDeptOptions()
-  ]);
-  menuTree.value = menus ?? [];
-  deptOptions.value = depts ?? [];
+  referencesLoading.value = true;
+  referencesReady.value = false;
+  try {
+    const [deptResult, menuResult] = await Promise.all([
+      fetchDeptOptions(),
+      canAssign.value ? fetchRoleMenuOptions() : Promise.resolve(null)
+    ]);
+    if (!deptResult.error) {
+      deptOptions.value = deptResult.data ?? [];
+    }
+    if (menuResult && !menuResult.error) {
+      menuTree.value = menuResult.data ?? [];
+    }
+    referencesReady.value =
+      !deptResult.error && (!canAssign.value || Boolean(menuResult && !menuResult.error));
+  } finally {
+    referencesLoading.value = false;
+  }
 }
 
 async function loadAll() {
@@ -153,6 +187,12 @@ function editSelected() {
 }
 
 function openPermission(role: Api.Role.Role) {
+  if (!referencesReady.value) {
+    window.$message?.warning(
+      referencesLoading.value ? '权限数据加载中，请稍后重试' : '权限数据加载失败，请刷新页面后重试'
+    );
+    return;
+  }
   permissionTarget.value = role;
   permissionVisible.value = true;
 }
@@ -163,15 +203,22 @@ function openUsers(role: Api.Role.Role) {
 }
 
 function remove(role: Api.Role.Role) {
+  if (isProtectedAdminRole(role.role_key)) {
+    window.$message?.warning('系统管理员角色不能删除');
+    return;
+  }
   window.$dialog?.warning({
     title: '删除角色',
-    content: `确认删除角色「${role.role_name}」？已分配给用户的角色不能删除。`,
+    content: `确认删除角色「${role.role_name}」？已分配的用户会同步失去该角色带来的权限。`,
     positiveText: '删除',
     negativeText: '取消',
     onPositiveClick: async () => {
       const { error } = await deleteRole(role.id);
       if (error) return;
 
+      checkedRowKeys.value = checkedRowKeys.value.filter(
+        key => String(key) !== String(role.id)
+      );
       window.$message?.success('已删除');
       await loadRoles();
     }
@@ -179,6 +226,10 @@ function remove(role: Api.Role.Role) {
 }
 
 function toggleStatus(role: Api.Role.Role) {
+  if (isProtectedAdminRole(role.role_key)) {
+    window.$message?.warning('系统管理员角色不能停用');
+    return;
+  }
   const nextActive = role.status === '1';
   window.$dialog?.warning({
     title: nextActive ? '启用角色' : '停用角色',
@@ -203,10 +254,14 @@ async function removeChecked() {
     window.$message?.warning('请先勾选要删除的角色');
     return;
   }
+  if (selected.some(role => isProtectedAdminRole(role.role_key))) {
+    window.$message?.warning('系统管理员角色不能删除，请取消勾选');
+    return;
+  }
 
   window.$dialog?.warning({
     title: '批量删除角色',
-    content: `确认删除选中的 ${selected.length} 个角色？已分配给用户的角色不能删除。`,
+    content: `确认删除选中的 ${selected.length} 个角色？已分配的用户会同步失去这些角色带来的权限。`,
     positiveText: '删除',
     negativeText: '取消',
     onPositiveClick: async () => {
@@ -249,11 +304,12 @@ onMounted(loadAll);
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-6px">
-            <NButton type="primary" size="small" @click="openCreate">
+            <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
               <template #icon><SvgIcon icon="mdi:plus" /></template>
               新增
             </NButton>
             <NButton
+              v-if="canEdit"
               secondary
               size="small"
               :disabled="!selectedRole"
@@ -263,6 +319,7 @@ onMounted(loadAll);
               修改
             </NButton>
             <NButton
+              v-if="canRemove"
               type="error"
               quaternary
               size="small"
@@ -340,7 +397,12 @@ onMounted(loadAll);
       </div>
     </div>
 
-    <RoleFormDialog v-model:visible="formVisible" :role="editing" @saved="loadAll" />
+    <RoleFormDialog
+      v-model:visible="formVisible"
+      :role="editing"
+      :protected-role="isProtectedAdminRole(editing?.role_key)"
+      @saved="loadAll"
+    />
     <RolePermissionDialog
       v-model:visible="permissionVisible"
       :role="permissionTarget"
@@ -348,6 +410,11 @@ onMounted(loadAll);
       :dept-options="deptOptions"
       @saved="loadAll"
     />
-    <RoleUsersDialog v-model:visible="usersVisible" :role="usersTarget" @saved="loadAll" />
+    <RoleUsersDialog
+      v-if="canAssignUsers"
+      v-model:visible="usersVisible"
+      :role="usersTarget"
+      @saved="loadAll"
+    />
   </div>
 </template>

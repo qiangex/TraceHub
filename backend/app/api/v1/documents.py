@@ -2,11 +2,13 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi import status as http_status
 
 from app.core.config import settings
-from app.core.deps import CurrentUser, DbSession, WriterUser
+from app.core.data_scope import resolve_data_scope
+from app.core.deps import CurrentUser, DbSession, require_menu_access
+from app.models import User
 from app.schemas.document import (
     DocumentCommitRequest,
     DocumentCommitResult,
@@ -20,7 +22,7 @@ router = APIRouter(prefix="/documents", tags=["文档导入"])
 @router.post("/parse", response_model=DocumentParseResult, summary="上传文档并解析成记录草稿")
 def parse_uploaded_document(
     db: DbSession,
-    _: CurrentUser,
+    actor: Annotated[User, Depends(require_menu_access("records_ledger"))],
     file: Annotated[UploadFile, File(description="md / txt / docx / xlsx")],
     project_id: Annotated[int | None, Query(description="限定项目，解析时优先匹配它")] = None,
     mode: Annotated[
@@ -39,10 +41,27 @@ def parse_uploaded_document(
             status_code=http_status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"文件超过 {settings.max_upload_mb}MB 限制",
         )
-    return parse_document(db, file.filename or "", content, project_id, mode=mode)
+    return parse_document(
+        db,
+        file.filename or "",
+        content,
+        project_id,
+        mode=mode,
+        data_scope=resolve_data_scope(db, actor),
+    )
 
 
 @router.post("/commit", response_model=DocumentCommitResult, summary="确认草稿并生成记录")
-def commit_document_entries(payload: DocumentCommitRequest, db: DbSession, actor: WriterUser):
-    result = commit_entries(db, payload, actor)
+def commit_document_entries(
+    payload: DocumentCommitRequest,
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("records_ledger"))],
+    actor: CurrentUser,
+):
+    result = commit_entries(
+        db,
+        payload,
+        actor,
+        data_scope=resolve_data_scope(db, actor),
+    )
     return DocumentCommitResult.model_validate(result)

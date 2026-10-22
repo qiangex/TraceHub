@@ -9,7 +9,6 @@ from app.models.enums import (
     LogKind,
     MenuType,
     Priority,
-    UserRole,
     WorklogKind,
 )
 from app.models.item import Item, item_tags
@@ -37,7 +36,6 @@ __all__ = [
     "Tag",
     "UpdateLog",
     "User",
-    "UserRole",
     "Worklog",
     "WorklogKind",
     "item_tags",

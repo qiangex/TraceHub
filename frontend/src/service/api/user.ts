@@ -7,8 +7,12 @@ export function fetchUsers(params: { include_inactive?: boolean; keyword?: strin
 }
 
 /** 用户下拉选项 */
-export function fetchUserOptions() {
-  return request<Api.User.Brief[]>({ url: '/users/options', method: 'get' });
+export function fetchUserOptions(params: { include_inactive?: boolean } = {}) {
+  return request<Api.User.Brief[]>({
+    url: '/users/options',
+    method: 'get',
+    params: toQueryParams(params)
+  });
 }
 
 /** 新增用户 */

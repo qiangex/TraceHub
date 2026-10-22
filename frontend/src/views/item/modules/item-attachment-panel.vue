@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { UploadCustomRequestOptions } from 'naive-ui';
+import { RECORD_WRITE_MENU_KEYS } from '@/constants/menu-access';
+import { useAuth } from '@/hooks/business/auth';
 import { deleteAttachment, uploadAttachment } from '@/service/api';
 
 defineOptions({
@@ -10,6 +13,8 @@ defineOptions({
 const props = defineProps<{ itemId: number; attachments: Api.Attachment.ListItem[] }>();
 
 const emit = defineEmits<{ changed: [] }>();
+const { hasMenuAccess } = useAuth();
+const canManageAttachments = computed(() => hasMenuAccess(RECORD_WRITE_MENU_KEYS));
 
 async function uploadFile(options: UploadCustomRequestOptions) {
   const raw = options.file.file;
@@ -50,7 +55,13 @@ function sizeInKb(size: number) {
   <section class="card-pad">
     <div class="mb-12px flex items-center justify-between gap-12px">
       <h3 class="m-0 shrink-0 text-14px font-600 text-ink">附件</h3>
-      <NUpload class="shrink-0" style="width: auto" :show-file-list="false" :custom-request="uploadFile">
+      <NUpload
+        v-if="canManageAttachments"
+        class="shrink-0"
+        style="width: auto"
+        :show-file-list="false"
+        :custom-request="uploadFile"
+      >
         <NButton size="small" secondary>
           <template #icon><SvgIcon icon="mdi:upload" /></template>
           上传
@@ -67,7 +78,16 @@ function sizeInKb(size: number) {
             {{ file.filename }}
           </a>
           <span class="shrink-0 text-12px tabular-nums text-muted">{{ sizeInKb(file.size) }}</span>
-          <NButton size="tiny" quaternary type="error" class="shrink-0" @click="removeAttachment(file.id)">删除</NButton>
+          <NButton
+            v-if="canManageAttachments"
+            size="tiny"
+            quaternary
+            type="error"
+            class="shrink-0"
+            @click="removeAttachment(file.id)"
+          >
+            删除
+          </NButton>
         </li>
       </ul>
     </div>

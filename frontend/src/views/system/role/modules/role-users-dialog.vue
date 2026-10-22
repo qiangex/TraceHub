@@ -2,6 +2,7 @@
 import { computed, h, ref, watch } from 'vue';
 import { NTag } from 'naive-ui';
 import { fetchRoleUserOptions, fetchRoleUsers, updateRoleUsers } from '@/service/api';
+import { isProtectedAdminRole, isProtectedAdminUser } from '@/constants/rbac';
 
 defineOptions({
   name: 'RoleUsersDialog'
@@ -14,10 +15,12 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [] }>();
 const visible = defineModel<boolean>('visible', { required: true });
 const loading = ref(false);
+const loaded = ref(false);
 const submitting = ref(false);
 const keyword = ref('');
 const users = ref<Api.User.User[]>([]);
 const checkedRowKeys = ref<Array<string | number>>([]);
+let loadRequestId = 0;
 
 const filteredUsers = computed(() => {
   const query = keyword.value.trim().toLocaleLowerCase('zh-CN');
@@ -31,7 +34,12 @@ const filteredUsers = computed(() => {
 });
 
 const columns: NaiveUI.TableColumn<Api.User.User>[] = [
-  { type: 'selection', width: 44, fixed: 'left' },
+  {
+    type: 'selection',
+    width: 44,
+    fixed: 'left',
+    disabled: row => isProtectedAdminRole(props.role?.role_key) && isProtectedAdminUser(row)
+  },
   {
     title: '用户名称',
     key: 'username',
@@ -71,19 +79,40 @@ const columns: NaiveUI.TableColumn<Api.User.User>[] = [
 ];
 
 watch(visible, async open => {
-  if (!open || !props.role) return;
+  const requestId = ++loadRequestId;
+  if (!open || !props.role) {
+    loading.value = false;
+    loaded.value = false;
+    return;
+  }
 
   keyword.value = '';
+  users.value = [];
+  checkedRowKeys.value = [];
+  loaded.value = false;
   loading.value = true;
+  const roleId = props.role.id;
   try {
     const [{ data: assigned }, { data: allUsers }] = await Promise.all([
-      fetchRoleUsers(props.role.id),
-      fetchRoleUserOptions(props.role.id)
+      fetchRoleUsers(roleId),
+      fetchRoleUserOptions(roleId)
     ]);
+    if (
+      !assigned ||
+      !allUsers ||
+      requestId !== loadRequestId ||
+      !visible.value ||
+      props.role?.id !== roleId
+    ) {
+      return;
+    }
     users.value = allUsers ?? [];
-    checkedRowKeys.value = (assigned ?? []).map(user => user.id);
+    checkedRowKeys.value = assigned.map(user => user.id);
+    loaded.value = true;
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) {
+      loading.value = false;
+    }
   }
 });
 
@@ -92,7 +121,7 @@ function rowKey(row: Api.User.User) {
 }
 
 async function save() {
-  if (!props.role) return;
+  if (!props.role || loading.value || !loaded.value) return;
 
   submitting.value = true;
   try {
@@ -156,7 +185,14 @@ async function save() {
     <template #footer>
       <div class="flex justify-end gap-8px">
         <NButton :disabled="submitting" @click="visible = false">取消</NButton>
-        <NButton type="primary" :loading="submitting" @click="save">保存分配</NButton>
+        <NButton
+          type="primary"
+          :loading="submitting"
+          :disabled="loading || !loaded"
+          @click="save"
+        >
+          保存分配
+        </NButton>
       </div>
     </template>
   </NModal>

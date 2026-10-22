@@ -5,6 +5,17 @@ declare namespace Api {
    * backend api module: "auth"
    */
   namespace Auth {
+    interface MenuRouteMeta {
+      route_key: string;
+      menu_name: string;
+      order_num: number;
+      visible: '0' | '1';
+      icon: string | null;
+      active_menu: string | null;
+      query_param: string | null;
+      is_cache: 'Y' | 'N';
+    }
+
     /** 后端 /auth/login 的返回 */
     interface LoginResult {
       access_token: string;
@@ -15,6 +26,8 @@ declare namespace Api {
     interface CurrentUser extends Api.User.User {
       role_keys: string[];
       permissions: string[];
+      menu_route_keys: string[];
+      menu_routes: MenuRouteMeta[];
     }
 
     /**
@@ -26,8 +39,10 @@ declare namespace Api {
     interface UserInfo {
       userId: string;
       userName: string;
-      roles: string[];
+      deptId: number | null;
       buttons: string[];
+      menuRouteKeys: string[];
+      menuRoutes: Api.Auth.MenuRouteMeta[];
     }
   }
 }

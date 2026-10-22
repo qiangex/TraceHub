@@ -20,6 +20,7 @@ from pathlib import Path
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.data_scope import DataScope
 from app.models import ItemStatus, ItemType, Priority, User, Worklog, WorklogKind
 from app.schemas.document import (
     DocumentCommitRequest,
@@ -73,6 +74,7 @@ def parse_document(
     source: bytes,
     project_id: int | None = None,
     mode: str = "auto",
+    data_scope: DataScope | None = None,
 ) -> DocumentParseResult:
     """解析上传的文档，返回待确认的草稿。"""
     suffix = Path(filename or "").suffix.lower()
@@ -101,14 +103,20 @@ def parse_document(
             else parse_xlsx(source)
         )
         warnings.extend(file_warnings)
-        _classify(db, entries, project_id)
+        _classify(db, entries, project_id, data_scope)
 
     engine = "rule" if entries else ""
 
     # 规则切不出来（或者用户指定用模型）时，交给大模型兜底
     use_llm = mode == "ai" or (mode == "auto" and not entries)
     if use_llm:
-        llm_entries, llm_warnings = _structure_with_llm(db, text, filename, project_id)
+        llm_entries, llm_warnings = _structure_with_llm(
+            db,
+            text,
+            filename,
+            project_id,
+            data_scope,
+        )
         warnings.extend(llm_warnings)
         if llm_entries:
             entries = llm_entries
@@ -130,11 +138,15 @@ def parse_document(
 
 
 def _structure_with_llm(
-    db: Session, text: str, filename: str, project_id: int | None
+    db: Session,
+    text: str,
+    filename: str,
+    project_id: int | None,
+    data_scope: DataScope | None,
 ) -> tuple[list[ParsedEntry], list[str]]:
     if not text.strip():
         return [], []
-    context = ingest.build_context(db, project_id)
+    context = ingest.build_context(db, project_id, data_scope)
     raw_entries, warnings = structure_text(
         text,
         projects=context["projects"],
@@ -204,11 +216,16 @@ def _entry_from_llm(raw: dict) -> ParsedEntry | None:
     )
 
 
-def _classify(db: Session, entries: list[ParsedEntry], project_id: int | None) -> None:
+def _classify(
+    db: Session,
+    entries: list[ParsedEntry],
+    project_id: int | None,
+    data_scope: DataScope | None,
+) -> None:
     """复用记录录入那一套关键词规则，判定类型 / 优先级 / 截止日期。"""
     if not entries:
         return
-    context = ingest.build_context(db, project_id)
+    context = ingest.build_context(db, project_id, data_scope)
     for entry in entries:
         probe = f"{entry.title} {entry.description or ''}"
         result = parse_text(
@@ -234,7 +251,12 @@ def _at_noon(value: date) -> datetime:
     return datetime.combine(value, time(12, 0))
 
 
-def commit_entries(db: Session, payload: DocumentCommitRequest, actor: User) -> dict:
+def commit_entries(
+    db: Session,
+    payload: DocumentCommitRequest,
+    actor: User,
+    data_scope: DataScope | None = None,
+) -> dict:
     """把确认过的草稿写成记录，可选顺手报一笔工时。"""
     created_items = []
     worklog_count = 0
@@ -257,6 +279,7 @@ def commit_entries(db: Session, payload: DocumentCommitRequest, actor: User) -> 
                 tag_ids=entry.tag_ids,
             ),
             actor,
+            data_scope=data_scope,
         )
 
         # create_item 用的是"现在"，文档里的日期要回填回去
@@ -273,6 +296,7 @@ def commit_entries(db: Session, payload: DocumentCommitRequest, actor: User) -> 
                 Worklog(
                     item_id=item.id,
                     project_id=item.project_id,
+                    dept_id=item.dept_id,
                     user_id=actor.id,
                     work_date=entry.work_date or entry.occurred_on or item.created_at.date(),
                     days=Decimal(str(entry.work_days)),

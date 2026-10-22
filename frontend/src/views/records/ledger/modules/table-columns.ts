@@ -125,6 +125,14 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       render: row => h('span', { class: 'text-12px text-muted' }, row.project?.name ?? '未归类')
     },
     {
+      title: '归属部门',
+      key: 'dept_name',
+      width: 110,
+      align: 'center',
+      titleAlign: 'center',
+      render: row => h('span', { class: 'text-12px text-muted' }, row.dept_name ?? '-')
+    },
+    {
       title: '负责人',
       key: 'assignee',
       width: 100,

@@ -4,18 +4,22 @@ import uuid
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi import status as http_status
 from fastapi.responses import FileResponse
 
 from app.core.config import settings
-from app.core.deps import CurrentUser, DbSession, WriterUser
-from app.models import Attachment
+from app.core.data_scope import resolve_data_scope
+from app.core.deps import DbSession, require_menu_access
+from app.models import Attachment, User
 from app.schemas.common import Message
 from app.schemas.item import AttachmentOut
 from app.services import item_service
 
 router = APIRouter(tags=["附件"])
+
+RECORD_READ_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "summary_worklogs")
+RECORD_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
 
 
 def _storage_root() -> Path:
@@ -25,8 +29,16 @@ def _storage_root() -> Path:
 
 
 @router.get("/items/{item_id}/attachments", response_model=list[AttachmentOut], summary="附件列表")
-def list_attachments(item_id: int, db: DbSession, _: CurrentUser):
-    item = item_service.get_item(db, item_id)
+def list_attachments(
+    item_id: int,
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*RECORD_READ_MENUS))],
+):
+    item = item_service.get_item(
+        db,
+        item_id,
+        data_scope=resolve_data_scope(db, user),
+    )
     return [AttachmentOut.model_validate(attachment) for attachment in item.attachments]
 
 
@@ -39,10 +51,14 @@ def list_attachments(item_id: int, db: DbSession, _: CurrentUser):
 def upload_attachment(
     item_id: int,
     db: DbSession,
-    actor: WriterUser,
+    actor: Annotated[User, Depends(require_menu_access(*RECORD_WRITE_MENUS))],
     file: Annotated[UploadFile, File(description="截图、文档等")],
 ):
-    item = item_service.get_item(db, item_id)
+    item = item_service.get_item(
+        db,
+        item_id,
+        data_scope=resolve_data_scope(db, actor),
+    )
     item_service.add_log(db, item, f"上传了附件「{file.filename}」", actor, kind="system")
 
     content = file.file.read()
@@ -74,10 +90,19 @@ def upload_attachment(
 
 
 @router.get("/attachments/{attachment_id}/download", summary="下载附件")
-def download_attachment(attachment_id: int, db: DbSession, _: CurrentUser) -> FileResponse:
+def download_attachment(
+    attachment_id: int,
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*RECORD_READ_MENUS))],
+) -> FileResponse:
     attachment = db.get(Attachment, attachment_id)
     if attachment is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")
+    item_service.get_item(
+        db,
+        attachment.item_id,
+        data_scope=resolve_data_scope(db, user),
+    )
 
     path = _storage_root() / attachment.storage_key
     if not path.exists():
@@ -89,10 +114,19 @@ def download_attachment(attachment_id: int, db: DbSession, _: CurrentUser) -> Fi
 
 
 @router.delete("/attachments/{attachment_id}", response_model=Message, summary="删除附件")
-def delete_attachment(attachment_id: int, db: DbSession, _: WriterUser) -> Message:
+def delete_attachment(
+    attachment_id: int,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*RECORD_WRITE_MENUS))],
+) -> Message:
     attachment = db.get(Attachment, attachment_id)
     if attachment is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")
+    item_service.get_item(
+        db,
+        attachment.item_id,
+        data_scope=resolve_data_scope(db, actor),
+    )
 
     path = _storage_root() / attachment.storage_key
     path.unlink(missing_ok=True)

@@ -59,14 +59,16 @@ make api     # 起后端 http://127.0.0.1:18080
 make web     # 起前端 http://localhost:9527
 ```
 
-首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 写入演示数据）。`make help` 列出全部命令：
+首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 创建首个账号与角色 + 写入演示数据）。
+首个账号读取 `BOOTSTRAP_ADMIN_*`，创建后与其他用户、角色完全一样，可直接在系统管理中动态调整。
+`make help` 列出全部命令：
 
 | 命令 | 作用 |
 | --- | --- |
-| `make setup` | 首次准备：起库 + 装依赖 + 建表 + 演示数据 |
+| `make setup` | 首次准备：起库 + 装依赖 + 建表 + 初始账号 + 演示数据 |
 | `make db` / `make db-stop` | 起数据库并等到 healthy / 停数据库（数据保留在具名卷里） |
 | `make api` / `make web` | 起后端 18080（带 `--reload`）/ 起前端 9527 |
-| `make migrate` / `make seed` | 建表升级 / 写入演示数据 |
+| `make migrate` / `make bootstrap` / `make seed` | 建表升级 / 创建初始账号 / 写入演示数据 |
 | `make test` / `make lint` | 后端测试（PG 测试库 `tracehub_test`）/ 后端 ruff 检查 |
 
 `make` 只是把官方命令包了一层，参数都写在 `Makefile` 里，`make -n <目标>` 能看到实际执行什么。
@@ -90,7 +92,8 @@ cd backend
 cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
 uv sync                           # 安装依赖（Python 3.12+ 与 uv 需先装好）
 uv run alembic upgrade head       # 建表
-uv run python -m app.seed         # 可选：写入管理员和 4 条演示数据
+uv run python -m app.bootstrap    # 按 .env 的 BOOTSTRAP_ADMIN_* 创建首个账号和初始角色
+uv run python -m app.seed         # 可选：写入 4 条演示数据
 ```
 
 日常启动，每次就这一条：
@@ -101,7 +104,8 @@ uv run uvicorn app.main:app --reload --port 18080
 ```
 
 接口文档 <http://127.0.0.1:18080/docs>，健康检查 <http://127.0.0.1:18080/health>。
-默认账号 `admin` / `admin123`（**上线前务必修改**）。
+初始账号来自 `.env` 的 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`。示例值是
+`admin` / `admin123`，**上线前务必修改**；账号创建后可在用户管理中改密码和角色。
 
 ### 3. 前端（在 frontend/）
 
@@ -130,6 +134,7 @@ pnpm dev
 cp .env.example .env                 # API 容器要求 SECRET_KEY / INGEST_TOKEN 必填
 openssl rand -hex 32                 # 生成后填进 .env 的 SECRET_KEY
 openssl rand -hex 16                 # 生成后填进 .env 的 INGEST_TOKEN
+# 同时设置 BOOTSTRAP_ADMIN_USERNAME / BOOTSTRAP_ADMIN_PASSWORD，首次启动会创建首个账号
 docker compose --profile app up -d   # 起 postgres + api
 ```
 
@@ -143,7 +148,7 @@ docker compose --profile app up -d   # 起 postgres + api
 | 配置 | 作用 |
 |---|---|
 | `INGEST_TOKEN` | 外部写入令牌。IM 机器人 / 邮件 / 脚本 / 外部工单推事件时放在请求头 `X-TraceHub-Token` 里 |
-| `CALENDAR_TOKEN` | 日历订阅的**只读**令牌。留空则订阅入口关闭；配好后订阅地址是 `/api/v1/calendar/items.ics?token=<CALENDAR_TOKEN>`，台账工具栏的「日历订阅」按钮会直接给地址 |
+| `CALENDAR_TOKEN` | 日历订阅签名密钥。留空则订阅入口关闭；台账工具栏的「日历订阅」按钮会按当前用户签发专属只读地址，订阅结果遵循该用户的角色数据范围 |
 | `TICKET_SYNC_URL` | 外部工单同步的回调地址。留空则只接收、不推送；配上之后本系统这边状态一变就 POST 过去（带 `TICKET_SYNC_TOKEN` 时会放在 `X-TraceHub-Token` 头里） |
 | `AI_PROVIDER` / `AI_API_KEY` | 大模型接入。留空时 AI 功能走内置规则，一样能用 |
 

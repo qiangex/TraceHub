@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.data_scope import DataScope
 from app.core.time import local_day_bounds, local_today, to_local_date
 from app.models import Item, Project, User
 from app.models.enums import (
@@ -233,9 +234,16 @@ def answer(
     question: str,
     limit: int = 10,
     use_llm: bool = True,
+    data_scope: DataScope | None = None,
 ) -> dict:
     parsed = parse_question(db, question)
-    items, total = list_items(db, parsed.filters, page=1, page_size=limit)
+    items, total = list_items(
+        db,
+        parsed.filters,
+        page=1,
+        page_size=limit,
+        data_scope=data_scope,
+    )
 
     source = "rule"
     text = _rule_answer(parsed, items, total)

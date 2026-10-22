@@ -2,6 +2,7 @@
 import { computed, h, onMounted, ref, watch } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import { deleteMenu, fetchMenuRoutes, fetchMenuTree, updateMenu } from '@/service/api';
+import { useAuth } from '@/hooks/business/auth';
 import { useNaiveTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { createMenuColumns } from './modules/table-columns';
@@ -22,6 +23,11 @@ const defaultOrderNum = ref(1);
 const expandedRowKeys = ref<Array<string | number>>([]);
 const isExpandAll = ref(false);
 const hasLoaded = ref(false);
+const { hasAuth } = useAuth();
+
+const canAdd = computed(() => hasAuth('system:menu:add'));
+const canEdit = computed(() => hasAuth('system:menu:edit'));
+const canRemove = computed(() => hasAuth('system:menu:remove'));
 
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
@@ -43,6 +49,9 @@ const { columns, data, loading, getData } = useNaiveTable<
   immediate: false,
   columns: () =>
     createMenuColumns({
+      canAdd: canAdd.value,
+      canEdit: canEdit.value,
+      canRemove: canRemove.value,
       onAddChild: openAddChild,
       onEdit: openEdit,
       onRemove: remove,
@@ -222,11 +231,11 @@ onMounted(refreshAll);
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-6px">
-            <NButton type="primary" size="small" @click="openCreate">
+            <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
               <template #icon><SvgIcon icon="mdi:plus" /></template>
               新增
             </NButton>
-            <NButton type="error" secondary size="small" @click="cascadeVisible = true">
+            <NButton v-if="canRemove" type="error" secondary size="small" @click="cascadeVisible = true">
               <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
               级联删除
             </NButton>
@@ -305,7 +314,7 @@ onMounted(refreshAll);
                 <NButton v-if="hasFilters" size="small" secondary @click="handleReset">
                   清除筛选
                 </NButton>
-                <NButton v-else size="small" type="primary" @click="openCreate">新增菜单</NButton>
+                <NButton v-else-if="canAdd" size="small" type="primary" @click="openCreate">新增菜单</NButton>
               </div>
             </template>
           </NDataTable>

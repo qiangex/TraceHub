@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import type { TreeOption } from 'naive-ui';
-import { fetchRoleDetail, updateRole } from '@/service/api';
+import { assignRolePermissions, fetchRoleDetail } from '@/service/api';
 
 defineOptions({
   name: 'RolePermissionDialog'
@@ -17,11 +17,13 @@ const emit = defineEmits<{ saved: [] }>();
 const visible = defineModel<boolean>('visible', { required: true });
 const submitting = ref(false);
 const detailLoading = ref(false);
+const detailReady = ref(false);
 const permissionTab = ref<'menu' | 'data'>('menu');
 const menuCheckedKeys = ref<Array<string | number>>([]);
 const menuExpandedKeys = ref<Array<string | number>>([]);
 const deptCheckedKeys = ref<Array<string | number>>([]);
 const deptExpandedKeys = ref<Array<string | number>>([]);
+let detailRequestId = 0;
 
 const form = reactive({
   data_scope: '1',
@@ -38,19 +40,19 @@ const dataScopeOptions = [
   { label: '本部门及以下或本人', value: '6' }
 ];
 
+const menuCheckedKeySet = computed(() => new Set(menuCheckedKeys.value.map(String)));
+const deptCheckedKeySet = computed(() => new Set(deptCheckedKeys.value.map(String)));
 const menuOptions = computed(() => toMenuOptions(props.menuTree));
 const deptOptions = computed(() => toDeptOptions(props.deptOptions));
 const menuAssignableKeys = computed(() => collectEnabledKeys(menuOptions.value));
 const deptAssignableKeys = computed(() => collectEnabledKeys(deptOptions.value));
-const menuAssignableLeafKeys = computed(() => collectEnabledLeafKeys(menuOptions.value));
-const deptAssignableLeafKeys = computed(() => collectEnabledLeafKeys(deptOptions.value));
 const menuExpandableKeys = computed(() => collectExpandKeys(menuOptions.value));
 const deptExpandableKeys = computed(() => collectExpandKeys(deptOptions.value));
 const menuAllChecked = computed(() =>
-  isEverySelected(menuAssignableLeafKeys.value, menuCheckedKeys.value)
+  isEverySelected(menuAssignableKeys.value, menuCheckedKeys.value)
 );
 const deptAllChecked = computed(() =>
-  isEverySelected(deptAssignableLeafKeys.value, deptCheckedKeys.value)
+  isEverySelected(deptAssignableKeys.value, deptCheckedKeys.value)
 );
 const menuAllExpanded = computed(() =>
   isEverySelected(menuExpandableKeys.value, menuExpandedKeys.value)
@@ -60,7 +62,12 @@ const deptAllExpanded = computed(() =>
 );
 
 watch(visible, async open => {
-  if (!open) return;
+  const requestId = ++detailRequestId;
+  if (!open) {
+    detailLoading.value = false;
+    detailReady.value = false;
+    return;
+  }
 
   permissionTab.value = 'menu';
   Object.assign(form, {
@@ -70,15 +77,27 @@ watch(visible, async open => {
   });
   menuCheckedKeys.value = [];
   deptCheckedKeys.value = [];
+  detailReady.value = false;
   menuExpandedKeys.value = collectExpandKeys(menuOptions.value);
   deptExpandedKeys.value = collectExpandKeys(deptOptions.value);
 
-  if (!props.role) return;
+  if (!props.role) {
+    detailLoading.value = false;
+    return;
+  }
 
   detailLoading.value = true;
+  const roleId = props.role.id;
   try {
-    const { data: detail } = await fetchRoleDetail(props.role.id);
-    if (!detail || !visible.value) return;
+    const { data: detail } = await fetchRoleDetail(roleId);
+    if (
+      !detail ||
+      requestId !== detailRequestId ||
+      !visible.value ||
+      props.role?.id !== roleId
+    ) {
+      return;
+    }
 
     Object.assign(form, {
       data_scope: detail.data_scope,
@@ -87,14 +106,19 @@ watch(visible, async open => {
     });
     menuCheckedKeys.value = detail.menu_ids;
     deptCheckedKeys.value = detail.dept_ids;
+    detailReady.value = true;
   } finally {
-    detailLoading.value = false;
+    if (requestId === detailRequestId) {
+      detailLoading.value = false;
+    }
   }
 });
 
 function toMenuOptions(nodes: Api.Menu.Node[], parentDisabled = false): TreeOption[] {
   return nodes.map(node => {
-    const disabled = parentDisabled || node.status === '1';
+    // 已授权菜单即使后来停用，也要允许取消授权。
+    const selected = menuCheckedKeySet.value.has(String(node.id));
+    const disabled = (parentDisabled || node.status === '1') && !selected;
     const children = toMenuOptions(node.children, disabled);
     return {
       key: node.id,
@@ -107,7 +131,9 @@ function toMenuOptions(nodes: Api.Menu.Node[], parentDisabled = false): TreeOpti
 
 function toDeptOptions(nodes: Api.Dept.Brief[]): TreeOption[] {
   return nodes.map(node => {
-    const disabled = node.status === '1';
+    // 已选数据范围即使部门后来停用，也要允许取消选择。
+    const selected = deptCheckedKeySet.value.has(String(node.id));
+    const disabled = node.status === '1' && !selected;
     const children = toDeptOptions(node.children);
     return {
       key: node.id,
@@ -125,16 +151,6 @@ function collectEnabledKeys(nodes: TreeOption[]): Array<string | number> {
         ? [node.key]
         : [];
     return [...key, ...collectEnabledKeys((node.children ?? []) as TreeOption[])];
-  });
-}
-
-function collectEnabledLeafKeys(nodes: TreeOption[]): Array<string | number> {
-  return nodes.flatMap(node => {
-    const children = (node.children ?? []) as TreeOption[];
-    if (children.length) return collectEnabledLeafKeys(children);
-    return !node.disabled && (typeof node.key === 'string' || typeof node.key === 'number')
-      ? [node.key]
-      : [];
   });
 }
 
@@ -172,11 +188,11 @@ function toggleAllDeptPermissions(checked: boolean) {
 }
 
 async function save() {
-  if (!props.role) return;
+  if (!props.role || detailLoading.value || !detailReady.value) return;
 
   submitting.value = true;
   try {
-    const { error } = await updateRole(props.role.id, {
+    const { error } = await assignRolePermissions(props.role.id, {
       data_scope: form.data_scope,
       menu_check_strictly: form.menu_check_strictly,
       dept_check_strictly: form.dept_check_strictly,
@@ -214,7 +230,9 @@ async function save() {
               全选/全不选
             </NCheckbox>
             <NCheckbox v-model:checked="form.menu_check_strictly">父子联动</NCheckbox>
-            <span class="text-12px text-muted">勾选页面后，其下按钮权限会按父子联动规则同步。</span>
+            <span class="text-12px text-muted">
+              勾选页面后，其下按钮权限会按父子联动规则同步；保存时会自动补齐上级目录。
+            </span>
           </div>
           <p class="mb-8px mt-0 text-12px text-muted">
             保存后，该角色下的用户将按所选菜单和按钮权限访问对应功能。
@@ -282,7 +300,14 @@ async function save() {
     <template #footer>
       <div class="flex justify-end gap-8px">
         <NButton :disabled="submitting" @click="visible = false">取消</NButton>
-        <NButton type="primary" :loading="submitting" @click="save">保存权限</NButton>
+        <NButton
+          type="primary"
+          :loading="submitting"
+          :disabled="detailLoading || !detailReady"
+          @click="save"
+        >
+          保存权限
+        </NButton>
       </div>
     </template>
   </NModal>

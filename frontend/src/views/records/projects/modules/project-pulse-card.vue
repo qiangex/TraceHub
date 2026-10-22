@@ -50,6 +50,8 @@ const ratio = computed(() => Math.round(openRatio(props.summary) * 100));
         <p class="mt-4px flex items-center gap-6px text-12px text-muted">
           <span class="truncate">{{ project?.owner?.display_name ?? '暂无负责人' }}</span>
           <span class="text-line-strong">·</span>
+          <span class="truncate">{{ project?.dept_name ?? summary.dept_name ?? '未归属部门' }}</span>
+          <span class="text-line-strong">·</span>
           <span class="shrink-0 tabular-nums">共 {{ summary.total }} 条</span>
         </p>
 

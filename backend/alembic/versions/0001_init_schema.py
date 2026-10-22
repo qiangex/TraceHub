@@ -1,6 +1,6 @@
 """TraceHub 初始表结构
 
-单文件基线迁移，包含当前全部业务表、系统管理表、索引、外键和内置 RBAC 数据。
+单文件基线迁移，包含当前全部业务表、系统管理表、索引、外键和系统菜单数据。
 后续结构变更继续从本版本追加新迁移。
 
 Revision ID: 0001
@@ -27,7 +27,7 @@ def upgrade() -> None:
     """升级表结构。"""
     _create_system_tables()
     _create_business_tables()
-    _seed_rbac()
+    _seed_system_menus()
 
 
 def downgrade() -> None:
@@ -79,7 +79,6 @@ def _create_system_tables() -> None:
         sa.Column("route_name", sa.String(length=100), nullable=True),
         sa.Column("component", sa.String(length=255), nullable=True),
         sa.Column("query_param", sa.String(length=255), nullable=True),
-        sa.Column("is_frame", sa.String(length=1), nullable=False),
         sa.Column("is_cache", sa.String(length=1), nullable=False),
         sa.Column("menu_type", sa.String(length=1), nullable=False),
         sa.Column("visible", sa.String(length=1), nullable=False),
@@ -109,7 +108,6 @@ def _create_system_tables() -> None:
         sa.Column("menu_check_strictly", sa.Boolean(), nullable=False),
         sa.Column("dept_check_strictly", sa.Boolean(), nullable=False),
         sa.Column("status", sa.String(length=1), nullable=False),
-        sa.Column("is_builtin", sa.Boolean(), nullable=False),
         sa.Column("remark", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
@@ -185,14 +183,17 @@ def _create_business_tables() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=128), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
         sa.Column("owner_id", sa.Integer(), nullable=True),
         sa.Column("status", sa.String(length=24), nullable=False),
         sa.Column("sort_order", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["owner_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_index(op.f("ix_projects_dept_id"), "projects", ["dept_id"], unique=False)
     op.create_index(op.f("ix_projects_name"), "projects", ["name"], unique=True)
 
     op.create_table(
@@ -202,6 +203,7 @@ def _create_business_tables() -> None:
         sa.Column("title", sa.String(length=255), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
         sa.Column("source", sa.String(length=255), nullable=True),
         sa.Column("raw_text", sa.Text(), nullable=True),
         sa.Column("reporter_id", sa.Integer(), nullable=True),
@@ -217,6 +219,7 @@ def _create_business_tables() -> None:
         sa.Column("deleted_at", sa.DateTime(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["assignee_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["reporter_id"], ["sys_user.id"], ondelete="SET NULL"),
@@ -225,6 +228,7 @@ def _create_business_tables() -> None:
     op.create_index(op.f("ix_items_assignee_id"), "items", ["assignee_id"], unique=False)
     op.create_index("ix_items_assignee_status", "items", ["assignee_id", "status"], unique=False)
     op.create_index(op.f("ix_items_deleted_at"), "items", ["deleted_at"], unique=False)
+    op.create_index(op.f("ix_items_dept_id"), "items", ["dept_id"], unique=False)
     op.create_index("ix_items_due_date", "items", ["due_date"], unique=False)
     op.create_index(op.f("ix_items_external_ref"), "items", ["external_ref"], unique=False)
     op.create_index("ix_items_last_activity", "items", ["last_activity_at"], unique=False)
@@ -283,6 +287,7 @@ def _create_business_tables() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("item_id", sa.Integer(), nullable=True),
         sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
         sa.Column("user_id", sa.Integer(), nullable=True),
         sa.Column("work_date", sa.Date(), nullable=False),
         sa.Column("days", sa.Numeric(precision=6, scale=2), nullable=False),
@@ -291,11 +296,13 @@ def _create_business_tables() -> None:
         sa.Column("note", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_index(op.f("ix_worklogs_dept_id"), "worklogs", ["dept_id"], unique=False)
     op.create_index(op.f("ix_worklogs_item_id"), "worklogs", ["item_id"], unique=False)
     op.create_index(op.f("ix_worklogs_project_id"), "worklogs", ["project_id"], unique=False)
     op.create_index(op.f("ix_worklogs_user_id"), "worklogs", ["user_id"], unique=False)
@@ -303,8 +310,8 @@ def _create_business_tables() -> None:
     op.create_index("ix_worklogs_work_date", "worklogs", ["work_date"], unique=False)
 
 
-def _seed_rbac() -> None:
-    """写入根部门、内置角色与系统菜单。"""
+def _seed_system_menus() -> None:
+    """写入根部门与系统菜单；用户、角色和授权关系由 bootstrap 动态创建。"""
     bind = op.get_bind()
     bind.execute(
         sa.text(
@@ -314,34 +321,6 @@ def _seed_rbac() -> None:
             """
         )
     )
-
-    role_rows = [
-        ("超级管理员", "admin", 1, "1", True, "拥有全部管理权限"),
-        ("成员", "member", 2, "1", False, "可维护日常业务数据"),
-        ("只读成员", "viewer", 3, "1", False, "只能查看数据"),
-    ]
-    role_ids: dict[str, int] = {}
-    for role_name, role_key, role_sort, data_scope, is_builtin, remark in role_rows:
-        role_ids[role_key] = bind.execute(
-            sa.text(
-                """
-                INSERT INTO sys_role (
-                    role_name, role_key, role_sort, data_scope,
-                    menu_check_strictly, dept_check_strictly, status, is_builtin, remark
-                )
-                VALUES (:role_name, :role_key, :role_sort, :data_scope, true, true, '0', :is_builtin, :remark)
-                RETURNING id
-                """
-            ),
-            {
-                "role_name": role_name,
-                "role_key": role_key,
-                "role_sort": role_sort,
-                "data_scope": data_scope,
-                "is_builtin": is_builtin,
-                "remark": remark,
-            },
-        ).scalar_one()
 
     menu_rows = [
         ("inbox", None, "待办中心", 1, "/inbox", "inbox", "C", "mdi:clipboard-text-clock-outline", None),
@@ -489,11 +468,11 @@ def _seed_rbac() -> None:
                 """
                 INSERT INTO sys_menu (
                     parent_id, menu_name, order_num, path, route_name, menu_type,
-                    is_frame, is_cache, visible, status, perms, icon, remark
+                    is_cache, visible, status, perms, icon, remark
                 )
                 VALUES (
                     :parent_id, :menu_name, :order_num, :path, :route_name, :menu_type,
-                    'N', 'Y', '0', '0', :perms, :icon, :remark
+                    'Y', '0', '0', :perms, :icon, :remark
                 )
                 RETURNING id
                 """
@@ -519,6 +498,7 @@ def _seed_rbac() -> None:
         ("sys_role", "角色修改", "system:role:edit", 2),
         ("sys_role", "角色删除", "system:role:remove", 3),
         ("sys_role", "分配权限", "system:role:assign", 4),
+        ("sys_role", "分配用户", "system:role:member", 5),
         ("sys_menu", "菜单新增", "system:menu:add", 1),
         ("sys_menu", "菜单修改", "system:menu:edit", 2),
         ("sys_menu", "菜单删除", "system:menu:remove", 3),
@@ -531,11 +511,11 @@ def _seed_rbac() -> None:
             sa.text(
                 """
                 INSERT INTO sys_menu (
-                    parent_id, menu_name, order_num, menu_type, is_frame, is_cache,
+                    parent_id, menu_name, order_num, menu_type, is_cache,
                     visible, status, perms, remark
                 )
                 VALUES (
-                    :parent_id, :menu_name, :order_num, 'F', 'N', 'Y',
+                    :parent_id, :menu_name, :order_num, 'F', 'Y',
                     '0', '0', :perms, '按钮权限'
                 )
                 RETURNING id
@@ -548,27 +528,3 @@ def _seed_rbac() -> None:
                 "perms": perms,
             },
         ).scalar_one()
-
-    regular_menu_keys = [
-        "inbox",
-        "records",
-        "records_projects",
-        "records_ledger",
-        "records_search",
-        "records_board",
-        "summary",
-        "summary_reports",
-        "summary_worklogs",
-        "sys",
-        "sys_tag",
-    ]
-    for role_key, assigned_ids in (
-        ("admin", list(menu_ids.values())),
-        ("member", [menu_ids[key] for key in regular_menu_keys]),
-        ("viewer", [menu_ids[key] for key in regular_menu_keys]),
-    ):
-        for menu_id in assigned_ids:
-            bind.execute(
-                sa.text("INSERT INTO sys_role_menu (role_id, menu_id) VALUES (:role_id, :menu_id)"),
-                {"role_id": role_ids[role_key], "menu_id": menu_id},
-            )

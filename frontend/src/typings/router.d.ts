@@ -15,13 +15,20 @@ declare module 'vue-router' {
      */
     i18nKey?: App.I18n.I18nKey | null;
     /**
-     * Roles of the route
+     * Menu route key from `sys_menu.route_name`.
      *
-     * Route can be accessed if the current user has at least one of the roles
-     *
-     * It only works when the route mode is "static", if the route mode is "dynamic", it will be ignored
+     * Routes with this key are only loaded when the current user is assigned
+     * the corresponding menu. Technical routes without it do not require a
+     * menu grant.
      */
-    roles?: string[];
+    menuKey?: import('@elegant-router/types').RouteKey | null;
+    /**
+     * Menu route keys that can grant access to a shared technical route.
+     *
+     * When present, any matching key is enough. `menuKey` remains the primary
+     * menu used for navigation highlighting.
+     */
+    menuKeys?: import('@elegant-router/types').RouteKey[] | null;
     /** Whether to cache the route */
     keepAlive?: boolean | null;
     /**

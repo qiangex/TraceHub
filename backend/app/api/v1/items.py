@@ -8,8 +8,10 @@ from fastapi import APIRouter, Depends, Query
 from fastapi import status as http_status
 from fastapi.responses import Response
 
-from app.core.deps import CurrentUser, DbSession, WriterUser
+from app.core.data_scope import resolve_data_scope
+from app.core.deps import DbSession, require_menu_access
 from app.core.time import local_day_bounds
+from app.models import User
 from app.schemas.common import Page
 from app.schemas.item import (
     BoardColumn,
@@ -27,6 +29,9 @@ from app.services import export_service, item_service
 from app.services.item_service import ItemFilters
 
 router = APIRouter(prefix="/items", tags=["记录"])
+
+ITEM_READ_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "summary_worklogs")
+ITEM_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
 
 
 def item_filters(
@@ -80,8 +85,20 @@ PageSizeParam = Annotated[int, Query(ge=1, le=200, alias="pageSize")]
 
 
 @router.get("", response_model=Page[ItemBrief], summary="记录列表")
-def list_items(db: DbSession, _: CurrentUser, filters: FiltersDep, page: PageParam = 1, page_size: PageSizeParam = 20):
-    items, total = item_service.list_items(db, filters, page=page, page_size=page_size)
+def list_items(
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
+    filters: FiltersDep,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 20,
+):
+    items, total = item_service.list_items(
+        db,
+        filters,
+        page=page,
+        page_size=page_size,
+        data_scope=resolve_data_scope(db, user),
+    )
     return Page[ItemBrief](
         items=[ItemBrief.model_validate(item) for item in items],
         total=total,
@@ -93,25 +110,46 @@ def list_items(db: DbSession, _: CurrentUser, filters: FiltersDep, page: PagePar
 @router.get("/board", response_model=list[BoardColumn], summary="看板数据")
 def board(
     db: DbSession,
-    _: CurrentUser,
+    user: Annotated[User, Depends(require_menu_access("records_board"))],
     filters: FiltersDep,
     group_by: Annotated[str, Query(pattern="^(status|assignee|priority|project)$")] = "status",
 ):
     # 看板一次性拉取命中条件的记录，按分组列返回
     filters.sort = filters.sort if filters.sort != "-updated_at" else "priority"
-    items, _total = item_service.list_items(db, filters, page=1, page_size=500)
+    items, _total = item_service.list_items(
+        db,
+        filters,
+        page=1,
+        page_size=500,
+        data_scope=resolve_data_scope(db, user),
+    )
     return [BoardColumn(**column) for column in item_service.board_columns(items, group_by)]
 
 
 @router.post("", response_model=ItemDetail, status_code=http_status.HTTP_201_CREATED, summary="新建记录")
-def create_item(payload: ItemCreate, db: DbSession, actor: WriterUser):
-    return ItemDetail.model_validate(item_service.create_item(db, payload, actor))
+def create_item(
+    payload: ItemCreate,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    return ItemDetail.model_validate(
+        item_service.create_item(
+            db,
+            payload,
+            actor,
+            data_scope=resolve_data_scope(db, actor),
+        )
+    )
 
 
 # 注意：必须声明在 /{item_id} 之前，否则 "export" 会被当成 item_id 去解析。
 @router.get("/export", summary="导出 CSV（按当前筛选条件）")
-def export_items(db: DbSession, _: CurrentUser, filters: FiltersDep) -> Response:
-    items = export_service.fetch_items(db, filters)
+def export_items(
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
+    filters: FiltersDep,
+) -> Response:
+    items = export_service.fetch_items(db, filters, data_scope=resolve_data_scope(db, user))
     name = export_service.filename()
     return Response(
         content=export_service.to_csv(items),
@@ -125,42 +163,111 @@ def export_items(db: DbSession, _: CurrentUser, filters: FiltersDep) -> Response
 
 
 @router.post("/batch", response_model=ItemBatchResult, summary="批量改状态 / 改负责人 / 加减标签")
-def batch_update(payload: ItemBatchRequest, db: DbSession, actor: WriterUser):
-    updated, missing = item_service.batch_update(db, payload.ids, payload, actor)
+def batch_update(
+    payload: ItemBatchRequest,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    updated, missing = item_service.batch_update(
+        db,
+        payload.ids,
+        payload,
+        actor,
+        data_scope=resolve_data_scope(db, actor),
+    )
     return ItemBatchResult(updated=updated, missing=missing)
 
 
 @router.get("/{item_id}", response_model=ItemDetail, summary="记录详情")
-def get_item(item_id: int, db: DbSession, _: CurrentUser):
-    return ItemDetail.model_validate(item_service.get_item(db, item_id))
+def get_item(
+    item_id: int,
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
+):
+    return ItemDetail.model_validate(
+        item_service.get_item(db, item_id, data_scope=resolve_data_scope(db, user))
+    )
 
 
 @router.patch("/{item_id}", response_model=ItemDetail, summary="更新记录")
-def update_item(item_id: int, payload: ItemUpdate, db: DbSession, actor: WriterUser):
-    item = item_service.get_item(db, item_id)
-    return ItemDetail.model_validate(item_service.update_item(db, item, payload, actor))
+def update_item(
+    item_id: int,
+    payload: ItemUpdate,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    data_scope = resolve_data_scope(db, actor)
+    item = item_service.get_item(
+        db,
+        item_id,
+        data_scope=data_scope,
+    )
+    return ItemDetail.model_validate(
+        item_service.update_item(
+            db,
+            item,
+            payload,
+            actor,
+            data_scope=data_scope,
+        )
+    )
 
 
 @router.delete("/{item_id}", status_code=http_status.HTTP_204_NO_CONTENT, summary="删除记录（进回收站）")
-def delete_item(item_id: int, db: DbSession, _: WriterUser) -> None:
-    item_service.soft_delete(db, item_service.get_item(db, item_id))
+def delete_item(
+    item_id: int,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+) -> None:
+    item = item_service.get_item(
+        db,
+        item_id,
+        data_scope=resolve_data_scope(db, actor),
+    )
+    item_service.soft_delete(db, item)
 
 
 @router.post("/{item_id}/restore", response_model=ItemDetail, summary="从回收站恢复")
-def restore_item(item_id: int, db: DbSession, _: WriterUser):
-    item = item_service.get_item(db, item_id, include_deleted=True)
+def restore_item(
+    item_id: int,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    item = item_service.get_item(
+        db,
+        item_id,
+        include_deleted=True,
+        data_scope=resolve_data_scope(db, actor),
+    )
     return ItemDetail.model_validate(item_service.restore(db, item))
 
 
 @router.post("/{item_id}/status", response_model=ItemDetail, summary="变更状态")
-def change_status(item_id: int, payload: StatusChangeRequest, db: DbSession, actor: WriterUser):
-    item = item_service.get_item(db, item_id)
+def change_status(
+    item_id: int,
+    payload: StatusChangeRequest,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    item = item_service.get_item(
+        db,
+        item_id,
+        data_scope=resolve_data_scope(db, actor),
+    )
     return ItemDetail.model_validate(item_service.change_status(db, item, payload.to, actor, payload.note))
 
 
 @router.get("/{item_id}/logs", response_model=list[LogOut], summary="跟进时间线")
-def list_logs(item_id: int, db: DbSession, _: CurrentUser):
-    item = item_service.get_item(db, item_id)
+def list_logs(
+    item_id: int,
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
+):
+    item = item_service.get_item(
+        db,
+        item_id,
+        data_scope=resolve_data_scope(db, user),
+    )
     return [LogOut.model_validate(log) for log in item.logs]
 
 
@@ -170,6 +277,15 @@ def list_logs(item_id: int, db: DbSession, _: CurrentUser):
     status_code=http_status.HTTP_201_CREATED,
     summary="追加跟进记录",
 )
-def add_log(item_id: int, payload: LogCreate, db: DbSession, actor: WriterUser):
-    item = item_service.get_item(db, item_id)
+def add_log(
+    item_id: int,
+    payload: LogCreate,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    item = item_service.get_item(
+        db,
+        item_id,
+        data_scope=resolve_data_scope(db, actor),
+    )
     return LogOut.model_validate(item_service.add_log(db, item, payload.body, actor))

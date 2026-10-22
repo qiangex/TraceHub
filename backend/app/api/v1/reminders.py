@@ -2,9 +2,11 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
-from app.core.deps import CurrentUser, DbSession
+from app.core.data_scope import resolve_data_scope
+from app.core.deps import DbSession, require_menu_access
+from app.models import User
 from app.schemas.item import ItemBrief
 from app.schemas.reminder import ReminderListOut, ReminderOut, ReminderSummary
 from app.services import reminder_service
@@ -12,13 +14,21 @@ from app.services.item_service import STALE_DAYS_DEFAULT
 
 router = APIRouter(prefix="/reminders", tags=["提醒"])
 
+REMINDER_MENUS = (
+    "inbox",
+    "records_ledger",
+    "records_search",
+    "records_board",
+    "summary_worklogs",
+)
+
 Scope = Literal["mine", "all"]
 
 
 @router.get("", response_model=ReminderListOut, summary="待处理提醒")
 def list_reminders(
     db: DbSession,
-    user: CurrentUser,
+    user: Annotated[User, Depends(require_menu_access(*REMINDER_MENUS))],
     scope: Annotated[Scope, Query(description="mine = 只看我负责的，all = 全部")] = "mine",
     horizon_days: Annotated[int, Query(ge=1, le=30, description="多少天内到期算即将到期")] = 3,
     stale_days: Annotated[int, Query(ge=1, le=365, description="多少天没更新算停滞")] = STALE_DAYS_DEFAULT,
@@ -30,6 +40,7 @@ def list_reminders(
         horizon_days=horizon_days,
         stale_days=stale_days,
         limit=limit,
+        data_scope=resolve_data_scope(db, user),
     )
     return ReminderListOut(
         summary=ReminderSummary(**result["summary"]),

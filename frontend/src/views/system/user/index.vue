@@ -9,6 +9,8 @@ import {
   fetchUsers,
   updateUser
 } from '@/service/api';
+import { isProtectedAdminUser } from '@/constants/rbac';
+import { useAuth } from '@/hooks/business/auth';
 import { useNaivePaginatedTable } from '@/hooks/common/table';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
@@ -56,6 +58,12 @@ const authRoleVisible = ref(false);
 const authRoleTarget = ref<Api.User.User | null>(null);
 const sidebarWidth = ref(DEFAULT_SIDEBAR_WIDTH);
 const resizingSidebar = ref(false);
+const { hasAuth } = useAuth();
+
+const canAdd = computed(() => hasAuth('system:user:add'));
+const canEdit = computed(() => hasAuth('system:user:edit'));
+const canRemove = computed(() => hasAuth('system:user:remove'));
+const canAssignRoles = computed(() => hasAuth('system:role:member'));
 
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
@@ -74,6 +82,11 @@ const treeOptions = computed<TreeOption[]>(() => toTreeOptions(deptOptions.value
 const treeSelectedKeys = computed<Array<string | number>>(() =>
   deptFilter.value == null ? [] : [deptFilter.value]
 );
+const selectedDeptIds = computed(() =>
+  deptFilter.value == null
+    ? null
+    : collectDeptSubtreeIds(deptOptions.value, deptFilter.value)
+);
 
 const { columns, data, loading, pagination, mobilePagination, getData } =
   useNaivePaginatedTable<UserPage, Api.User.User>({
@@ -82,7 +95,12 @@ const { columns, data, loading, pagination, mobilePagination, getData } =
     immediate: false,
     columns: () =>
       createUserColumns({
+        canEdit: canEdit.value,
+        canRemove: canRemove.value,
+        canAssignRole: canAssignRoles.value,
+        hasSelection: canRemove.value,
         isSelf,
+        isProtectedAdmin: isProtectedAdminUser,
         onEdit: openEdit,
         onRemove: remove,
         onToggleActive: toggleActive,
@@ -113,7 +131,9 @@ const filteredUsers = computed(() => {
       const statusMatched =
         statusFilter.value === 'all' ||
         (statusFilter.value === 'active' ? user.is_active : !user.is_active);
-      const deptMatched = deptFilter.value == null || user.dept_id === deptFilter.value;
+      const deptMatched =
+        selectedDeptIds.value == null ||
+        (user.dept_id != null && selectedDeptIds.value.has(user.dept_id));
       return keywordMatched && statusMatched && deptMatched;
     })
     .sort((left, right) =>
@@ -124,7 +144,7 @@ const filteredUsers = computed(() => {
 function toTreeOptions(nodes: Api.Dept.Brief[]): TreeOption[] {
   return nodes.map(node => ({
     key: node.id,
-    label: node.dept_name,
+    label: node.status === '1' ? `${node.dept_name}（停用）` : node.dept_name,
     ...(node.children.length ? { children: toTreeOptions(node.children) } : {})
   }));
 }
@@ -134,6 +154,24 @@ function collectDeptKeys(nodes: Api.Dept.Brief[]): Array<string | number> {
     ...(node.children.length ? [node.id] : []),
     ...collectDeptKeys(node.children)
   ]);
+}
+
+function collectDeptSubtreeIds(nodes: Api.Dept.Brief[], rootId: number): Set<number> {
+  const root = findDept(nodes, rootId);
+  return new Set(root ? collectDeptIds(root) : []);
+}
+
+function findDept(nodes: Api.Dept.Brief[], deptId: number): Api.Dept.Brief | null {
+  for (const node of nodes) {
+    if (node.id === deptId) return node;
+    const child = findDept(node.children, deptId);
+    if (child) return child;
+  }
+  return null;
+}
+
+function collectDeptIds(node: Api.Dept.Brief): number[] {
+  return [node.id, ...node.children.flatMap(child => collectDeptIds(child))];
 }
 
 /** 部门树取回后默认全部展开（保留用户手动折叠的层级）。 */
@@ -162,11 +200,11 @@ function createUserPage(): UserPage {
 }
 
 async function loadReferences() {
-  const [{ data: roles }, { data: depts }] = await Promise.all([
-    fetchRoleOptions(),
-    fetchDeptOptions()
+  const [{ data: depts }, roleResult] = await Promise.all([
+    fetchDeptOptions(),
+    canAssignRoles.value ? fetchRoleOptions() : Promise.resolve(null)
   ]);
-  roleOptions.value = roles ?? [];
+  roleOptions.value = roleResult?.data ?? [];
   deptOptions.value = depts ?? [];
 }
 
@@ -215,6 +253,10 @@ function openAuthRole(user: Api.User.User) {
 }
 
 function toggleActive(user: Api.User.User) {
+  if (isProtectedAdminUser(user)) {
+    window.$message?.warning('系统管理员账号不能停用');
+    return;
+  }
   const nextActive = !user.is_active;
   window.$dialog?.warning({
     title: nextActive ? '启用用户' : '停用用户',
@@ -234,6 +276,10 @@ function toggleActive(user: Api.User.User) {
 }
 
 function remove(user: Api.User.User) {
+  if (isProtectedAdminUser(user)) {
+    window.$message?.warning('系统管理员账号不能删除');
+    return;
+  }
   window.$dialog?.warning({
     title: '删除用户',
     content: `确认删除用户「${user.display_name}」？账号会被移除，历史记录中的关联人会置空。`,
@@ -243,6 +289,9 @@ function remove(user: Api.User.User) {
       const { error } = await deleteUser(user.id);
       if (error) return;
 
+      checkedRowKeys.value = checkedRowKeys.value.filter(
+        key => String(key) !== String(user.id)
+      );
       window.$message?.success('已删除');
       await refreshAll();
     }
@@ -252,7 +301,11 @@ function remove(user: Api.User.User) {
 async function removeSelected() {
   const ids = checkedRowKeys.value
     .map(id => Number(id))
-    .filter(id => String(id) !== authStore.userInfo.userId);
+    .filter(id => {
+      if (String(id) === authStore.userInfo.userId) return false;
+      const user = allUsers.value.find(item => item.id === Number(id));
+      return !user || !isProtectedAdminUser(user);
+    });
   if (!ids.length) {
     window.$message?.info('没有可删除的账号（当前登录的账号不可删除）');
     return;
@@ -408,11 +461,12 @@ onBeforeUnmount(stopSidebarResize);
             <div class="w-full flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
               <h3 class="m-0 text-14px font-medium text-ink">用户列表</h3>
               <div class="flex flex-wrap items-center gap-6px">
-                <NButton type="primary" size="small" @click="openCreate">
+                <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
                   <template #icon><SvgIcon icon="mdi:account-plus-outline" /></template>
                   新增
                 </NButton>
                 <NButton
+                  v-if="canRemove"
                   size="small"
                   type="error"
                   quaternary
@@ -491,7 +545,7 @@ onBeforeUnmount(stopSidebarResize);
                     <NButton v-if="canReset" size="small" secondary @click="handleReset">
                       清除筛选
                     </NButton>
-                    <NButton v-else size="small" type="primary" @click="openCreate">
+                    <NButton v-else-if="canAdd" size="small" type="primary" @click="openCreate">
                       新增用户
                     </NButton>
                   </div>
@@ -511,8 +565,10 @@ onBeforeUnmount(stopSidebarResize);
       v-model:visible="formVisible"
       :user="editing"
       :is-self="editing ? isSelf(editing) : false"
+      :is-protected-admin="editing ? isProtectedAdminUser(editing) : false"
       :role-options="roleOptions"
       :dept-options="deptOptions"
+      :can-assign-roles="canAssignRoles"
       @saved="refreshAll"
     />
     <UserAuthRoleDialog

@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { ITEM_STATUSES, ITEM_TYPES, colorOf, labelOf } from '@/constants/business';
+import { RECORD_WRITE_MENU_KEYS } from '@/constants/menu-access';
+import { useAuth } from '@/hooks/business/auth';
 import { formatDateTime } from '@/utils/common';
 import { changeItemStatus, deleteItem, fetchItemDetail } from '@/service/api';
 import ItemAttachmentPanel from './modules/item-attachment-panel.vue';
@@ -17,10 +19,12 @@ import ItemWorklogPanel from './modules/item-worklog-panel.vue';
  */
 const route = useRoute();
 const router = useRouter();
+const { hasMenuAccess } = useAuth();
 const { loading, startLoading, endLoading } = useLoading();
 const { bool: formVisible, setTrue: openForm } = useBoolean();
 
 const item = ref<Api.Item.Detail | null>(null);
+const canManageItem = computed(() => hasMenuAccess(RECORD_WRITE_MENU_KEYS));
 
 const itemId = computed(() => Number(route.params.id));
 const statusOptions = ITEM_STATUSES.map(entry => ({ label: entry.label, value: entry.value }));
@@ -124,7 +128,7 @@ onMounted(load);
             </p>
           </div>
 
-          <div class="flex shrink-0 flex-wrap items-center gap-8px">
+          <div v-if="canManageItem" class="flex shrink-0 flex-wrap items-center gap-8px">
             <div class="flex items-center gap-8px rd-8px bg-sunken px-10px py-5px">
               <span class="text-12px text-muted">状态</span>
               <NSelect class="w-120px" :value="item.status" :options="statusOptions" @update:value="changeStatus" />
@@ -188,7 +192,7 @@ onMounted(load);
           </aside>
         </div>
 
-        <ItemFormDialog v-model:visible="formVisible" :item="item" @saved="load" />
+        <ItemFormDialog v-if="canManageItem" v-model:visible="formVisible" :item="item" @saved="load" />
       </template>
     </div>
   </NSpin>

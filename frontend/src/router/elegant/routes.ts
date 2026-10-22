@@ -47,7 +47,8 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'documents',
       i18nKey: 'route.documents',
       hideInMenu: true,
-      activeMenu: 'records_ledger'
+      activeMenu: 'records_ledger',
+      menuKey: 'records_ledger'
     }
   },
   {
@@ -71,7 +72,8 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'inbox',
       i18nKey: 'route.inbox',
       icon: 'mdi:clipboard-text-clock-outline',
-      order: 1
+      order: 1,
+      menuKey: 'inbox'
     }
   },
   {
@@ -83,7 +85,9 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'item',
       i18nKey: 'route.item',
       hideInMenu: true,
-      activeMenu: 'records_ledger'
+      activeMenu: 'records_ledger',
+      menuKey: 'records_ledger',
+      menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'summary_worklogs']
     }
   },
   {
@@ -106,7 +110,8 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'records',
       i18nKey: 'route.records',
       icon: 'mdi:archive-arrow-down-outline',
-      order: 2
+      order: 2,
+      menuKey: 'records'
     },
     children: [
       {
@@ -117,7 +122,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_board',
           i18nKey: 'route.records_board',
           icon: 'mdi:view-column-outline',
-          order: 4
+          order: 4,
+          menuKey: 'records_board'
         }
       },
       {
@@ -128,7 +134,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_ledger',
           i18nKey: 'route.records_ledger',
           icon: 'mdi:notebook-edit-outline',
-          order: 2
+          order: 2,
+          menuKey: 'records_ledger'
         }
       },
       {
@@ -139,7 +146,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_projects',
           i18nKey: 'route.records_projects',
           icon: 'mdi:briefcase-variant-outline',
-          order: 1
+          order: 1,
+          menuKey: 'records_projects'
         }
       },
       {
@@ -150,7 +158,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_search',
           i18nKey: 'route.records_search',
           icon: 'mdi:file-search-outline',
-          order: 3
+          order: 3,
+          menuKey: 'records_search'
         }
       }
     ]
@@ -163,7 +172,8 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'summary',
       i18nKey: 'route.summary',
       icon: 'mdi:chart-box-outline',
-      order: 3
+      order: 3,
+      menuKey: 'summary'
     },
     children: [
       {
@@ -174,7 +184,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'summary_reports',
           i18nKey: 'route.summary_reports',
           icon: 'mdi:calendar-week-outline',
-          order: 1
+          order: 1,
+          menuKey: 'summary_reports'
         }
       },
       {
@@ -185,7 +196,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'summary_worklogs',
           i18nKey: 'route.summary_worklogs',
           icon: 'mdi:clock-edit-outline',
-          order: 2
+          order: 2,
+          menuKey: 'summary_worklogs'
         }
       }
     ]
@@ -198,7 +210,8 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'sys',
       i18nKey: 'route.sys',
       icon: 'mdi:application-cog-outline',
-      order: 4
+      order: 4,
+      menuKey: 'sys'
     },
     children: [
       {
@@ -209,7 +222,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'sys_ai',
           i18nKey: 'route.sys_ai',
           icon: 'mdi:head-cog-outline',
-          order: 6
+          order: 6,
+          menuKey: 'sys_ai'
         }
       },
       {
@@ -221,7 +235,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           i18nKey: 'route.sys_dept',
           icon: 'mdi:sitemap-outline',
           order: 1,
-          roles: ['admin']
+          menuKey: 'sys_dept'
         }
       },
       {
@@ -233,7 +247,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           i18nKey: 'route.sys_menu',
           icon: 'mdi:file-tree-outline',
           order: 4,
-          roles: ['admin']
+          menuKey: 'sys_menu'
         }
       },
       {
@@ -245,7 +259,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           i18nKey: 'route.sys_role',
           icon: 'mdi:shield-account-outline',
           order: 3,
-          roles: ['admin']
+          menuKey: 'sys_role'
         }
       },
       {
@@ -256,7 +270,8 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'sys_tag',
           i18nKey: 'route.sys_tag',
           icon: 'mdi:tag-outline',
-          order: 5
+          order: 5,
+          menuKey: 'sys_tag'
         }
       },
       {
@@ -268,7 +283,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           i18nKey: 'route.sys_user',
           icon: 'mdi:account-multiple-outline',
           order: 2,
-          roles: ['admin']
+          menuKey: 'sys_user'
         }
       }
     ]

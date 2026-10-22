@@ -11,7 +11,6 @@ declare namespace Api {
       route_name: string | null;
       component: string | null;
       query_param: string | null;
-      is_frame: 'Y' | 'N';
       is_cache: 'Y' | 'N';
       menu_type: MenuType;
       visible: '0' | '1';
@@ -33,7 +32,6 @@ declare namespace Api {
       route_name?: string | null;
       component?: string | null;
       query_param?: string | null;
-      is_frame: 'Y' | 'N';
       is_cache: 'Y' | 'N';
       menu_type: MenuType;
       visible: '0' | '1';

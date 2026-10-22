@@ -16,11 +16,11 @@ import WorklogOverview from './modules/worklog-overview.vue';
 
 type WorklogListResponse = FlatResponseData<unknown, Api.Common.PageResult<Api.Worklog.Item>>;
 
-const authStore = useAuthStore();
 const metaStore = useMetaStore();
 const { bool: formVisible, setTrue: openForm } = useBoolean();
 const { removeWorklog } = useWorklogMutations();
 
+const authStore = useAuthStore();
 const currentUserId = Number(authStore.userInfo.userId) || null;
 const currentMonth = dayjs().format('YYYY-MM');
 const month = ref(currentMonth);
@@ -66,7 +66,7 @@ const overviewTitle = computed(() => {
 const totalDaysLabel = computed(() =>
   Number(summary.value?.total_days ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 );
-const scrollX = computed(() => (authStore.isAdmin ? 1040 : 900));
+const scrollX = 1150;
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 
 const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
@@ -83,8 +83,6 @@ const { columns, data, loading, pagination, mobilePagination, getData } = useNai
   immediate: false,
   columns: () =>
     createWorklogColumns({
-      isAdmin: authStore.isAdmin,
-      canWrite: authStore.canWrite,
       rowNumberOf,
       onEdit: openEdit,
       onRemove: remove
@@ -183,10 +181,8 @@ onMounted(() => {
         :month-options="monthOptions"
         :project-options="metaStore.projectOptions"
         :user-options="metaStore.userOptions"
-        :is-admin="authStore.isAdmin"
         :can-reset="canReset"
         :can-export="Boolean(pagination.itemCount)"
-        :can-write="authStore.canWrite"
         @reset="resetFilters"
         @export="exportCsv"
         @create="openCreate"

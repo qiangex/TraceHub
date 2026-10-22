@@ -48,6 +48,9 @@ class Item(Base, TimestampMixin):
     project_id: Mapped[int | None] = mapped_column(
         ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    dept_id: Mapped[int] = mapped_column(
+        ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
 
     # 来源与原文 —— AI 解析的原料，见 docs/design.md 第九节
     source: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -77,6 +80,7 @@ class Item(Base, TimestampMixin):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
 
     project = relationship("Project", back_populates="items", lazy="joined")
+    dept = relationship("Dept", lazy="joined")
     reporter = relationship("User", foreign_keys=[reporter_id], lazy="joined")
     assignee = relationship("User", foreign_keys=[assignee_id], lazy="joined")
     tags = relationship("Tag", secondary=item_tags, lazy="selectin")
@@ -99,6 +103,10 @@ class Item(Base, TimestampMixin):
     def code(self) -> str:
         """对外展示编号，如 TH-128。"""
         return f"TH-{self.id}"
+
+    @property
+    def dept_name(self) -> str | None:
+        return self.dept.dept_name if self.dept else None
 
     @property
     def actual_days(self) -> float:

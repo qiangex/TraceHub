@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24 * 7
 
+    # 首次初始化账号：只在数据库还没有该账号时创建，不参与任何运行时授权。
+    bootstrap_admin_username: str = ""
+    bootstrap_admin_password: str = ""
+    bootstrap_admin_display_name: str = "管理员"
+    bootstrap_admin_role_name: str = "系统管理员"
+
     # 附件
     storage_dir: Path = Path("./data/uploads")
     max_upload_mb: int = 20
@@ -43,6 +49,8 @@ class Settings(BaseSettings):
 
     # 外部系统写入令牌
     ingest_token: str = "dev-ingest-token"
+    # 外部接入写入时间线时归属的账号；留空则使用第一个启用账号
+    integration_actor_username: str = ""
 
     # 日历订阅令牌（只读）。留空则日历订阅入口关闭
     calendar_token: str = ""

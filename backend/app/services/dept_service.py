@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Dept, User
+from app.models import Dept, Item, Project, User, Worklog
 from app.schemas.dept import DeptBrief, DeptCreate, DeptNode, DeptOut, DeptUpdate
 
 
@@ -85,16 +85,25 @@ def build_tree(
     return [make_node(dept) for dept in roots]
 
 
-def build_options(db: Session) -> list[DeptBrief]:
-    """构建启用部门的树选择选项。"""
+def build_options(db: Session, allowed_ids: set[int] | None = None) -> list[DeptBrief]:
+    """构建部门树选项；指定 allowed_ids 时保留这些部门及其祖先路径。"""
     depts = list(
         db.execute(
-            select(Dept).where(Dept.status == "0").order_by(Dept.order_num, Dept.id)
+            select(Dept).order_by(Dept.order_num, Dept.id)
         ).scalars()
     )
     by_id = {dept.id: dept for dept in depts}
+    visible_ids = set(by_id) if allowed_ids is None else set(allowed_ids)
+    if allowed_ids is not None:
+        for dept_id in list(visible_ids):
+            current = by_id.get(dept_id)
+            while current and current.parent_id and current.parent_id in by_id:
+                visible_ids.add(current.parent_id)
+                current = by_id[current.parent_id]
     children: dict[int | None, list[Dept]] = defaultdict(list)
     for dept in depts:
+        if dept.id not in visible_ids:
+            continue
         parent_id = dept.parent_id if dept.parent_id in by_id else None
         children[parent_id].append(dept)
 
@@ -155,6 +164,14 @@ def delete_dept(db: Session, dept: Dept) -> None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先删除该部门下的子部门")
     if db.execute(select(User.id).where(User.dept_id == dept.id).limit(1)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有用户，不能删除")
+    if db.execute(select(Project.id).where(Project.dept_id == dept.id).limit(1)).scalar_one_or_none():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有项目，不能删除")
+    if db.execute(select(Item.id).where(Item.dept_id == dept.id).limit(1)).scalar_one_or_none():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有记录，不能删除")
+    if (
+        db.execute(select(Worklog.id).where(Worklog.dept_id == dept.id).limit(1)).scalar_one_or_none()
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有工时记录，不能删除")
     db.delete(dept)
     db.commit()
 
@@ -198,17 +215,17 @@ def _update_descendant_ancestors(
     old_ancestors: str,
     new_ancestors: str,
 ) -> None:
+    old_prefix = f"{old_ancestors},{dept_id}"
+    new_prefix = f"{new_ancestors},{dept_id}"
     descendants = list(
         db.execute(
             select(Dept).where(
                 or_(
-                    Dept.ancestors == old_ancestors,
-                    Dept.ancestors.like(f"{old_ancestors},%"),
+                    Dept.ancestors == old_prefix,
+                    Dept.ancestors.like(f"{old_prefix},%"),
                 )
             )
         ).scalars()
     )
     for descendant in descendants:
-        if descendant.id == dept_id:
-            continue
-        descendant.ancestors = descendant.ancestors.replace(old_ancestors, new_ancestors, 1)
+        descendant.ancestors = f"{new_prefix}{descendant.ancestors[len(old_prefix):]}"

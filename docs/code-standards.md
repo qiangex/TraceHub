@@ -133,7 +133,8 @@ declare namespace Api {
 - 每个 store 都要暴露 `resetStore()`（登出、切用户时按顺序重置）。
 - 全局共享的字典数据（项目 / 标签 / 成员）放 `meta` store，页面不要各请求一次；
   维护类操作（新增标签、停用成员）之后要 `metaStore.load(true)`，让其他页面拿到新字典。
-- `auth` store 负责登录态、令牌与角色判定（`isAdmin` / `canWrite`），页面不要自己解析 token。
+- `auth` store 只负责登录态、令牌、菜单路由键和按钮权限码；页面不要自己解析 token，
+  也不要把固定账号或固定角色名当成权限判断。用户与角色、角色与菜单全部通过系统管理动态配置。
 
 ### 3.4 路由由目录生成，菜单元信息集中在一处
 
@@ -345,7 +346,9 @@ Vue 模板里裸写属性会编译成空字符串：`<div draggable>` 得到的�
    详情页补 `hideInMenu` 配 `activeMenu`。
 6. **页面骨架**：用 `<PageHeader>` 开一行工具条（`#left` 放上下文、`#actions` 放按钮），
    默认不写 `title`；偶发的新建 / 编辑表单写成 `modules/xxx-form-dialog.vue` 弹窗。
-7. **权限**：需要限制角色就在 meta 上加 `roles`；只读角色靠 `authStore.canWrite` 控制按钮显隐。
+7. **权限**：页面的加载与直接 URL 访问由 `meta.menuKey`（或 `menuKeys`）对应菜单授权控制；
+   按钮显隐和接口校验使用菜单表里的权限码（如 `system:user:add`）。不要把路由写死成 `roles: ['admin']`，
+   首个账号由 `app.bootstrap` 显式创建，之后用户、角色与菜单关系全部在系统管理中动态维护。
 8. **菜单和标签页**：不用管，`src/router/elegant/**` 由 dev/build 自动生成，标签页标题跟着路由走。
    （只有 `activeMenu` 这种字段生成器会沿用旧值，改名后要手动改 `routes.ts`。）
 9. **验证**：`pnpm typecheck && pnpm lint`，再跑第 9 节的浏览器清单。
@@ -364,7 +367,7 @@ backend/app/
 ├─ core/        config / deps（依赖与权限）/ security / time
 ├─ db/          base（Base、TimestampMixin、utcnow）/ session
 ├─ workers/     后台任务
-└─ main.py      FastAPI 入口；另含 seed.py、weekly_report.py 两个可执行模块
+└─ main.py      FastAPI 入口；另含 bootstrap.py、seed.py、weekly_report.py 可执行模块
 ```
 
 调用方向：`api → service → model`，`schemas` 双向用。
@@ -378,8 +381,12 @@ service 里不返回 `Response`、不自己拼路径。
 
 ### 7.1 路由
 
-- 依赖注入统一用 `Annotated`：`DbSession` / `CurrentUser` / `WriterUser` / `AdminUser`，定义在 `core/deps.py`。**不要在函数体里手写角色判断**。
-- 写操作一律用 `WriterUser`（只读角色被拒），管理操作用 `AdminUser`。
+- 依赖注入统一用 `Annotated`：`DbSession` / `CurrentUser`，以及 `require_menu_access()` /
+  `require_permission()` 生成的权限依赖，定义在 `core/deps.py`。**不要在函数体里手写角色判断**。
+- 页面加载、直接 URL 和页面级接口都按 `sys_user_role → sys_role_menu → sys_menu` 判断；
+  按钮级接口按 `sys_menu.perms` 判断。没有管理员账号或内置角色直通，全部权限只来自用户角色与角色菜单关系。
+- 记录、工时、统计、提醒等业务数据统一通过 `core/data_scope.py` 应用角色数据范围，
+  新增业务查询不能只做菜单鉴权而漏掉数据范围。
 - 查询参数写成 `Annotated[int | None, Query(description="...")]`，description 会进 `/docs`，必须写中文说明。
 - 筛选条件多的列表接口，把参数收成一个 `@dataclass` 再用 `Depends` 转换（见 `api/v1/items.py` 的 `ItemFilters`）。
 - 分页统一用 `Page` 容器（`schemas/common.py`），每页上限 200。

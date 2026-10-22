@@ -40,7 +40,6 @@ class Role(Base, TimestampMixin):
     menu_check_strictly: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     dept_check_strictly: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     status: Mapped[str] = mapped_column(String(1), default="0", nullable=False, index=True)
-    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     menus = relationship("Menu", secondary=role_menus, lazy="selectin")

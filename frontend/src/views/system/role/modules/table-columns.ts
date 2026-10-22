@@ -1,9 +1,15 @@
 import { h } from 'vue';
 import { NButton, NSwitch } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import { isProtectedAdminRole } from '@/constants/rbac';
 import { formatDateTime } from '@/utils/common';
 
 interface ColumnActions {
+  canEdit: boolean;
+  canRemove: boolean;
+  canAssign: boolean;
+  canAssignUsers: boolean;
+  hasSelection: boolean;
   onEdit: (row: Api.Role.Role) => void;
   onRemove: (row: Api.Role.Role) => void;
   onToggleStatus: (row: Api.Role.Role) => void;
@@ -11,20 +17,22 @@ interface ColumnActions {
   onAssignUsers: (row: Api.Role.Role) => void;
 }
 
-function isBuiltinAdmin(row: Api.Role.Role) {
-  return row.is_builtin && row.role_key === 'admin';
-}
-
 /** 角色列表列定义：树形业务表不使用装饰图标，操作直接对应权限与用户分配。 */
 export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Role.Role>[] {
+  const hasActions = actions.canEdit || actions.canRemove || actions.canAssign || actions.canAssignUsers;
+
   return [
-    {
-      type: 'selection',
-      width: 44,
-      align: 'center',
-      fixed: 'left',
-      disabled: row => isBuiltinAdmin(row)
-    },
+    ...(actions.hasSelection
+      ? [
+          {
+            type: 'selection' as const,
+            width: 44,
+            align: 'center' as const,
+            fixed: 'left' as const,
+            disabled: (row: Api.Role.Role) => isProtectedAdminRole(row.role_key)
+          }
+        ]
+      : []),
     {
       title: '角色名称',
       key: 'role_name',
@@ -67,8 +75,14 @@ export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       render: row =>
         h(NSwitch, {
           value: row.status === '0',
-          disabled: isBuiltinAdmin(row),
+          disabled: !actions.canEdit || isProtectedAdminRole(row.role_key),
           size: 'small',
+          title: isProtectedAdminRole(row.role_key) ? '系统管理员角色不能停用' : undefined,
+          'aria-label': isProtectedAdminRole(row.role_key)
+            ? '系统管理员角色不能停用'
+            : row.status === '0'
+              ? '停用角色'
+              : '启用角色',
           onUpdateValue: () => actions.onToggleStatus(row)
         })
     },
@@ -80,64 +94,79 @@ export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       titleAlign: 'center',
       render: row => h('span', { class: 'tabular-nums' }, formatDateTime(row.created_at))
     },
-    {
-      title: '操作',
-      key: 'actions',
-      minWidth: 220,
-      align: 'center',
-      titleAlign: 'center',
-      fixed: 'right',
-      render: row =>
-        h('div', { class: 'flex justify-center gap-2px' }, [
-          h(
-            NButton,
-            {
-              size: 'small',
-              type: 'primary',
-              quaternary: true,
-              title: '分配权限',
-              'aria-label': '分配权限',
-              onClick: () => actions.onAssignPermission(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:shield-key-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              disabled: isBuiltinAdmin(row),
-              title: isBuiltinAdmin(row) ? '超级管理员角色不支持分配用户' : '分配用户',
-              'aria-label': '分配用户',
-              onClick: () => actions.onAssignUsers(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:account-group-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              title: '编辑',
-              'aria-label': '编辑',
-              onClick: () => actions.onEdit(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              type: 'error',
-              disabled: isBuiltinAdmin(row),
-              title: isBuiltinAdmin(row) ? '超级管理员角色不能删除' : '删除',
-              'aria-label': '删除',
-              onClick: () => actions.onRemove(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-          )
-        ])
-    }
+    ...(hasActions
+      ? [
+          {
+            title: '操作',
+            key: 'actions',
+            minWidth: 220,
+            align: 'center' as const,
+            titleAlign: 'center' as const,
+            fixed: 'right' as const,
+            render: (row: Api.Role.Role) =>
+              h('div', { class: 'flex justify-center gap-2px' }, [
+                actions.canAssign
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        type: 'primary',
+                        quaternary: true,
+                        title: '分配权限',
+                        'aria-label': '分配权限',
+                        onClick: () => actions.onAssignPermission(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:shield-key-outline' }) }
+                    )
+                  : null,
+                actions.canAssignUsers
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        title: '分配用户',
+                        'aria-label': '分配用户',
+                        onClick: () => actions.onAssignUsers(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:account-group-outline' }) }
+                    )
+                  : null,
+                actions.canEdit
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        title: '编辑',
+                        'aria-label': '编辑',
+                        onClick: () => actions.onEdit(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
+                    )
+                  : null,
+                actions.canRemove
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        type: 'error',
+                        disabled: isProtectedAdminRole(row.role_key),
+                        title: isProtectedAdminRole(row.role_key)
+                          ? '系统管理员角色不能删除'
+                          : '删除',
+                        'aria-label': isProtectedAdminRole(row.role_key)
+                          ? '系统管理员角色不能删除'
+                          : '删除',
+                        onClick: () => actions.onRemove(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
+                    )
+                  : null
+              ])
+          }
+        ]
+      : [])
   ];
 }

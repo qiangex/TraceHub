@@ -3,6 +3,9 @@ import { NButton, NSwitch } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 
 interface ColumnActions {
+  canAdd: boolean;
+  canEdit: boolean;
+  canRemove: boolean;
   onAddChild: (row: Api.Menu.Node) => void;
   onEdit: (row: Api.Menu.Node) => void;
   onRemove: (row: Api.Menu.Node) => void;
@@ -35,6 +38,8 @@ const fallbackIcons: Record<Api.Menu.MenuType, string> = {
 
 /** 菜单树表格列定义：菜单名称与树的展开入口保持同一行，状态用开关快速启停。 */
 export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Menu.Node>[] {
+  const hasActions = actions.canAdd || actions.canEdit || actions.canRemove;
+
   return [
     {
       title: '菜单名称',
@@ -119,56 +124,67 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       render: row =>
         h(NSwitch, {
           value: row.status === '0',
+          disabled: !actions.canEdit,
           size: 'small',
-          'aria-label': row.status === '0' ? '停用菜单' : '启用菜单',
+          'aria-label': !actions.canEdit ? '没有菜单修改权限' : row.status === '0' ? '停用菜单' : '启用菜单',
           onUpdateValue: () => actions.onToggleStatus(row)
         })
     },
-    {
-      title: '操作',
-      key: 'actions',
-      minWidth: 160,
-      align: 'center',
-      titleAlign: 'center',
-      fixed: 'right',
-      render: row =>
-        h('div', { class: 'flex justify-center gap-2px' }, [
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              disabled: row.menu_type === 'F',
-              title: row.menu_type === 'F' ? '按钮不能添加子项' : '新增子项',
-              'aria-label': '新增子项',
-              onClick: () => actions.onAddChild(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:plus' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              title: '编辑',
-              'aria-label': '编辑',
-              onClick: () => actions.onEdit(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              type: 'error',
-              title: '删除',
-              'aria-label': '删除',
-              onClick: () => actions.onRemove(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-          )
-        ])
-    }
+    ...(hasActions
+      ? [
+          {
+            title: '操作',
+            key: 'actions',
+            minWidth: 160,
+            align: 'center' as const,
+            titleAlign: 'center' as const,
+            fixed: 'right' as const,
+            render: (row: Api.Menu.Node) =>
+              h('div', { class: 'flex justify-center gap-2px' }, [
+                actions.canAdd
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        disabled: row.menu_type === 'F',
+                        title: row.menu_type === 'F' ? '按钮不能添加子项' : '新增子项',
+                        'aria-label': '新增子项',
+                        onClick: () => actions.onAddChild(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:plus' }) }
+                    )
+                  : null,
+                actions.canEdit
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        title: '编辑',
+                        'aria-label': '编辑',
+                        onClick: () => actions.onEdit(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
+                    )
+                  : null,
+                actions.canRemove
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        type: 'error',
+                        title: '删除',
+                        'aria-label': '删除',
+                        onClick: () => actions.onRemove(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
+                    )
+                  : null
+              ])
+          }
+        ]
+      : [])
   ];
 }

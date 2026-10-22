@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, Query
 from fastapi import status as http_status
 from fastapi.responses import Response
 
-from app.core.deps import CurrentUser, DbSession, WriterUser
+from app.core.data_scope import resolve_data_scope
+from app.core.deps import DbSession, require_menu_access
+from app.models import User
 from app.schemas.common import Page
 from app.schemas.worklog import (
     WorklogCreate,
@@ -21,6 +23,16 @@ from app.services import worklog_service
 from app.services.worklog_service import WorklogFilters
 
 router = APIRouter(prefix="/worklogs", tags=["工时"])
+
+WORKLOG_READ_MENUS = (
+    "summary_worklogs",
+    "summary_reports",
+    "records_ledger",
+    "records_board",
+    "records_search",
+    "inbox",
+)
+WORKLOG_WRITE_MENUS = ("summary_worklogs", "records_ledger", "records_board", "inbox")
 
 
 def worklog_filters(
@@ -52,12 +64,18 @@ PageSizeParam = Annotated[int, Query(ge=1, le=200, alias="pageSize")]
 @router.get("", response_model=Page[WorklogOut], summary="报工明细")
 def list_worklogs(
     db: DbSession,
-    _: CurrentUser,
+    user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
     filters: FiltersDep,
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
 ):
-    worklogs, total = worklog_service.list_worklogs(db, filters, page=page, page_size=page_size)
+    worklogs, total = worklog_service.list_worklogs(
+        db,
+        filters,
+        page=page,
+        page_size=page_size,
+        data_scope=resolve_data_scope(db, user),
+    )
     return Page[WorklogOut](
         items=[WorklogOut.model_validate(worklog) for worklog in worklogs],
         total=total,
@@ -68,24 +86,43 @@ def list_worklogs(
 
 # 注意：静态路径必须声明在 /{worklog_id} 之前，否则会被当成 ID 解析。
 @router.get("/summary", response_model=WorklogSummaryOut, summary="按月份 / 人 / 项目汇总")
-def worklog_summary(db: DbSession, _: CurrentUser, filters: FiltersDep):
-    return WorklogSummaryOut.model_validate(worklog_service.summary(db, filters))
+def worklog_summary(
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
+    filters: FiltersDep,
+):
+    return WorklogSummaryOut.model_validate(
+        worklog_service.summary(db, filters, data_scope=resolve_data_scope(db, user))
+    )
 
 
 @router.get("/report", response_model=WorklogReportOut, summary="生成上报清单")
 def worklog_report(
     db: DbSession,
-    _: CurrentUser,
+    user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
     filters: FiltersDep,
     title: Annotated[str | None, Query(description="清单标题，不传按月份自动生成")] = None,
 ):
     start, end = worklog_service.period_bounds(filters.date_from, filters.date_to, filters.month)
-    return WorklogReportOut.model_validate(worklog_service.report(db, filters, start=start, end=end, title=title))
+    return WorklogReportOut.model_validate(
+        worklog_service.report(
+            db,
+            filters,
+            start=start,
+            end=end,
+            title=title,
+            data_scope=resolve_data_scope(db, user),
+        )
+    )
 
 
 @router.get("/export", summary="导出报工 CSV")
-def export_worklogs(db: DbSession, _: CurrentUser, filters: FiltersDep) -> Response:
-    worklogs = worklog_service.fetch_all(db, filters)
+def export_worklogs(
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
+    filters: FiltersDep,
+) -> Response:
+    worklogs = worklog_service.fetch_all(db, filters, data_scope=resolve_data_scope(db, user))
     name = worklog_service.csv_filename()
     return Response(
         content=worklog_service.to_csv(worklogs),
@@ -98,16 +135,43 @@ def export_worklogs(db: DbSession, _: CurrentUser, filters: FiltersDep) -> Respo
 
 
 @router.post("", response_model=WorklogOut, status_code=http_status.HTTP_201_CREATED, summary="新增报工")
-def create_worklog(payload: WorklogCreate, db: DbSession, actor: WriterUser):
-    return WorklogOut.model_validate(worklog_service.create_worklog(db, payload, actor))
+def create_worklog(
+    payload: WorklogCreate,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*WORKLOG_WRITE_MENUS))],
+):
+    return WorklogOut.model_validate(
+        worklog_service.create_worklog(
+            db,
+            payload,
+            actor,
+            data_scope=resolve_data_scope(db, actor),
+        )
+    )
 
 
 @router.patch("/{worklog_id}", response_model=WorklogOut, summary="修改报工")
-def update_worklog(worklog_id: int, payload: WorklogUpdate, db: DbSession, actor: WriterUser):
-    worklog = worklog_service.get_worklog(db, worklog_id)
-    return WorklogOut.model_validate(worklog_service.update_worklog(db, worklog, payload, actor))
+def update_worklog(
+    worklog_id: int,
+    payload: WorklogUpdate,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*WORKLOG_WRITE_MENUS))],
+):
+    data_scope = resolve_data_scope(db, actor)
+    worklog = worklog_service.get_worklog(db, worklog_id, data_scope=data_scope)
+    return WorklogOut.model_validate(
+        worklog_service.update_worklog(db, worklog, payload, actor, data_scope=data_scope)
+    )
 
 
 @router.delete("/{worklog_id}", status_code=http_status.HTTP_204_NO_CONTENT, summary="删除报工")
-def delete_worklog(worklog_id: int, db: DbSession, _: WriterUser) -> None:
-    worklog_service.delete_worklog(db, worklog_service.get_worklog(db, worklog_id))
+def delete_worklog(
+    worklog_id: int,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*WORKLOG_WRITE_MENUS))],
+) -> None:
+    data_scope = resolve_data_scope(db, actor)
+    worklog_service.delete_worklog(
+        db,
+        worklog_service.get_worklog(db, worklog_id, data_scope=data_scope),
+    )

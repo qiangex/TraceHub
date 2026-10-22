@@ -30,14 +30,11 @@ const form = reactive({
 });
 
 const rules: FormRules = {
-  dept_name: [
-    { required: true, message: '部门名称不能为空', trigger: ['blur', 'change'] },
-    {
-      validator: (_rule, value: string) =>
-        value?.trim() ? true : new Error('部门名称不能为空'),
-      trigger: ['blur', 'change']
-    }
-  ],
+  dept_name: {
+    validator: (_rule, value: string) =>
+      value?.trim() ? true : new Error('部门名称不能为空'),
+    trigger: ['blur', 'change']
+  },
   order_num: { type: 'number', required: true, message: '显示顺序不能为空', trigger: ['blur', 'change'] },
   phone_number: [
     {
@@ -51,7 +48,6 @@ const rules: FormRules = {
 };
 
 const isEdit = computed(() => Boolean(props.dept));
-const isRootDept = computed(() => isEdit.value && props.dept?.parent_id === null);
 
 /** 编辑时排除当前部门及其子树，避免把部门挂到自己下面。 */
 const excludedIds = computed(() => {
@@ -77,7 +73,11 @@ const deptSelectOptions = computed(() => {
 });
 
 const leaderOptions = computed(() =>
-  props.userOptions.map(user => ({ label: `${user.display_name}（${user.username}）`, value: user.id }))
+  props.userOptions.map(user => ({
+    label: `${user.display_name}（${user.username}）${user.is_active ? '' : '（已停用）'}`,
+    value: user.id,
+    disabled: !user.is_active && user.id !== form.leader_id
+  }))
 );
 
 watch(visible, open => {
@@ -101,6 +101,7 @@ function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
     return {
       label: node.dept_name,
       key: node.id,
+      disabled: node.status === '1' && node.id !== form.parent_id,
       ...(children.length ? { children } : {})
     };
   });
@@ -167,13 +168,13 @@ async function submit() {
   >
     <NForm ref="formRef" :model="form" :rules="rules" label-placement="top">
       <div class="grid gap-x-14px sm:grid-cols-2">
-        <NFormItem v-if="!isRootDept" class="sm:col-span-2" label="上级部门" path="parent_id">
+        <NFormItem class="sm:col-span-2" label="上级部门" path="parent_id">
           <NTreeSelect
             v-model:value="form.parent_id"
             :options="deptSelectOptions"
             clearable
             filterable
-            placeholder="根部门"
+            placeholder="请选择上级部门"
           />
         </NFormItem>
         <NFormItem label="部门名称" path="dept_name" required>

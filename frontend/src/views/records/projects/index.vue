@@ -53,6 +53,7 @@ const visible = computed(() => {
 async function load() {
   startLoading();
   try {
+    await metaStore.load();
     const [summaryRes, projectRes] = await Promise.all([fetchProjectSummary(), fetchProjects()]);
 
     summaries.value = summaryRes.data ?? [];

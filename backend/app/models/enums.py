@@ -30,12 +30,6 @@ class Priority(StrEnum):
     LOW = "low"
 
 
-class UserRole(StrEnum):
-    ADMIN = "admin"
-    MEMBER = "member"
-    VIEWER = "viewer"
-
-
 class MenuType(StrEnum):
     """菜单类型：目录 M、页面 C、按钮 F。"""
 

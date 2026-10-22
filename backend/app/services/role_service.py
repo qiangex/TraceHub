@@ -7,8 +7,18 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
+from app.core.permissions import PROTECTED_ADMIN_ROLE_KEY, PROTECTED_ADMIN_USERNAME
 from app.models import Dept, Menu, Role, User, user_roles
-from app.schemas.role import RoleBrief, RoleCreate, RoleDetail, RoleOut, RoleUpdate
+from app.schemas.menu import MenuNode
+from app.schemas.role import (
+    RoleBrief,
+    RoleCreate,
+    RoleDetail,
+    RoleOut,
+    RolePermissionUpdate,
+    RoleUpdate,
+)
+from app.services import menu_service
 
 
 def list_roles(
@@ -32,9 +42,14 @@ def list_roles(
 
 
 def list_role_options(db: Session) -> list[RoleBrief]:
-    """返回启用角色，供用户表单选择。"""
-    roles = db.execute(select(Role).where(Role.status == "0").order_by(Role.role_sort, Role.id)).scalars()
+    """返回全部角色，停用角色仍可保留或预分配，但不产生权限。"""
+    roles = db.execute(select(Role).order_by(Role.role_sort, Role.id)).scalars()
     return [RoleBrief.model_validate(role) for role in roles]
+
+
+def list_role_menu_options(db: Session) -> list[MenuNode]:
+    """角色权限分配专用的菜单树，不要求额外的菜单管理查看权限。"""
+    return menu_service.build_tree(db)
 
 
 def get_role(db: Session, role_id: int) -> Role:
@@ -52,10 +67,7 @@ def get_role_detail(db: Session, role: Role) -> RoleDetail:
 
 
 def create_role(db: Session, payload: RoleCreate) -> Role:
-    data = payload.model_dump(exclude={"menu_ids", "dept_ids"})
-    role = Role(role_key=_generate_role_key(db), **data)
-    role.menus = _load_menus(db, payload.menu_ids)
-    role.depts = _load_depts(db, payload.dept_ids)
+    role = Role(role_key=generate_role_key(db), **payload.model_dump())
     db.add(role)
     db.commit()
     db.refresh(role)
@@ -64,27 +76,21 @@ def create_role(db: Session, payload: RoleCreate) -> Role:
 
 def update_role(db: Session, role: Role, payload: RoleUpdate) -> Role:
     data = payload.model_dump(exclude_unset=True)
-    menu_ids = data.pop("menu_ids", None)
-    dept_ids = data.pop("dept_ids", None)
-
-    next_status = data.get("status", role.status)
-    if role.is_builtin and role.role_key == "admin":
-        if next_status != "0":
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="内置管理员角色不能停用")
+    if role.role_key == PROTECTED_ADMIN_ROLE_KEY and data.get("status") == "1":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="系统管理员角色不能停用",
+        )
 
     for field_name, value in data.items():
         setattr(role, field_name, value)
-    if menu_ids is not None:
-        role.menus = _load_menus(db, menu_ids)
-    if dept_ids is not None:
-        role.depts = _load_depts(db, dept_ids)
 
     db.commit()
     db.refresh(role)
     return role
 
 
-def _generate_role_key(db: Session) -> str:
+def generate_role_key(db: Session) -> str:
     """生成 5 或 6 位小写字母的随机权限字符。"""
     for _ in range(100):
         length = 5 + secrets.randbelow(2)
@@ -96,19 +102,22 @@ def _generate_role_key(db: Session) -> str:
 
 
 def delete_role(db: Session, role: Role) -> None:
-    if role.is_builtin and role.role_key == "admin":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="超级管理员角色不能删除")
-    assigned = db.execute(
-        select(user_roles.c.user_id).where(user_roles.c.role_id == role.id).limit(1)
-    ).scalar_one_or_none()
-    if assigned is not None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该角色已分配给用户，不能删除")
+    if role.role_key == PROTECTED_ADMIN_ROLE_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="系统管理员角色不能删除",
+        )
     db.delete(role)
     db.commit()
 
 
-def assign_role_menus(db: Session, role: Role, menu_ids: list[int]) -> RoleDetail:
-    role.menus = _load_menus(db, menu_ids)
+def assign_role_permissions(db: Session, role: Role, payload: RolePermissionUpdate) -> RoleDetail:
+    """在一次事务内更新角色的菜单权限与数据权限。"""
+    role.data_scope = payload.data_scope
+    role.menu_check_strictly = payload.menu_check_strictly
+    role.dept_check_strictly = payload.dept_check_strictly
+    role.menus = _load_menus(db, payload.menu_ids)
+    role.depts = _load_depts(db, payload.dept_ids)
     db.commit()
     db.refresh(role)
     return get_role_detail(db, role)
@@ -132,12 +141,6 @@ def list_role_user_options(db: Session) -> list[User]:
 
 def set_role_users(db: Session, role: Role, user_ids: list[int]) -> list[User]:
     """用完整用户集合替换角色成员，分配与取消授权在同一个事务内完成。"""
-    if role.is_builtin and role.role_key == "admin":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="内置管理员角色的用户不可调整",
-        )
-
     selected_ids = set(user_ids)
     if selected_ids:
         existing_users = list(db.execute(select(User).where(User.id.in_(selected_ids))).scalars())
@@ -154,6 +157,14 @@ def set_role_users(db: Session, role: Role, user_ids: list[int]) -> list[User]:
     )
     remove_ids = assigned_ids - selected_ids
     add_ids = selected_ids - assigned_ids
+    protected_admin_id = db.execute(
+        select(User.id).where(User.username == PROTECTED_ADMIN_USERNAME)
+    ).scalar_one_or_none()
+    if role.role_key == PROTECTED_ADMIN_ROLE_KEY and protected_admin_id in remove_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="系统管理员账号不能移除系统管理员角色",
+        )
 
     if remove_ids:
         db.execute(
@@ -179,7 +190,19 @@ def _load_menus(db: Session, menu_ids: list[int]) -> list[Menu]:
     menus = list(db.execute(select(Menu).where(Menu.id.in_(unique_ids))).scalars())
     if len(menus) != len(unique_ids):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="包含不存在的菜单")
-    return menus
+
+    # 页面或按钮权限自动补齐父目录，避免角色出现“有子项但侧栏无入口”的断链配置。
+    all_menus = {menu.id: menu for menu in db.execute(select(Menu)).scalars()}
+    expanded_ids = set(unique_ids)
+
+    for menu in menus:
+        parent_id = menu.parent_id
+        while parent_id:
+            expanded_ids.add(parent_id)
+            parent = all_menus.get(parent_id)
+            parent_id = parent.parent_id if parent else None
+
+    return [all_menus[menu_id] for menu_id in sorted(expanded_ids)]
 
 
 def _load_depts(db: Session, dept_ids: list[int]) -> list[Dept]:
@@ -190,20 +213,3 @@ def _load_depts(db: Session, dept_ids: list[int]) -> list[Dept]:
     if len(depts) != len(unique_ids):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="包含不存在的部门")
     return depts
-
-
-def count_active_admins(db: Session, exclude_user_id: int | None = None) -> int:
-    """统计启用中的管理员。"""
-    stmt = (
-        select(func.count(func.distinct(User.id)))
-        .outerjoin(user_roles, user_roles.c.user_id == User.id)
-        .outerjoin(Role, Role.id == user_roles.c.role_id)
-        .where(
-            User.is_active.is_(True),
-            Role.role_key == "admin",
-            Role.status == "0",
-        )
-    )
-    if exclude_user_id is not None:
-        stmt = stmt.where(User.id != exclude_user_id)
-    return int(db.execute(stmt).scalar_one())

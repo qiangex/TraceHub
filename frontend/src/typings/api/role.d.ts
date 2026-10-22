@@ -9,7 +9,6 @@ declare namespace Api {
       menu_check_strictly: boolean;
       dept_check_strictly: boolean;
       status: '0' | '1';
-      is_builtin: boolean;
       remark: string | null;
       user_count: number;
       created_at: string;
@@ -25,21 +24,30 @@ declare namespace Api {
       id: number;
       role_name: string;
       role_key: string;
+      status: '0' | '1';
     }
 
     interface CreatePayload {
       role_name: string;
       role_sort: number;
-      data_scope?: string;
-      menu_check_strictly?: boolean;
-      dept_check_strictly?: boolean;
       status: '0' | '1';
       remark?: string | null;
-      menu_ids?: number[];
-      dept_ids?: number[];
     }
 
-    type UpdatePayload = Partial<CreatePayload>;
+    interface UpdatePayload {
+      role_name?: string;
+      role_sort?: number;
+      status?: '0' | '1';
+      remark?: string | null;
+    }
+
+    interface PermissionUpdatePayload {
+      data_scope: string;
+      menu_check_strictly: boolean;
+      dept_check_strictly: boolean;
+      menu_ids: number[];
+      dept_ids: number[];
+    }
 
     interface UserUpdatePayload {
       user_ids: number[];

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { RECORD_WRITE_MENU_KEYS } from '@/constants/menu-access';
+import { useAuth } from '@/hooks/business/auth';
 import { createItemLog, summarizeItem } from '@/service/api';
-import { useAuthStore } from '@/store/modules/auth';
 
 defineOptions({
   name: 'ItemLogPanel'
@@ -12,7 +13,8 @@ const props = defineProps<{ itemId: number; logs?: Api.Item.Log[] }>();
 
 const emit = defineEmits<{ changed: [] }>();
 
-const authStore = useAuthStore();
+const { hasMenuAccess } = useAuth();
+const canManageLogs = computed(() => hasMenuAccess(RECORD_WRITE_MENU_KEYS));
 
 const comment = ref('');
 const submitting = ref(false);
@@ -74,7 +76,7 @@ async function summarize() {
       <p class="m-0 text-13px leading-relaxed whitespace-pre-wrap">{{ summary }}</p>
     </NAlert>
 
-    <div v-if="authStore.canWrite" class="mb-14px rd-8px bg-sunken p-12px">
+    <div v-if="canManageLogs" class="mb-14px rd-8px bg-sunken p-12px">
       <NInput
         v-model:value="comment"
         type="textarea"

@@ -4,14 +4,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.deps import CurrentUser, DbSession, require_permission
+from app.core.deps import DbSession, require_menu_access, require_permission
 from app.models import User
+from app.schemas.menu import MenuNode
 from app.schemas.role import (
     RoleBrief,
     RoleCreate,
     RoleDetail,
-    RoleMenuUpdate,
     RoleOut,
+    RolePermissionUpdate,
     RoleUpdate,
     RoleUserUpdate,
 )
@@ -32,8 +33,19 @@ def list_roles(
 
 
 @router.get("/options", response_model=list[RoleBrief], summary="角色下拉选项")
-def role_options(db: DbSession, _: CurrentUser) -> list[RoleBrief]:
+def role_options(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_user"))],
+) -> list[RoleBrief]:
     return role_service.list_role_options(db)
+
+
+@router.get("/menu-options", response_model=list[MenuNode], summary="角色权限分配菜单树")
+def role_menu_options(
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("system:role:assign"))],
+) -> list[MenuNode]:
+    return role_service.list_role_menu_options(db)
 
 
 @router.get("/{role_id}", response_model=RoleDetail, summary="角色详情")
@@ -65,21 +77,22 @@ def update_role(
     return role_service.get_role_detail(db, role_service.update_role(db, role, payload))
 
 
-@router.put("/{role_id}/menus", response_model=RoleDetail, summary="分配角色权限")
-def assign_role_menus(
+@router.put("/{role_id}/permissions", response_model=RoleDetail, summary="分配角色权限")
+def assign_role_permissions(
     role_id: int,
-    payload: RoleMenuUpdate,
+    payload: RolePermissionUpdate,
     db: DbSession,
     _: Annotated[User, Depends(require_permission("system:role:assign"))],
 ) -> RoleDetail:
-    return role_service.assign_role_menus(db, role_service.get_role(db, role_id), payload.menu_ids)
+    role = role_service.get_role(db, role_id)
+    return role_service.assign_role_permissions(db, role, payload)
 
 
 @router.get("/{role_id}/users", response_model=list[UserOut], summary="角色用户列表")
 def list_role_users(
     role_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:role:assign"))],
+    _: Annotated[User, Depends(require_permission("system:role:member"))],
 ) -> list[UserOut]:
     role = role_service.get_role(db, role_id)
     return [UserOut.model_validate(user) for user in role_service.list_role_users(db, role)]
@@ -89,7 +102,7 @@ def list_role_users(
 def role_user_options(
     role_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:role:assign"))],
+    _: Annotated[User, Depends(require_permission("system:role:member"))],
 ) -> list[UserOut]:
     role_service.get_role(db, role_id)
     return [UserOut.model_validate(user) for user in role_service.list_role_user_options(db)]
@@ -100,7 +113,7 @@ def update_role_users(
     role_id: int,
     payload: RoleUserUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:role:assign"))],
+    _: Annotated[User, Depends(require_permission("system:role:member"))],
 ) -> list[UserOut]:
     role = role_service.get_role(db, role_id)
     users = role_service.set_role_users(db, role, payload.user_ids)

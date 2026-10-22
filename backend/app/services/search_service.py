@@ -3,6 +3,7 @@
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.data_scope import DataScope, apply_item_scope, apply_project_scope
 from app.models import Item, Project, Tag
 from app.services.item_service import ItemFilters, list_items
 
@@ -22,18 +23,34 @@ def highlight(text: str | None, keyword: str, window: int = 60) -> str | None:
     return f"{prefix}{text[start:end]}{suffix}"
 
 
-def search(db: Session, keyword: str, limit: int = 20) -> dict:
+def search(
+    db: Session,
+    keyword: str,
+    limit: int = 20,
+    data_scope: DataScope | None = None,
+) -> dict:
     keyword = keyword.strip()
     if not keyword:
         return {"items": [], "projects": [], "tags": [], "total": 0}
 
     item_filters = ItemFilters(q=keyword, sort="-last_activity_at")
-    items, total = list_items(db, item_filters, page=1, page_size=limit)
+    items, total = list_items(
+        db,
+        item_filters,
+        page=1,
+        page_size=limit,
+        data_scope=data_scope,
+    )
 
     pattern = f"%{keyword}%"
     projects = list(
         db.execute(
-            select(Project).where(or_(Project.name.ilike(pattern), Project.description.ilike(pattern))).limit(limit)
+            apply_project_scope(
+                select(Project).where(
+                    or_(Project.name.ilike(pattern), Project.description.ilike(pattern))
+                ),
+                data_scope,
+            ).limit(limit)
         ).scalars()
     )
     tags = list(db.execute(select(Tag).where(Tag.name.ilike(pattern)).limit(limit)).scalars())
@@ -58,6 +75,7 @@ def similar_items(
     project_id: int | None = None,
     limit: int = 5,
     threshold: float = 0.45,
+    data_scope: DataScope | None = None,
 ) -> list[dict]:
     """相似记录查重。
 
@@ -66,7 +84,7 @@ def similar_items(
     """
     from difflib import SequenceMatcher
 
-    stmt = select(Item).where(Item.deleted_at.is_(None))
+    stmt = apply_item_scope(select(Item).where(Item.deleted_at.is_(None)), data_scope)
     if project_id:
         stmt = stmt.where(Item.project_id == project_id)
     if exclude_id:

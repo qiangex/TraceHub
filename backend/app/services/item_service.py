@@ -7,9 +7,17 @@ from fastapi import HTTPException, status
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.data_scope import (
+    DataScope,
+    apply_item_scope,
+    apply_project_scope,
+    assignable_dept_ids,
+    can_access_user,
+    default_business_dept_id,
+)
 from app.core.time import local_today
 from app.db.base import utcnow
-from app.models import Item, ItemStatus, LogKind, Priority, Project, Tag, UpdateLog, User
+from app.models import Dept, Item, ItemStatus, LogKind, Priority, Project, Tag, UpdateLog, User
 from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, PRIORITY_LABELS
 from app.schemas.item import ItemBatchRequest, ItemCreate, ItemUpdate
 from app.services import ticket_sync
@@ -42,7 +50,13 @@ class ItemFilters:
     sort: str = "-updated_at"
 
 
-def apply_filters(stmt: Select, filters: ItemFilters, stale_days: int = STALE_DAYS_DEFAULT) -> Select:
+def apply_filters(
+    stmt: Select,
+    filters: ItemFilters,
+    stale_days: int = STALE_DAYS_DEFAULT,
+    data_scope: DataScope | None = None,
+) -> Select:
+    stmt = apply_item_scope(stmt, data_scope)
     if filters.deleted is True:
         # 回收站视图：只看已删除的
         stmt = stmt.where(Item.deleted_at.is_not(None))
@@ -133,19 +147,34 @@ def apply_sort(stmt: Select, sort: str) -> Select:
     return stmt.order_by(order, Item.id.desc())
 
 
-def list_items(db: Session, filters: ItemFilters, page: int = 1, page_size: int = 20) -> tuple[list[Item], int]:
-    count_stmt = apply_filters(select(func.count(Item.id.distinct())).select_from(Item), filters)
+def list_items(
+    db: Session,
+    filters: ItemFilters,
+    page: int = 1,
+    page_size: int = 20,
+    data_scope: DataScope | None = None,
+) -> tuple[list[Item], int]:
+    count_stmt = apply_filters(
+        select(func.count(Item.id.distinct())).select_from(Item),
+        filters,
+        data_scope=data_scope,
+    )
     total = db.execute(count_stmt).scalar_one()
 
-    stmt = apply_filters(select(Item), filters)
+    stmt = apply_filters(select(Item), filters, data_scope=data_scope)
     stmt = apply_sort(stmt, filters.sort)
     stmt = stmt.options(selectinload(Item.tags))
     stmt = stmt.offset((page - 1) * page_size).limit(page_size)
     return list(db.execute(stmt).unique().scalars()), total
 
 
-def get_item(db: Session, item_id: int, include_deleted: bool = False) -> Item:
-    stmt = select(Item).where(Item.id == item_id)
+def get_item(
+    db: Session,
+    item_id: int,
+    include_deleted: bool = False,
+    data_scope: DataScope | None = None,
+) -> Item:
+    stmt = apply_item_scope(select(Item).where(Item.id == item_id), data_scope)
     if not include_deleted:
         stmt = stmt.where(Item.deleted_at.is_(None))
     item = db.execute(stmt).unique().scalar_one_or_none()
@@ -164,12 +193,27 @@ def _resolve_tags(db: Session, tag_ids: list[int]) -> list[Tag]:
     return tags
 
 
-def create_item(db: Session, payload: ItemCreate, actor: User) -> Item:
-    ensure_project(db, payload.project_id)
-    ensure_assignee(db, payload.assignee_id)
+def create_item(
+    db: Session,
+    payload: ItemCreate,
+    actor: User,
+    data_scope: DataScope | None = None,
+) -> Item:
+    project = ensure_project(db, payload.project_id, data_scope=data_scope)
+    reporter = ensure_assignee(db, payload.reporter_id, data_scope=data_scope) if payload.reporter_id else actor
+    ensure_assignee(db, payload.assignee_id, data_scope=data_scope)
+    dept_id = _resolve_item_dept_id(
+        db,
+        actor,
+        data_scope,
+        payload.dept_id,
+        project=project,
+        reporter=reporter,
+    )
 
-    data = payload.model_dump(exclude={"tag_ids"})
+    data = payload.model_dump(exclude={"tag_ids", "dept_id"})
     item = Item(**data)
+    item.dept_id = dept_id
     if item.reporter_id is None:
         item.reporter_id = actor.id
     item.last_activity_at = utcnow()
@@ -201,6 +245,7 @@ TRACKED_FIELDS = (
     "type",
     "description",
     "project_id",
+    "dept_id",
     "source",
     "raw_text",
     "reporter_id",
@@ -217,6 +262,7 @@ FIELD_LABELS = {
     "type": "类型",
     "description": "描述",
     "project_id": "项目",
+    "dept_id": "归属部门",
     "source": "来源",
     "raw_text": "原文",
     "reporter_id": "提出人",
@@ -239,16 +285,27 @@ def _notify_external(db: Session, item: Item, event: str) -> None:
     ticket_sync.notify(db, item, event=event)
 
 
-def update_item(db: Session, item: Item, payload: ItemUpdate, actor: User) -> Item:
+def update_item(
+    db: Session,
+    item: Item,
+    payload: ItemUpdate,
+    actor: User,
+    data_scope: DataScope | None = None,
+) -> Item:
     changes: list[str] = []
     data = payload.model_dump(exclude_unset=True, exclude={"tag_ids", "status"})
 
+    project = None
     if "project_id" in data:
-        ensure_project(db, data["project_id"])
+        project = ensure_project(db, data["project_id"], data_scope=data_scope)
     if "assignee_id" in data:
-        ensure_assignee(db, data["assignee_id"])
+        ensure_assignee(db, data["assignee_id"], data_scope=data_scope)
     if "reporter_id" in data:
-        ensure_assignee(db, data["reporter_id"])
+        ensure_assignee(db, data["reporter_id"], data_scope=data_scope)
+    if "dept_id" in data:
+        data["dept_id"] = _validate_dept_id(db, data["dept_id"], actor, data_scope)
+    elif project is not None:
+        data["dept_id"] = _validate_dept_id(db, project.dept_id, actor, data_scope)
 
     for field_name in TRACKED_FIELDS:
         if field_name in data and getattr(item, field_name) != data[field_name]:
@@ -295,23 +352,26 @@ def batch_update(
     item_ids: list[int],
     payload: ItemBatchRequest,
     actor: User,
+    data_scope: DataScope | None = None,
 ) -> tuple[int, list[int]]:
     """批量改状态 / 改负责人 / 加减标签。
 
     每条记录各写一条字段变更日志，保证批量操作也能在时间线上追溯。
     返回 (改动条数, 不存在的 ID)。
     """
-    ensure_assignee(db, payload.assignee_id)
+    ensure_assignee(db, payload.assignee_id, data_scope=data_scope)
     add_tags = _resolve_tags(db, payload.add_tag_ids)
     remove_tag_ids = set(payload.remove_tag_ids)
     if remove_tag_ids:
         _resolve_tags(db, list(remove_tag_ids))  # 校验存在性，结果不用
 
     unique_ids = list(dict.fromkeys(item_ids))
+    stmt = apply_item_scope(
+        select(Item).where(Item.id.in_(unique_ids), Item.deleted_at.is_(None)),
+        data_scope,
+    )
     found = list(
-        db.execute(
-            select(Item).where(Item.id.in_(unique_ids), Item.deleted_at.is_(None)).options(selectinload(Item.tags))
-        )
+        db.execute(stmt.options(selectinload(Item.tags)))
         .unique()
         .scalars()
     )
@@ -475,23 +535,102 @@ def board_columns(items: list[Item], group_by: str = "status") -> list[dict]:
     return list(buckets.values())
 
 
-def ensure_project(db: Session, project_id: int | None) -> Project | None:
+def ensure_project(
+    db: Session,
+    project_id: int | None,
+    data_scope: DataScope | None = None,
+) -> Project | None:
     if project_id is None:
         return None
-    project = db.get(Project, project_id)
+    stmt = select(Project).where(Project.id == project_id)
+    stmt = apply_project_scope(stmt, data_scope)
+    project = db.execute(stmt).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="项目不存在")
     return project
 
 
-def ensure_assignee(db: Session, user_id: int | None) -> None:
+def ensure_assignee(
+    db: Session,
+    user_id: int | None,
+    data_scope: DataScope | None = None,
+) -> User | None:
     if user_id is None:
-        return
-    if db.get(User, user_id) is None:
+        return None
+    user = db.get(User, user_id)
+    if user is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="负责人不存在")
+    if not can_access_user(user, data_scope):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
+    return user
 
 
-def counts_by(db: Session, column, filters: ItemFilters) -> dict[str, int]:
+def _resolve_item_dept_id(
+    db: Session,
+    actor: User,
+    data_scope: DataScope | None,
+    preferred_dept_id: int | None,
+    *,
+    project: Project | None,
+    reporter: User,
+) -> int:
+    if data_scope is None:
+        dept_id = (
+            preferred_dept_id
+            or (project.dept_id if project else None)
+            or reporter.dept_id
+            or actor.dept_id
+            or _first_active_dept_id(db)
+        )
+    else:
+        allowed_ids = assignable_dept_ids(db, actor, data_scope)
+        if preferred_dept_id is not None and preferred_dept_id not in allowed_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
+        candidates = [
+            preferred_dept_id,
+            project.dept_id if project else None,
+            reporter.dept_id,
+            actor.dept_id,
+        ]
+        dept_id = next((item for item in candidates if item in allowed_ids), None)
+        if dept_id is None:
+            dept_id = default_business_dept_id(db, actor, data_scope)
+    if dept_id is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
+    return dept_id
+
+
+def _validate_dept_id(
+    db: Session,
+    dept_id: int | None,
+    actor: User,
+    data_scope: DataScope | None,
+) -> int:
+    if dept_id is None:
+        dept_id = _first_active_dept_id(db) if data_scope is None else default_business_dept_id(db, actor, data_scope)
+    if dept_id is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
+    if data_scope is not None and dept_id not in assignable_dept_ids(db, actor, data_scope):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
+    return dept_id
+
+
+def _first_active_dept_id(db: Session) -> int | None:
+    return db.execute(
+        select(Dept.id).where(Dept.status == "0").order_by(Dept.id).limit(1)
+    ).scalar_one_or_none()
+
+
+def counts_by(
+    db: Session,
+    column,
+    filters: ItemFilters,
+    data_scope: DataScope | None = None,
+) -> dict[str, int]:
     """按某个维度分组计数，供统计接口复用同一套筛选口径。"""
-    stmt = apply_filters(select(column, func.count(Item.id)).select_from(Item), filters).group_by(column)
+    stmt = apply_filters(
+        select(column, func.count(Item.id)).select_from(Item),
+        filters,
+        data_scope=data_scope,
+    ).group_by(column)
     return {str(key): count for key, count in db.execute(stmt).all()}

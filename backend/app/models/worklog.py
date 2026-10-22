@@ -32,6 +32,9 @@ class Worklog(Base, TimestampMixin):
     project_id: Mapped[int | None] = mapped_column(
         ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    dept_id: Mapped[int] = mapped_column(
+        ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
     user_id: Mapped[int | None] = mapped_column(
         ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -45,6 +48,7 @@ class Worklog(Base, TimestampMixin):
 
     item = relationship("Item", back_populates="worklogs")
     project = relationship("Project", lazy="joined")
+    dept = relationship("Dept", lazy="joined")
     user = relationship("User", lazy="joined")
 
     @property
@@ -59,3 +63,7 @@ class Worklog(Base, TimestampMixin):
     @property
     def project_name(self) -> str | None:
         return self.project.name if self.project else None
+
+    @property
+    def dept_name(self) -> str | None:
+        return self.dept.dept_name if self.dept else None

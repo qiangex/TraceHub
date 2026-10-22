@@ -10,6 +10,9 @@ declare namespace Api {
       id: number;
       username: string;
       display_name: string;
+      dept_id?: number | null;
+      dept_name?: string | null;
+      is_active: boolean;
     }
 
     interface User extends Brief {
@@ -30,12 +33,13 @@ declare namespace Api {
       username: string;
       display_name: string;
       password: string;
-      role_ids: number[];
+      role_ids?: number[];
       dept_id?: number | null;
       phone_number?: string | null;
       job_title?: string | null;
       remark?: string | null;
       email?: string | null;
+      is_active: boolean;
     }
 
     interface UpdatePayload {

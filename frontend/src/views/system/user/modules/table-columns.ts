@@ -3,7 +3,12 @@ import { NButton, NSwitch, NTag } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 
 interface ColumnActions {
+  canEdit: boolean;
+  canRemove: boolean;
+  canAssignRole: boolean;
+  hasSelection: boolean;
   isSelf: (row: Api.User.User) => boolean;
+  isProtectedAdmin: (row: Api.User.User) => boolean;
   onEdit: (row: Api.User.User) => void;
   onRemove: (row: Api.User.User) => void;
   onToggleActive: (row: Api.User.User) => void;
@@ -12,14 +17,21 @@ interface ColumnActions {
 
 /** 用户列表列定义：账号信息、部门、角色和启停状态集中展示，操作统一使用图标。 */
 export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.User.User>[] {
+  const hasActions = actions.canEdit || actions.canRemove || actions.canAssignRole;
+
   return [
-    {
-      type: 'selection',
-      width: 44,
-      align: 'center',
-      fixed: 'left',
-      disabled: row => actions.isSelf(row)
-    },
+    ...(actions.hasSelection
+      ? [
+          {
+            type: 'selection' as const,
+            width: 44,
+            align: 'center' as const,
+            fixed: 'left' as const,
+            disabled: (row: Api.User.User) =>
+              actions.isSelf(row) || actions.isProtectedAdmin(row)
+          }
+        ]
+      : []),
     {
       title: '用户',
       key: 'username',
@@ -68,24 +80,32 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
     {
       title: '状态',
       key: 'is_active',
-      width: 80,
+      width: 100,
       align: 'center',
       titleAlign: 'center',
       render: row =>
         h(NSwitch, {
           size: 'small',
           value: row.is_active,
-          disabled: actions.isSelf(row),
-          'aria-label': actions.isSelf(row)
-            ? '当前登录账号不能停用'
-            : row.is_active
-              ? '停用用户'
-              : '启用用户',
-          title: actions.isSelf(row)
-            ? '不能停用当前登录的账号'
-            : row.is_active
-              ? '停用'
-              : '启用',
+          disabled: actions.isSelf(row) || actions.isProtectedAdmin(row) || !actions.canEdit,
+          'aria-label': actions.isProtectedAdmin(row)
+            ? '系统管理员账号不能停用'
+            : !actions.canEdit
+            ? '没有用户修改权限'
+            : actions.isSelf(row)
+              ? '当前登录账号不能停用'
+              : row.is_active
+                ? '停用用户'
+                : '启用用户',
+          title: actions.isProtectedAdmin(row)
+            ? '系统管理员账号不能停用'
+            : !actions.canEdit
+            ? '没有用户修改权限'
+            : actions.isSelf(row)
+              ? '不能停用当前登录的账号'
+              : row.is_active
+                ? '停用'
+                : '启用',
           onUpdateValue: () => actions.onToggleActive(row)
         })
     },
@@ -129,51 +149,67 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
         );
       }
     },
-    {
-      title: '操作',
-      key: 'actions',
-      width: 120,
-      align: 'center',
-      titleAlign: 'center',
-      fixed: 'right',
-      render: row =>
-        h('div', { class: 'flex justify-center gap-2px' }, [
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              title: '分配角色',
-              'aria-label': '分配角色',
-              onClick: () => actions.onAssignRole(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:account-key-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              title: '编辑',
-              'aria-label': '编辑',
-              onClick: () => actions.onEdit(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              type: 'error',
-              disabled: actions.isSelf(row),
-              title: actions.isSelf(row) ? '不能删除当前登录的账号' : '删除',
-              'aria-label': '删除',
-              onClick: () => actions.onRemove(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-          )
-        ])
-    }
+    ...(hasActions
+      ? [
+          {
+            title: '操作',
+            key: 'actions',
+            width: 140,
+            align: 'center' as const,
+            titleAlign: 'center' as const,
+            fixed: 'right' as const,
+            render: (row: Api.User.User) =>
+              h('div', { class: 'flex justify-center gap-2px' }, [
+                actions.canAssignRole
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        title: '分配角色',
+                        'aria-label': '分配角色',
+                        onClick: () => actions.onAssignRole(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:account-key-outline' }) }
+                    )
+                  : null,
+                actions.canEdit
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        title: '编辑',
+                        'aria-label': '编辑',
+                        onClick: () => actions.onEdit(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
+                    )
+                  : null,
+                actions.canRemove
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        type: 'error',
+                        disabled: actions.isSelf(row) || actions.isProtectedAdmin(row),
+                        title: actions.isProtectedAdmin(row)
+                          ? '系统管理员账号不能删除'
+                          : actions.isSelf(row)
+                            ? '不能删除当前登录的账号'
+                            : '删除',
+                        'aria-label': actions.isProtectedAdmin(row)
+                          ? '系统管理员账号不能删除'
+                          : '删除',
+                        onClick: () => actions.onRemove(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
+                    )
+                  : null
+              ])
+          }
+        ]
+      : [])
   ];
 }

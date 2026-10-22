@@ -32,10 +32,10 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
 
   // 系统管理
   sys: { icon: 'mdi:application-cog-outline', order: 4 },
-  sys_dept: { icon: 'mdi:sitemap-outline', order: 1, roles: ['admin'] },
-  sys_user: { icon: 'mdi:account-multiple-outline', order: 2, roles: ['admin'] },
-  sys_role: { icon: 'mdi:shield-account-outline', order: 3, roles: ['admin'] },
-  sys_menu: { icon: 'mdi:file-tree-outline', order: 4, roles: ['admin'] },
+  sys_dept: { icon: 'mdi:sitemap-outline', order: 1 },
+  sys_user: { icon: 'mdi:account-multiple-outline', order: 2 },
+  sys_role: { icon: 'mdi:shield-account-outline', order: 3 },
+  sys_menu: { icon: 'mdi:file-tree-outline', order: 4 },
   sys_tag: { icon: 'mdi:tag-outline', order: 5 },
   sys_ai: { icon: 'mdi:head-cog-outline', order: 6 },
 
@@ -45,7 +45,11 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   // 记录详情从台账点进来，不占菜单位置；进入后让"记录台账"保持选中。
   // 文件是 views/item/[id].vue，框架按"目录名即路由名"生成 item + /item/:id，
   // 所以这里给 item 挂 hideInMenu，别再拆一个 detail 目录，否则会多出一层点不动的分组。
-  item: { hideInMenu: true, activeMenu: 'records_ledger' }
+  item: {
+    hideInMenu: true,
+    activeMenu: 'records_ledger',
+    menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'summary_worklogs']
+  }
 };
 
 export function setupElegantRouter() {
@@ -78,7 +82,7 @@ export function setupElegantRouter() {
     onRouteMetaGen(routeName) {
       const key = routeName as RouteKey;
 
-      const constantRoutes: RouteKey[] = ['login', '403', '404', '500'];
+      const constantRoutes: RouteKey[] = ['login', '403', '404', '500', 'iframe-page'];
 
       const meta: Partial<RouteMeta> = {
         title: key,
@@ -88,6 +92,14 @@ export function setupElegantRouter() {
 
       if (constantRoutes.includes(key)) {
         meta.constant = true;
+      }
+
+      // Visible pages use their own route key. Hidden detail pages inherit the
+      // menu they belong to, so direct access is protected by that menu grant.
+      const menuKey = meta.activeMenu ?? (!meta.constant && !meta.hideInMenu ? key : null);
+
+      if (menuKey) {
+        meta.menuKey = menuKey;
       }
 
       return meta;

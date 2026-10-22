@@ -23,6 +23,8 @@ declare namespace Api {
       priority: Priority;
       project_id?: number | null;
       project?: Api.Project.ListItem | null;
+      dept_id: number;
+      dept_name?: string | null;
       assignee?: Api.User.Brief | null;
       due_date?: string | null;
       /** 估点（计划人天） */
@@ -65,6 +67,7 @@ declare namespace Api {
       type: Type;
       description?: string | null;
       project_id?: number | null;
+      dept_id?: number | null;
       source?: string | null;
       assignee_id?: number | null;
       status?: Status;

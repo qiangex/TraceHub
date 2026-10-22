@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { updateUser } from '@/service/api';
+import { isProtectedAdminRole, isProtectedAdminUser } from '@/constants/rbac';
 
 defineOptions({
   name: 'UserAuthRoleDialog'
@@ -18,8 +19,9 @@ const roleIds = ref<number[]>([]);
 
 const roleCheckOptions = computed(() =>
   props.roleOptions.map(role => ({
-    label: role.role_name,
-    value: role.id
+    label: role.status === '0' ? role.role_name : `${role.role_name}（已停用）`,
+    value: role.id,
+    disabled: Boolean(props.user && isProtectedAdminUser(props.user) && isProtectedAdminRole(role.role_key))
   }))
 );
 
@@ -37,7 +39,14 @@ async function save() {
 
   submitting.value = true;
   try {
-    const { error } = await updateUser(props.user.id, { role_ids: roleIds.value });
+    const nextRoleIds = new Set(roleIds.value);
+    if (isProtectedAdminUser(props.user)) {
+      props.user.roles
+        .filter(role => isProtectedAdminRole(role.role_key))
+        .forEach(role => nextRoleIds.add(role.id));
+    }
+
+    const { error } = await updateUser(props.user.id, { role_ids: [...nextRoleIds] });
     if (error) return;
 
     window.$message?.success('角色已更新');
@@ -71,6 +80,7 @@ async function save() {
           v-for="role in roleCheckOptions"
           :key="role.value"
           :value="role.value"
+          :disabled="role.disabled"
           :label="role.label"
         />
       </NCheckboxGroup>

@@ -12,9 +12,11 @@ from fastapi import status as http_status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.core.data_scope import DataScope
 from app.core.deps import DbSession, verify_ingest_token
-from app.models import Item, LogKind, Role, User, user_roles
-from app.models.enums import ITEM_STATUS_LABELS, UserRole
+from app.models import Item, LogKind, User
+from app.models.enums import ITEM_STATUS_LABELS
 from app.schemas.integration import TicketEventIn, TicketEventResult
 from app.schemas.item import ItemCreate, ItemUpdate
 from app.services import item_service, ticket_sync
@@ -25,28 +27,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/integrations", tags=["外部接入"])
 
 IngestGuard = Annotated[None, Depends(verify_ingest_token)]
+SYSTEM_SCOPE = DataScope(unrestricted=True)
 
 
 def _system_actor(db: Session) -> User:
-    """外部写入需要一个操作者。优先用第一个管理员，避免伪造成员身份。"""
-    actor = (
-        db.execute(
-            select(User)
-            .join(user_roles, user_roles.c.user_id == User.id)
-            .join(Role, Role.id == user_roles.c.role_id)
-            .where(
-                User.is_active.is_(True),
-                Role.role_key == str(UserRole.ADMIN),
-                Role.status == "0",
-            )
-            .distinct()
-            .order_by(User.id)
-        )
-        .scalars()
-        .first()
-    )
+    """外部写入需要一个审计归属账号，不使用固定角色或固定账号。"""
+    stmt = select(User).where(User.is_active.is_(True))
+    if settings.integration_actor_username:
+        stmt = stmt.where(User.username == settings.integration_actor_username)
+    actor = db.execute(stmt.order_by(User.id)).scalars().first()
     if actor is None:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail="系统内没有可用的管理员账号")
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail="系统内没有可用的启用账号")
     return actor
 
 
@@ -103,6 +94,7 @@ def _ingest_message(db: Session, text: str, *, source: str, project_id: int | No
         use_llm=True,
         source=source,
         auto_create=True,
+        data_scope=SYSTEM_SCOPE,
     )
     assert item is not None
     return {
@@ -160,7 +152,7 @@ def create_from_external(
     payload: Annotated[ItemCreate, Body()],
 ) -> dict:
     actor = _system_actor(db)
-    item = item_service.create_item(db, payload, actor)
+    item = item_service.create_item(db, payload, actor, data_scope=SYSTEM_SCOPE)
     return {"code": item.code, "id": item.id, "title": item.title}
 
 

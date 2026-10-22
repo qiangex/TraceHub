@@ -19,7 +19,17 @@ export function useAuth() {
     return codes.some(code => authStore.userInfo.buttons.includes(code));
   }
 
+  function hasMenuAccess(menuKeys: string | string[]) {
+    if (!authStore.isLogin) {
+      return false;
+    }
+
+    const keys = typeof menuKeys === 'string' ? [menuKeys] : menuKeys;
+    return keys.some(menuKey => authStore.userInfo.menuRouteKeys.includes(menuKey));
+  }
+
   return {
-    hasAuth
+    hasAuth,
+    hasMenuAccess
   };
 }

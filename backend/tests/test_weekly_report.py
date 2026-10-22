@@ -35,6 +35,7 @@ def test_cli_prints_markdown(engine, admin_user, monkeypatch, capsys):
                 title="命令行周报里的记录",
                 status=ItemStatus.PENDING,
                 reporter_id=admin_user.id,
+                dept_id=admin_user.dept_id,
                 due_date=date.today(),
             )
         )

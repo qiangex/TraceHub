@@ -16,6 +16,7 @@ class ItemCreate(BaseModel):
     type: ItemType = ItemType.REQUIREMENT
     description: str | None = None
     project_id: int | None = None
+    dept_id: int | None = None
     source: str | None = Field(default=None, max_length=255)
     raw_text: str | None = None
     reporter_id: int | None = None
@@ -34,6 +35,7 @@ class ItemUpdate(BaseModel):
     type: ItemType | None = None
     description: str | None = None
     project_id: int | None = None
+    dept_id: int | None = None
     source: str | None = Field(default=None, max_length=255)
     raw_text: str | None = None
     reporter_id: int | None = None
@@ -100,6 +102,8 @@ class ItemBrief(BaseModel):
     priority: Priority
     project_id: int | None = None
     project: ProjectOut | None = None
+    dept_id: int
+    dept_name: str | None = None
     assignee: UserBrief | None = None
     due_date: date | None = None
     estimated_days: float | None = None

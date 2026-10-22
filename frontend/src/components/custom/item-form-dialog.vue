@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
+import type { TreeSelectOption } from 'naive-ui';
 import { ITEM_STATUSES, ITEM_TYPES, PRIORITIES } from '@/constants/business';
 import { itemChangedBus } from '@/utils/event-bus';
 import { createItem, fetchItemDetail, fetchSimilarItems, updateItem } from '@/service/api';
@@ -29,6 +30,7 @@ const form = reactive<Api.Item.Payload>({
   type: 'requirement',
   description: '',
   project_id: null,
+  dept_id: null,
   source: '',
   assignee_id: null,
   status: 'pending',
@@ -42,6 +44,7 @@ const form = reactive<Api.Item.Payload>({
 const isEdit = computed(() => Boolean(props.item));
 
 const statusOptions = ITEM_STATUSES.map(entry => ({ label: entry.label, value: entry.value }));
+const deptOptions = computed(() => toDeptOptions(meta.depts));
 
 /**
  * 列表拿到的是摘要，编辑时再拉一次详情，
@@ -55,6 +58,7 @@ async function reset() {
     type: target?.type ?? 'requirement',
     description: target?.description ?? '',
     project_id: target?.project_id ?? props.defaultProjectId ?? null,
+    dept_id: target?.dept_id ?? null,
     source: target?.source ?? '',
     assignee_id: target?.assignee?.id ?? null,
     status: target?.status ?? 'pending',
@@ -78,6 +82,7 @@ async function reset() {
       title: detail.title,
       description: detail.description ?? '',
       source: detail.source ?? '',
+      dept_id: detail.dept_id,
       estimated_days: detail.estimated_days ?? null,
       external_ref: detail.external_ref ?? null,
       tag_ids: detail.tags.map(tag => tag.id)
@@ -85,6 +90,18 @@ async function reset() {
   } finally {
     loadingDetail.value = false;
   }
+}
+
+function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
+  return nodes.map(node => {
+    const children = toDeptOptions(node.children ?? []);
+    return {
+      label: node.dept_name,
+      key: node.id,
+      disabled: node.status === '1' && node.id !== form.dept_id,
+      ...(children.length ? { children } : {})
+    };
+  });
 }
 
 watch(visible, open => {
@@ -203,6 +220,17 @@ function submit() {
               clearable
               filterable
               placeholder="归属项目"
+            />
+          </NFormItem>
+
+          <NFormItem label="归属部门">
+            <NTreeSelect
+              v-model:value="form.dept_id"
+              :options="deptOptions"
+              clearable
+              filterable
+              default-expand-all
+              placeholder="默认按项目或提出人部门"
             />
           </NFormItem>
 

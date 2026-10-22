@@ -7,6 +7,7 @@ AI 解析都走这里，新增入口只需要加一个适配器。
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.data_scope import DataScope, apply_project_scope, can_access_user
 from app.models import Item, Project, Tag, User
 from app.schemas.ai import ParseResultOut, SimilarHit
 from app.schemas.item import ItemBrief, ItemCreate
@@ -24,10 +25,15 @@ __all__ = [
 ]
 
 
-def build_context(db: Session, project_id: int | None = None) -> dict:
+def build_context(
+    db: Session,
+    project_id: int | None = None,
+    data_scope: DataScope | None = None,
+) -> dict:
     """把库里已有的项目 / 成员 / 标签名喂给解析器，提高命中率。"""
-    projects = list(db.execute(select(Project)).scalars())
+    projects = list(db.execute(apply_project_scope(select(Project), data_scope)).scalars())
     users = list(db.execute(select(User).where(User.is_active.is_(True))).scalars())
+    users = [user for user in users if can_access_user(user, data_scope)]
     tags = list(db.execute(select(Tag)).scalars())
 
     if project_id is not None:
@@ -40,18 +46,32 @@ def build_context(db: Session, project_id: int | None = None) -> dict:
     }
 
 
-def _resolve_project(db: Session, name: str | None, fallback_id: int | None) -> Project | None:
+def _resolve_project(
+    db: Session,
+    name: str | None,
+    fallback_id: int | None,
+    data_scope: DataScope | None,
+) -> Project | None:
     if name:
-        project = db.execute(select(Project).where(Project.name == name)).scalar_one_or_none()
+        project = db.execute(
+            apply_project_scope(select(Project).where(Project.name == name), data_scope)
+        ).scalar_one_or_none()
         if project:
             return project
-    return db.get(Project, fallback_id) if fallback_id else None
+    if not fallback_id:
+        return None
+    return db.execute(
+        apply_project_scope(select(Project).where(Project.id == fallback_id), data_scope)
+    ).scalar_one_or_none()
 
 
-def _resolve_user(db: Session, name: str | None) -> User | None:
+def _resolve_user(db: Session, name: str | None, data_scope: DataScope | None) -> User | None:
     if not name:
         return None
-    return db.execute(select(User).where((User.display_name == name) | (User.username == name))).scalar_one_or_none()
+    user = db.execute(
+        select(User).where((User.display_name == name) | (User.username == name))
+    ).scalar_one_or_none()
+    return user if user and can_access_user(user, data_scope) else None
 
 
 def parse_to_draft(
@@ -61,13 +81,14 @@ def parse_to_draft(
     project_id: int | None = None,
     use_llm: bool = True,
     with_similar: bool = True,
+    data_scope: DataScope | None = None,
 ) -> ParseResultOut:
     """解析文本为草稿，并把名称解析成 ID，附带可能的重复项。"""
-    context = build_context(db, project_id)
+    context = build_context(db, project_id, data_scope)
     result: ParseResult = build_draft(text, context, use_llm=use_llm)
 
-    project = _resolve_project(db, result.project_name, project_id)
-    assignee = _resolve_user(db, result.assignee_name)
+    project = _resolve_project(db, result.project_name, project_id, data_scope)
+    assignee = _resolve_user(db, result.assignee_name, data_scope)
 
     tags: list[Tag] = []
     for name in result.tag_names:
@@ -83,6 +104,7 @@ def parse_to_draft(
             project_id=project.id if project else project_id,
             limit=3,
             threshold=0.5,
+            data_scope=data_scope,
         )
         similar = [SimilarHit(item=ItemBrief.model_validate(hit["item"]), score=hit["score"]) for hit in hits]
 
@@ -114,9 +136,16 @@ def ingest_text(
     use_llm: bool = True,
     source: str | None = None,
     auto_create: bool = True,
+    data_scope: DataScope | None = None,
 ) -> tuple[ParseResultOut, Item | None]:
     """解析文本并（可选）直接落库。返回草稿与创建出的记录。"""
-    draft = parse_to_draft(db, text, project_id=project_id, use_llm=use_llm)
+    draft = parse_to_draft(
+        db,
+        text,
+        project_id=project_id,
+        use_llm=use_llm,
+        data_scope=data_scope,
+    )
     if not auto_create:
         return draft, None
 
@@ -147,5 +176,5 @@ def ingest_text(
             "matched": draft.matched,
         },
     )
-    item = item_service.create_item(db, payload, actor)
+    item = item_service.create_item(db, payload, actor, data_scope=data_scope)
     return draft, item

@@ -1,17 +1,20 @@
 """日历订阅（ICS）。"""
 
 from datetime import date, datetime, timedelta
+from urllib.parse import parse_qs, urlparse
 
 import pytest
+from sqlalchemy import select
 
 from app.core.config import settings
+from app.models import Menu
 from app.services import ics_service
 
 
 @pytest.fixture(autouse=True)
 def feed_token(monkeypatch):
     """默认打开订阅入口，只有专门测"未配置"的用例会关掉它。"""
-    monkeypatch.setattr(settings, "calendar_token", "feed-token")
+    monkeypatch.setattr(settings, "calendar_token", "feed-token-0123456789abcdef0123456789")
 
 
 def create_item(client, headers, **overrides):
@@ -37,7 +40,7 @@ def test_fold_line_keeps_every_line_within_limit():
 
 def test_calendar_is_all_day_event(client, auth_headers):
     item = create_item(client, auth_headers, title="下周一交付", due_date="2026-10-19")
-    body = build_feed(client, {"token": "feed-token"})
+    body = build_feed(client, auth_headers)
 
     assert body.startswith("BEGIN:VCALENDAR\r\n")
     assert body.endswith("END:VCALENDAR\r\n")
@@ -53,7 +56,7 @@ def test_calendar_skips_closed_and_undated_items(client, auth_headers):
     client.post(f"/api/v1/items/{done['id']}/status", json={"to": "done"}, headers=auth_headers)
     create_item(client, auth_headers, title="没有截止日期")
 
-    body = build_feed(client, {"token": "feed-token"})
+    body = build_feed(client, auth_headers)
     assert "已完成" not in body
     assert "没有截止日期" not in body
 
@@ -62,8 +65,8 @@ def test_calendar_can_drop_overdue(client, auth_headers):
     past = (date.today() - timedelta(days=3)).isoformat()
     create_item(client, auth_headers, title="已经超期", due_date=past)
 
-    assert "已经超期" in build_feed(client, {"token": "feed-token"})
-    assert "已经超期" not in build_feed(client, {"token": "feed-token", "include_overdue": "false"})
+    assert "已经超期" in build_feed(client, auth_headers)
+    assert "已经超期" not in build_feed(client, auth_headers, {"include_overdue": "false"})
 
 
 def test_calendar_feed_is_closed_without_token_config(client, auth_headers, monkeypatch):
@@ -80,7 +83,9 @@ def test_calendar_feed_rejects_wrong_token(client, auth_headers):
 def test_status_returns_subscribable_url(client, auth_headers):
     body = client.get("/api/v1/calendar/status", headers=auth_headers).json()
     assert body["enabled"] is True
-    assert body["url"].endswith("/calendar/items.ics?token=feed-token")
+    token = parse_qs(urlparse(body["url"]).query)["token"][0]
+    assert token != "feed-token"
+    assert build_feed(client, auth_headers) != ""
 
 
 def test_status_reports_disabled_when_token_missing(client, auth_headers, monkeypatch):
@@ -93,8 +98,34 @@ def test_status_requires_login(client, auth_headers):
     assert client.get("/api/v1/calendar/status").status_code == 401
 
 
-def build_feed(client, params: dict[str, str]) -> str:
-    response = client.get("/api/v1/calendar/items.ics", params=params)
+def test_feed_stops_working_after_menu_permission_is_revoked(
+    client,
+    auth_headers,
+    db_session,
+    admin_user,
+):
+    create_item(client, auth_headers, title="撤权后不可见", due_date="2026-10-19")
+    status_response = client.get("/api/v1/calendar/status", headers=auth_headers)
+    token = parse_qs(urlparse(status_response.json()["url"]).query)["token"][0]
+
+    admin_role = admin_user.roles[0]
+    ledger_menu = db_session.execute(
+        select(Menu).where(Menu.route_name == "records_ledger")
+    ).scalar_one()
+    admin_role.menus = [menu for menu in admin_role.menus if menu.id != ledger_menu.id]
+    db_session.commit()
+
+    response = client.get("/api/v1/calendar/items.ics", params={"token": token})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "没有访问该功能的菜单权限"
+
+
+def build_feed(client, headers: dict[str, str], params: dict[str, str] | None = None) -> str:
+    status = client.get("/api/v1/calendar/status", headers=headers)
+    assert status.status_code == 200, status.text
+    url = status.json()["url"]
+    token = parse_qs(urlparse(url).query)["token"][0]
+    response = client.get("/api/v1/calendar/items.ics", params={"token": token, **(params or {})})
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/calendar")
     return response.text

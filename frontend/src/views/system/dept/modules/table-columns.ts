@@ -4,6 +4,9 @@ import SvgIcon from '@/components/custom/svg-icon.vue';
 import { formatDateTime } from '@/utils/common';
 
 interface ColumnActions {
+  canAdd: boolean;
+  canEdit: boolean;
+  canRemove: boolean;
   onAddChild: (row: Api.Dept.Node) => void;
   onEdit: (row: Api.Dept.Node) => void;
   onRemove: (row: Api.Dept.Node) => void;
@@ -11,6 +14,8 @@ interface ColumnActions {
 
 /** 部门树表格列定义：参考 plus-ui 部门管理，状态以文本标签展示，修改状态走编辑弹窗。 */
 export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Dept.Node>[] {
+  const hasActions = actions.canAdd || actions.canEdit || actions.canRemove;
+
   return [
     {
       title: '部门名称',
@@ -67,37 +72,47 @@ export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       titleAlign: 'center',
       render: row => h('span', { class: 'tabular-nums' }, formatDateTime(row.created_at))
     },
-    {
-      title: '操作',
-      key: 'actions',
-      width: 132,
-      align: 'center',
-      titleAlign: 'center',
-      fixed: 'right',
-      render: row =>
-        h('div', { class: 'flex justify-center gap-2px' }, [
-          h(
-            NButton,
-            { size: 'small', quaternary: true, title: '新增子部门', onClick: () => actions.onAddChild(row) },
-            { icon: () => h(SvgIcon, { icon: 'mdi:plus' }) }
-          ),
-          h(
-            NButton,
-            { size: 'small', quaternary: true, title: '编辑', onClick: () => actions.onEdit(row) },
-            { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              type: 'error',
-              title: '删除',
-              onClick: () => actions.onRemove(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-          )
-        ])
-    }
+    ...(hasActions
+      ? [
+          {
+            title: '操作',
+            key: 'actions',
+            width: 132,
+            align: 'center' as const,
+            titleAlign: 'center' as const,
+            fixed: 'right' as const,
+            render: (row: Api.Dept.Node) =>
+              h('div', { class: 'flex justify-center gap-2px' }, [
+                actions.canAdd
+                  ? h(
+                      NButton,
+                      { size: 'small', quaternary: true, title: '新增子部门', onClick: () => actions.onAddChild(row) },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:plus' }) }
+                    )
+                  : null,
+                actions.canEdit
+                  ? h(
+                      NButton,
+                      { size: 'small', quaternary: true, title: '编辑', onClick: () => actions.onEdit(row) },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
+                    )
+                  : null,
+                actions.canRemove
+                  ? h(
+                      NButton,
+                      {
+                        size: 'small',
+                        quaternary: true,
+                        type: 'error',
+                        title: '删除',
+                        onClick: () => actions.onRemove(row)
+                      },
+                      { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
+                    )
+                  : null
+              ])
+          }
+        ]
+      : [])
   ];
 }

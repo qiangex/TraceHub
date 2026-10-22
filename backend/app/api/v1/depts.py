@@ -4,7 +4,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.deps import CurrentUser, DbSession, require_permission
+from app.core.data_scope import assignable_dept_ids, resolve_data_scope
+from app.core.deps import DbSession, require_menu_access, require_permission
 from app.models import User
 from app.schemas.dept import (
     DeptBrief,
@@ -16,6 +17,16 @@ from app.schemas.dept import (
 from app.services import dept_service
 
 router = APIRouter(prefix="/depts", tags=["部门"])
+
+BUSINESS_MENUS = (
+    "inbox",
+    "records_projects",
+    "records_ledger",
+    "records_search",
+    "records_board",
+    "summary_reports",
+    "summary_worklogs",
+)
 
 
 @router.get("/tree", response_model=list[DeptNode], summary="部门树")
@@ -29,8 +40,20 @@ def dept_tree(
 
 
 @router.get("/options", response_model=list[DeptBrief], summary="部门树选项")
-def dept_options(db: DbSession, _: CurrentUser) -> list[DeptBrief]:
+def dept_options(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_dept", "sys_user", "sys_role"))],
+) -> list[DeptBrief]:
     return dept_service.build_options(db)
+
+
+@router.get("/business-options", response_model=list[DeptBrief], summary="业务表单可选部门")
+def business_dept_options(
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*BUSINESS_MENUS))],
+) -> list[DeptBrief]:
+    data_scope = resolve_data_scope(db, user)
+    return dept_service.build_options(db, assignable_dept_ids(db, user, data_scope))
 
 
 @router.post("", response_model=DeptOut, status_code=status.HTTP_201_CREATED, summary="新增部门")

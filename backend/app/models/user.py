@@ -31,9 +31,5 @@ class User(Base, TimestampMixin):
     roles = relationship("Role", secondary=user_roles, lazy="selectin")
 
     @property
-    def is_admin(self) -> bool:
-        return any(role.role_key == "admin" and role.status == "0" for role in self.roles)
-
-    @property
     def dept_name(self) -> str | None:
         return self.dept.dept_name if self.dept else None

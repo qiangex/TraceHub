@@ -12,6 +12,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.data_scope import DataScope
 from app.models import Item
 from app.models.enums import ITEM_STATUS_LABELS, ITEM_TYPE_LABELS, PRIORITY_LABELS
 from app.services.item_service import ItemFilters, apply_filters, apply_sort
@@ -48,12 +49,17 @@ def _as_text(value: date | datetime | None) -> str:
     return value.isoformat()
 
 
-def fetch_items(db: Session, filters: ItemFilters, limit: int = EXPORT_LIMIT) -> list[Item]:
+def fetch_items(
+    db: Session,
+    filters: ItemFilters,
+    limit: int = EXPORT_LIMIT,
+    data_scope: DataScope | None = None,
+) -> list[Item]:
     """按当前筛选条件取记录（不分页）。
 
     项目 / 负责人 / 提出人是 lazy="joined"，标签是 lazy="selectin"，导出时不会触发 N+1。
     """
-    stmt = apply_filters(select(Item), filters)
+    stmt = apply_filters(select(Item), filters, data_scope=data_scope)
     stmt = apply_sort(stmt, filters.sort)
     stmt = stmt.limit(limit)
     return list(db.execute(stmt).unique().scalars())

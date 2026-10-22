@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useWindowSize } from '@vueuse/core';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import './menu-icons';
 
@@ -64,6 +65,8 @@ const iconOptions: IconOption[] = [
 const open = ref(false);
 const keyword = ref('');
 const customIcon = ref('');
+const { width: viewportWidth } = useWindowSize();
+const popoverWidth = computed(() => Math.max(240, Math.min(440, viewportWidth.value - 48)));
 const filteredIcons = computed(() => {
   const query = keyword.value.trim().toLowerCase();
   if (!query) return iconOptions;
@@ -93,7 +96,7 @@ function applyCustomIcon() {
 </script>
 
 <template>
-  <NPopover v-model:show="open" trigger="click" placement="bottom-start" :width="440">
+  <NPopover v-model:show="open" trigger="click" placement="bottom-start" :width="popoverWidth">
     <template #trigger>
       <NInput :value="model" readonly placeholder="点击选择图标">
         <template #prefix>
@@ -119,7 +122,7 @@ function applyCustomIcon() {
     <div class="flex flex-col gap-10px">
       <NInput v-model:value="keyword" size="small" clearable placeholder="搜索业务图标" />
       <div class="max-h-300px overflow-auto">
-        <div class="grid grid-cols-8 gap-6px">
+        <div class="grid grid-cols-5 gap-6px sm:grid-cols-8">
           <button
             v-for="icon in filteredIcons"
             :key="icon.value"

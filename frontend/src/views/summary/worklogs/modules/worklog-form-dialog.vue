@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue';
 import dayjs from 'dayjs';
+import type { TreeSelectOption } from 'naive-ui';
 import { fetchItemList } from '@/service/api';
 import { useWorklogMutations } from '@/hooks/business/worklog';
-import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
 
 defineOptions({
@@ -27,16 +27,17 @@ interface ItemOption {
   projectId: number | null;
 }
 
-const authStore = useAuthStore();
 const metaStore = useMetaStore();
 const { saving, saveWorklog } = useWorklogMutations();
 
 const itemOptions = ref<ItemOption[]>([]);
+const deptOptions = ref<TreeSelectOption[]>([]);
 
 const form = reactive({
   item_id: null as number | null,
   content: '',
   project_id: null as number | null,
+  dept_id: null as number | null,
   work_date: dayjs().format('YYYY-MM-DD'),
   days: 1,
   kind: 'actual' as Api.Worklog.Kind,
@@ -57,6 +58,7 @@ function resetForm() {
       item_id: null,
       content: '',
       project_id: null,
+      dept_id: null,
       work_date: dayjs().format('YYYY-MM-DD'),
       days: 1,
       kind: 'actual',
@@ -71,6 +73,7 @@ function resetForm() {
     item_id: worklog.item_id ?? null,
     content: worklog.content,
     project_id: worklog.project_id ?? null,
+    dept_id: worklog.dept_id,
     work_date: worklog.work_date,
     days: worklog.days,
     kind: worklog.kind,
@@ -87,6 +90,18 @@ function resetForm() {
         }
       ]
     : [];
+}
+
+function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
+  return nodes.map(node => {
+    const children = toDeptOptions(node.children ?? []);
+    return {
+      label: node.dept_name,
+      key: node.id,
+      disabled: node.status === '1' && node.id !== form.dept_id,
+      ...(children.length ? { children } : {})
+    };
+  });
 }
 
 async function searchItems(keyword: string) {
@@ -116,6 +131,7 @@ async function save() {
     item_id: form.item_id,
     content: form.content.trim(),
     project_id: form.project_id,
+    dept_id: form.dept_id,
     work_date: form.work_date,
     days: Number(form.days),
     kind: form.kind,
@@ -125,6 +141,7 @@ async function save() {
   const updatePayload: Api.Worklog.UpdatePayload = {
     content: createPayload.content,
     project_id: createPayload.project_id,
+    dept_id: createPayload.dept_id,
     work_date: createPayload.work_date,
     days: createPayload.days,
     kind: createPayload.kind,
@@ -166,7 +183,10 @@ function submit() {
 watch(
   [visible, () => props.worklog],
   ([isVisible]) => {
-    if (isVisible) resetForm();
+    if (isVisible) {
+      resetForm();
+      deptOptions.value = toDeptOptions(metaStore.depts);
+    }
   },
   { immediate: true }
 );
@@ -216,6 +236,18 @@ watch(
       </div>
 
       <div>
+        <label class="field-label">归属部门</label>
+        <NTreeSelect
+          v-model:value="form.dept_id"
+          :options="deptOptions"
+          clearable
+          filterable
+          default-expand-all
+          placeholder="默认按记录、项目或报工人部门"
+        />
+      </div>
+
+      <div>
         <label class="field-label">报工日期</label>
         <NDatePicker v-model:formatted-value="form.work_date" class="w-full" value-format="yyyy-MM-dd" type="date" />
       </div>
@@ -225,7 +257,7 @@ watch(
         <NInputNumber v-model:value="form.days" class="w-full" :min="0.5" :step="0.5" :precision="1" />
       </div>
 
-      <div v-if="authStore.isAdmin">
+      <div>
         <label class="field-label">报工人</label>
         <NSelect
           v-model:value="form.user_id"

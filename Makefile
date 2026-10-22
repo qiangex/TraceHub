@@ -1,6 +1,6 @@
 # TraceHub 开发命令入口，都在仓库根目录执行。
 #
-#   make setup   首次准备：起库 + 装依赖 + 建表 + 演示数据
+#   make setup   首次准备：起库 + 装依赖 + 建表 + 初始账号 + 演示数据
 #   make db      起数据库（PostgreSQL 16 + pgvector，宿主 55432）并等到 healthy
 #   make api     起后端（http://127.0.0.1:18080）
 #   make web     起前端（http://localhost:9527）
@@ -21,12 +21,12 @@ PNPM ?= npx -y pnpm@12.10.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup install db db-stop migrate seed api web test lint
+.PHONY: help setup install db db-stop migrate bootstrap seed api web test lint
 
 help:  ## 列出全部命令
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-9s\033[0m %s\n", $$1, $$2}'
 
-setup: db install migrate seed  ## 首次准备：起库 + 装依赖 + 建表 + 演示数据
+setup: db install migrate bootstrap seed  ## 首次准备：起库 + 装依赖 + 建表 + 初始账号 + 演示数据
 
 install:  ## 安装前后端依赖
 	cd $(BACKEND) && uv sync
@@ -49,7 +49,10 @@ db-stop:  ## 停数据库（数据保留在具名卷里）
 migrate: db  ## 建表 / 升级到最新迁移
 	cd $(BACKEND) && uv run alembic upgrade head
 
-seed: db  ## 写入管理员与 4 条演示记录（可重复执行）
+bootstrap: db  ## 按 BOOTSTRAP_ADMIN_* 创建首个账号和初始角色（可重复执行）
+	cd $(BACKEND) && uv run python -m app.bootstrap
+
+seed: db  ## 写入 4 条演示记录（可重复执行）
 	cd $(BACKEND) && uv run python -m app.seed
 
 api: db  ## 起后端（127.0.0.1:18080，带 --reload）

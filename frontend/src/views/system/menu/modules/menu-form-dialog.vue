@@ -90,6 +90,15 @@ const rules: FormRules = {
       }
     },
     trigger: ['blur', 'change']
+  },
+  active_menu: {
+    validator: (_rule, value: string) => {
+      if (form.menu_type === 'C' && form.visible === '1' && !value) {
+        return new Error('隐藏页面必须选择激活路由');
+      }
+      return true;
+    },
+    trigger: ['blur', 'change']
   }
 };
 
@@ -139,6 +148,13 @@ const routeOptions = computed(() =>
       value: key,
       disabled: boundRouteNames.value.has(key)
     }))
+);
+
+const activeMenuOptions = computed(() =>
+  Object.entries(props.routes)
+    .filter(([, route]) => Boolean(route.component))
+    .sort(([, left], [, right]) => left.path.localeCompare(right.path))
+    .map(([key, route]) => ({ label: `${route.path}（${key}）`, value: key }))
 );
 
 const typeOptions = [
@@ -252,7 +268,6 @@ function payload() {
     route_name: isMenuPage ? form.route_name : null,
     component: isMenuPage ? form.component.trim() || null : null,
     query_param: isMenuPage ? form.query_param.trim() || null : null,
-    is_frame: 'N' as const,
     is_cache: isMenuPage ? form.is_cache : ('Y' as const),
     visible: isButton ? ('0' as const) : form.visible,
     status: form.status,
@@ -421,11 +436,18 @@ function submit() {
             <NRadioButton value="1">隐藏</NRadioButton>
           </NRadioGroup>
         </NFormItem>
-        <NFormItem v-if="form.menu_type === 'C' && form.visible === '1'" label="激活路由">
-          <NInput
+        <NFormItem
+          v-if="form.menu_type === 'C' && form.visible === '1'"
+          label="激活路由"
+          path="active_menu"
+          required
+        >
+          <NSelect
             v-model:value="form.active_menu"
-            maxlength="255"
-            placeholder="例如：/system/user"
+            :options="activeMenuOptions"
+            filterable
+            clearable
+            placeholder="选择隐藏后仍要高亮的菜单"
           />
         </NFormItem>
         <NFormItem label="菜单状态" path="status">

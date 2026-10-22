@@ -52,9 +52,16 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tracehub}:${POSTGRES_PASSWORD:-tracehub}@postgres:5432/${POSTGRES_DB:-tracehub}
-      # 这两个必须显式提供，避免生产环境悄悄用上开发默认值
+      # API 启动时显式提供，避免生产环境悄悄用上开发默认值。
+      # 不用 ${VAR:?}：Compose 会在选择服务前解析整个文件，导致只启动
+      # postgres 的 `make db` 也被 API 专用变量拦截。
       SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
       INGEST_TOKEN: ${INGEST_TOKEN:?生产环境必须通过环境变量提供 INGEST_TOKEN}
+      # 为空时 app.bootstrap 会在首次初始化阶段给出明确错误。
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_DISPLAY_NAME: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:-管理员}
+      BOOTSTRAP_ADMIN_ROLE_NAME: ${BOOTSTRAP_ADMIN_ROLE_NAME:-系统管理员}
       STORAGE_DIR: /app/data/uploads
       TZ: ${TZ:-Asia/Shanghai}
       TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
@@ -74,6 +81,7 @@ services:
       - tracehub-net
     command: >
       sh -c "alembic upgrade head &&
+             python -m app.bootstrap &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
 volumes:

@@ -2,6 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import type { FormInst, FormRules, TreeSelectOption } from 'naive-ui';
 import { createUser, updateUser } from '@/service/api';
+import { isProtectedAdminRole } from '@/constants/rbac';
 
 defineOptions({
   name: 'UserFormDialog'
@@ -10,8 +11,10 @@ defineOptions({
 const props = defineProps<{
   user?: Api.User.User | null;
   isSelf?: boolean;
+  isProtectedAdmin?: boolean;
   roleOptions: Api.Role.Brief[];
   deptOptions: Api.Dept.Brief[];
+  canAssignRoles: boolean;
 }>();
 
 const emit = defineEmits<{ saved: [] }>();
@@ -68,12 +71,15 @@ const rules = computed<FormRules>(() => ({
       },
       trigger: ['input', 'blur']
     }
-  ],
-  role_ids: [{ type: 'array', required: true, message: '请至少选择一个角色', trigger: ['change', 'blur'] }]
+  ]
 }));
 
 const roleSelectOptions = computed(() =>
-  props.roleOptions.map(role => ({ label: role.role_name, value: role.id }))
+  props.roleOptions.map(role => ({
+    label: role.status === '0' ? role.role_name : `${role.role_name}（已停用）`,
+    value: role.id,
+    disabled: Boolean(props.isProtectedAdmin && isProtectedAdminRole(role.role_key))
+  }))
 );
 
 const deptSelectOptions = computed(() => toDeptOptions(props.deptOptions));
@@ -102,21 +108,29 @@ function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
     return {
       label: node.dept_name,
       key: node.id,
+      disabled: node.status === '1' && node.id !== form.dept_id,
       ...(children.length ? { children } : {})
     };
   });
 }
 
 function payload() {
+  const roleIds = new Set(form.role_ids);
+  if (props.isProtectedAdmin) {
+    props.user?.roles
+      .filter(role => isProtectedAdminRole(role.role_key))
+      .forEach(role => roleIds.add(role.id));
+  }
+
   return {
     display_name: form.display_name.trim(),
     email: form.email.trim() || null,
     phone_number: form.phone_number.trim() || null,
     job_title: form.job_title.trim() || null,
     dept_id: form.dept_id,
-    role_ids: form.role_ids,
     remark: form.remark.trim() || null,
-    is_active: form.is_active
+    is_active: form.is_active,
+    ...(props.canAssignRoles ? { role_ids: [...roleIds] } : {})
   };
 }
 
@@ -243,13 +257,16 @@ async function submit() {
           />
         </NFormItem>
         <NFormItem label="状态" path="is_active">
-          <NSwitch v-model:value="form.is_active" :disabled="isSelf">
+          <NSwitch v-model:value="form.is_active" :disabled="isSelf || isProtectedAdmin">
             <template #checked>启用</template>
             <template #unchecked>停用</template>
           </NSwitch>
           <span v-if="isSelf" class="ml-8px text-12px text-muted">当前登录账号不能停用</span>
+          <span v-else-if="isProtectedAdmin" class="ml-8px text-12px text-muted">
+            系统管理员账号不能停用
+          </span>
         </NFormItem>
-        <NFormItem class="sm:col-span-2" label="角色" path="role_ids" required>
+        <NFormItem v-if="canAssignRoles" class="sm:col-span-2" label="角色" path="role_ids">
           <NSelect
             v-model:value="form.role_ids"
             :options="roleSelectOptions"
@@ -257,6 +274,9 @@ async function submit() {
             filterable
             placeholder="选择角色"
           />
+          <span v-if="isProtectedAdmin" class="mt-6px text-12px text-muted">
+            系统管理员角色不可移除，其他角色可调整
+          </span>
         </NFormItem>
       </div>
 

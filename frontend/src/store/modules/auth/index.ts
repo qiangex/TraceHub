@@ -21,28 +21,15 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
 
   const token = ref('');
 
-  const userInfo: Api.Auth.UserInfo = reactive({
+  const emptyUserInfo = (): Api.Auth.UserInfo => ({
     userId: '',
     userName: '',
-    roles: [],
-    buttons: []
+    deptId: null,
+    buttons: [],
+    menuRouteKeys: [],
+    menuRoutes: []
   });
-
-  /** is super role in static route */
-  const isStaticSuper = computed(() => {
-    const { VITE_AUTH_ROUTE_MODE, VITE_STATIC_SUPER_ROLE } = import.meta.env;
-
-    return VITE_AUTH_ROUTE_MODE === 'static' && userInfo.roles.includes(VITE_STATIC_SUPER_ROLE);
-  });
-
-  /** 当前账号主角色，保留给只读判断等单角色场景。 */
-  const role = computed(() => userInfo.roles[0] ?? '');
-
-  /** 是否管理员：用户、角色、菜单和部门管理只在管理员这里出现 */
-  const isAdmin = computed(() => userInfo.roles.includes('admin'));
-
-  /** 只读角色不能写入；管理员即使同时拥有只读角色也保持可写 */
-  const canWrite = computed(() => isAdmin.value || !userInfo.roles.includes('viewer'));
+  const userInfo: Api.Auth.UserInfo = reactive(emptyUserInfo());
 
   /** Is login */
   const isLogin = computed(() => Boolean(token.value));
@@ -53,14 +40,15 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
 
     clearAuthStorage();
 
-    authStore.$reset();
+    token.value = '';
+    Object.assign(authStore.userInfo, emptyUserInfo());
 
     if (!route.meta.constant) {
       await toLogin();
     }
 
     tabStore.cacheTabs();
-    routeStore.resetStore();
+    await routeStore.resetStore();
   }
 
   /** Record the user ID of the previous login session Used to compare with the current user ID on next login */
@@ -131,7 +119,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         });
       }
     } else {
-      resetStore();
+      await resetStore();
     }
 
     endLoading();
@@ -161,8 +149,10 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       Object.assign(userInfo, {
         userId: String(info.id),
         userName: info.display_name || info.username,
-        roles: info.role_keys,
-        buttons: info.permissions
+        deptId: info.dept_id ?? null,
+        buttons: info.permissions,
+        menuRouteKeys: info.menu_route_keys,
+        menuRoutes: info.menu_routes
       });
 
       return true;
@@ -178,8 +168,10 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       token.value = maybeToken;
       const pass = await getUserInfo();
 
-      if (!pass) {
-        resetStore();
+      // 401 is already handled by the request interceptor, which clears the
+      // token and resets routes. Only reset here for other failures.
+      if (!pass && getToken()) {
+        await resetStore();
       }
     }
   }
@@ -187,10 +179,6 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   return {
     token,
     userInfo,
-    isStaticSuper,
-    role,
-    isAdmin,
-    canWrite,
     isLogin,
     loginLoading,
     resetStore,

@@ -24,7 +24,8 @@ from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app as fastapi_app
-from app.models import Project, Role, User, UserRole
+from app.models import Dept, Menu, Project, Role, User
+from app.services.menu_service import STATIC_ROUTES
 
 TEST_DATABASE_URL = os.getenv(
     "TEST_DATABASE_URL",
@@ -86,25 +87,67 @@ def client(db_session) -> Iterator[TestClient]:
 
 @pytest.fixture
 def admin_user(db_session) -> User:
+    dept = Dept(dept_name="测试总部", ancestors="0", order_num=0, status="0")
     admin_role = Role(
         role_name="超级管理员",
-        role_key=str(UserRole.ADMIN),
+        role_key="admin",
         role_sort=1,
         data_scope="1",
         status="0",
-        is_builtin=True,
+    )
+    for route_name, route in STATIC_ROUTES.items():
+        admin_role.menus.append(
+            Menu(
+                menu_name=route_name,
+                path=route["path"],
+                route_name=route_name if route["component"] else None,
+                component=route["component"] or None,
+                menu_type="C" if route["component"] else "M",
+                perms=_PAGE_PERMISSIONS.get(route_name),
+                status="0",
+            )
+        )
+    admin_role.menus.extend(
+        Menu(menu_name=permission, menu_type="F", perms=permission, status="0")
+        for permission in _ADMIN_BUTTON_PERMISSIONS
     )
     user = User(
         username="admin",
         display_name="管理员",
         email="admin@test.local",
         hashed_password=hash_password("admin123"),
+        dept=dept,
     )
     user.roles.append(admin_role)
     db_session.add(user)
     db_session.commit()
     db_session.refresh(user)
     return user
+
+
+_PAGE_PERMISSIONS = {
+    "sys_dept": "system:dept:list",
+    "sys_user": "system:user:list",
+    "sys_role": "system:role:list",
+    "sys_menu": "system:menu:list",
+}
+
+_ADMIN_BUTTON_PERMISSIONS = (
+    "system:dept:add",
+    "system:dept:edit",
+    "system:dept:remove",
+    "system:user:add",
+    "system:user:edit",
+    "system:user:remove",
+    "system:role:add",
+    "system:role:edit",
+    "system:role:remove",
+    "system:role:assign",
+    "system:role:member",
+    "system:menu:add",
+    "system:menu:edit",
+    "system:menu:remove",
+)
 
 
 @pytest.fixture
@@ -116,7 +159,7 @@ def auth_headers(client, admin_user) -> dict[str, str]:
 
 @pytest.fixture
 def project(db_session, admin_user) -> Project:
-    project = Project(name="测试项目", owner_id=admin_user.id)
+    project = Project(name="测试项目", owner_id=admin_user.id, dept_id=admin_user.dept_id)
     db_session.add(project)
     db_session.commit()
     db_session.refresh(project)

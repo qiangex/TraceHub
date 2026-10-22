@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
+import type { TreeSelectOption } from 'naive-ui';
 import { createProject, updateProject } from '@/service/api';
+import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
 
 defineOptions({
@@ -15,15 +17,18 @@ const emit = defineEmits<{ saved: [] }>();
 const visible = defineModel<boolean>('visible', { required: true });
 
 const metaStore = useMetaStore();
+const authStore = useAuthStore();
 const submitting = ref(false);
 
 const form = reactive<Api.Project.Payload & { name: string }>({
   name: '',
   description: '',
+  dept_id: null,
   owner_id: null
 });
 
 const isEdit = computed(() => Boolean(props.project));
+const deptOptions = computed(() => toDeptOptions(metaStore.depts));
 
 watch(visible, open => {
   if (!open) return;
@@ -31,9 +36,22 @@ watch(visible, open => {
   Object.assign(form, {
     name: props.project?.name ?? '',
     description: props.project?.description ?? '',
+    dept_id: props.project?.dept_id ?? authStore.userInfo.deptId,
     owner_id: props.project?.owner?.id ?? null
   });
 });
+
+function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
+  return nodes.map(node => {
+    const children = toDeptOptions(node.children ?? []);
+    return {
+      label: node.dept_name,
+      key: node.id,
+      disabled: node.status === '1' && node.id !== form.dept_id,
+      ...(children.length ? { children } : {})
+    };
+  });
+}
 
 async function save() {
   if (!form.name.trim()) return;
@@ -43,6 +61,7 @@ async function save() {
     const payload: Api.Project.Payload = {
       name: form.name.trim(),
       description: form.description || null,
+      dept_id: form.dept_id,
       owner_id: form.owner_id
     };
 
@@ -97,6 +116,16 @@ function submit() {
       </NFormItem>
       <NFormItem label="描述">
         <NInput v-model:value="form.description" type="textarea" :rows="3" />
+      </NFormItem>
+      <NFormItem label="归属部门">
+        <NTreeSelect
+          v-model:value="form.dept_id"
+          :options="deptOptions"
+          clearable
+          filterable
+          default-expand-all
+          placeholder="默认使用本人部门"
+        />
       </NFormItem>
       <NFormItem label="负责人">
         <NSelect v-model:value="form.owner_id" :options="metaStore.userOptions" clearable filterable />

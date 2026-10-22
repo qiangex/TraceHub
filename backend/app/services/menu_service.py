@@ -1,5 +1,6 @@
 """菜单权限树业务。"""
 
+import json
 from collections import defaultdict
 
 from fastapi import HTTPException, status
@@ -100,8 +101,9 @@ def create_menu(db: Session, payload: MenuCreate) -> Menu:
     _validate_menu_payload(db, data)
     if data["menu_type"] == MenuType.MENU:
         route = STATIC_ROUTES[data["route_name"]]
-        data["path"] = data.get("path") or route["path"]
-        data["component"] = data.get("component") or route["component"]
+        # 静态路由是页面路径与组件的唯一来源，避免旧值或伪造值覆盖真实入口。
+        data["path"] = route["path"]
+        data["component"] = route["component"]
     menu = Menu(**data)
     db.add(menu)
     db.commit()
@@ -111,12 +113,22 @@ def create_menu(db: Session, payload: MenuCreate) -> Menu:
 
 def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
     data = payload.model_dump(exclude_unset=True)
+    if (
+        data.get("menu_type") == MenuType.BUTTON
+        and db.execute(select(Menu.id).where(Menu.parent_id == menu.id).limit(1)).scalar_one_or_none()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="存在子菜单时不能改为按钮菜单",
+        )
     merged = {
         "menu_type": data.get("menu_type", menu.menu_type),
         "route_name": data.get("route_name", menu.route_name),
         "perms": data.get("perms", menu.perms),
         "path": data.get("path", menu.path),
         "component": data.get("component", menu.component),
+        "query_param": data.get("query_param", menu.query_param),
+        "active_menu": data.get("active_menu", menu.active_menu),
     }
     if "parent_id" in data:
         _validate_parent(db, data["parent_id"], exclude_id=menu.id)
@@ -126,8 +138,8 @@ def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
         setattr(menu, field_name, value)
     if merged["menu_type"] == MenuType.MENU and merged["route_name"] in STATIC_ROUTES:
         route = STATIC_ROUTES[merged["route_name"]]
-        menu.path = menu.path or route["path"]
-        menu.component = menu.component or route["component"]
+        menu.path = route["path"]
+        menu.component = route["component"]
 
     db.commit()
     db.refresh(menu)
@@ -184,11 +196,15 @@ def _validate_menu_payload(db: Session, data: dict, exclude_id: int | None = Non
     menu_type = data.get("menu_type")
     route_name = data.get("route_name")
     perms = data.get("perms")
+    query_param = data.get("query_param")
+    active_menu = data.get("active_menu")
 
     if menu_type == MenuType.MENU:
         route = STATIC_ROUTES.get(route_name or "")
         if not route or not route["component"]:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="页面菜单必须关联已注册页面")
+    elif route_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="只有页面菜单可以关联路由名")
     if menu_type == MenuType.BUTTON and not perms:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="按钮菜单必须填写权限标识")
 
@@ -198,3 +214,12 @@ def _validate_menu_payload(db: Session, data: dict, exclude_id: int | None = Non
             stmt = stmt.where(Menu.id != exclude_id)
         if db.execute(stmt.limit(1)).scalar_one_or_none():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="路由名已被其他菜单使用")
+    if query_param:
+        try:
+            query = json.loads(query_param)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="路由参数不是有效的 JSON") from exc
+        if not isinstance(query, dict):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="路由参数必须是 JSON 对象")
+    if active_menu and (active_menu not in STATIC_ROUTES or not STATIC_ROUTES[active_menu]["component"]):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="激活路由必须是已注册页面")

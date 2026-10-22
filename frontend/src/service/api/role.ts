@@ -11,6 +11,11 @@ export function fetchRoleOptions() {
   return request<Api.Role.Brief[]>({ url: '/roles/options', method: 'get' });
 }
 
+/** 角色权限分配菜单树 */
+export function fetchRoleMenuOptions() {
+  return request<Api.Menu.Node[]>({ url: '/roles/menu-options', method: 'get' });
+}
+
 /** 角色详情 */
 export function fetchRoleDetail(id: number) {
   return request<Api.Role.Detail>({ url: `/roles/${id}`, method: 'get' });
@@ -42,8 +47,8 @@ export function updateRoleUsers(id: number, payload: Api.Role.UserUpdatePayload)
 }
 
 /** 分配角色权限 */
-export function assignRoleMenus(id: number, menuIds: number[]) {
-  return request<Api.Role.Detail>({ url: `/roles/${id}/menus`, method: 'put', data: { menu_ids: menuIds } });
+export function assignRolePermissions(id: number, payload: Api.Role.PermissionUpdatePayload) {
+  return request<Api.Role.Detail>({ url: `/roles/${id}/permissions`, method: 'put', data: payload });
 }
 
 /** 删除角色 */

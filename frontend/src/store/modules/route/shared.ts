@@ -5,42 +5,124 @@ import { $t } from '@/locales';
 import { useSvgIcon } from '@/hooks/common/icon';
 
 /**
- * Filter auth routes by roles
+ * Filter auth routes by assigned menus.
  *
- * @param routes Auth routes
- * @param roles Roles
+ * A leaf route with `meta.menuKey` or `meta.menuKeys` must be granted through `sys_role_menu`.
+ * Parent routes are retained when at least one child route is accessible.
  */
-export function filterAuthRoutesByRoles(routes: ElegantConstRoute[], roles: string[]) {
-  return routes.flatMap(route => filterAuthRouteByRoles(route, roles));
+export function filterAuthRoutesByMenuAccess(routes: ElegantConstRoute[], menuRouteKeys: string[]) {
+  const menuKeySet = new Set(menuRouteKeys);
+
+  return routes.flatMap(route => filterAuthRouteByMenuAccess(route, menuKeySet));
 }
 
-/**
- * Filter auth route by roles
- *
- * @param route Auth route
- * @param roles Roles
- */
-function filterAuthRouteByRoles(route: ElegantConstRoute, roles: string[]): ElegantConstRoute[] {
-  const routeRoles = (route.meta && route.meta.roles) || [];
-
-  // if the route's "roles" is empty, then it is allowed to access
-  const isEmptyRoles = !routeRoles.length;
-
-  // if the user's role is included in the route's "roles", then it is allowed to access
-  const hasPermission = routeRoles.some(role => roles.includes(role));
+function filterAuthRouteByMenuAccess(route: ElegantConstRoute, menuKeySet: Set<string>): ElegantConstRoute[] {
+  const menuKeys = route.meta?.menuKeys?.length
+    ? route.meta.menuKeys
+    : route.meta?.menuKey
+      ? [route.meta.menuKey]
+      : [];
+  const hasMenuPermission = !menuKeys.length || menuKeys.some(menuKey => menuKeySet.has(menuKey));
 
   const filterRoute = { ...route };
 
   if (filterRoute.children?.length) {
-    filterRoute.children = filterRoute.children.flatMap(item => filterAuthRouteByRoles(item, roles));
+    filterRoute.children = filterRoute.children.flatMap(item => filterAuthRouteByMenuAccess(item, menuKeySet));
+
+    if (!filterRoute.children.length) {
+      return [];
+    }
+
+    return [filterRoute];
   }
 
-  // Exclude the route if it has no children after filtering
-  if (filterRoute.children?.length === 0) {
-    return [];
+  return hasMenuPermission ? [filterRoute] : [];
+}
+
+/**
+ * Apply menu-managed labels and display settings to static routes.
+ *
+ * Only the route's own menu overrides its metadata. Hidden detail routes inherit
+ * access from another menu through `menuKey`, but keep their own route metadata.
+ */
+export function applyMenuRouteMeta(
+  routes: ElegantConstRoute[],
+  menuRoutes: Api.Auth.MenuRouteMeta[]
+): ElegantConstRoute[] {
+  const menuMap = new Map(menuRoutes.map(menu => [menu.route_key, menu]));
+
+  return routes.map<ElegantConstRoute>(route => {
+    const menu = menuMap.get(route.name);
+    // RouteMeta.title is required; every auth route has one, but the meta object is optional in the type.
+    const meta = { ...route.meta, title: route.meta?.title ?? route.name };
+
+    if (menu) {
+      meta.title = menu.menu_name;
+      meta.i18nKey = null;
+      meta.order = menu.order_num;
+      meta.hideInMenu = menu.visible === '1';
+      meta.keepAlive = menu.is_cache === 'Y';
+
+      if (menu.icon) {
+        meta.icon = menu.icon;
+      }
+
+      if (meta.hideInMenu && menu.active_menu) {
+        meta.activeMenu = menu.active_menu as RouteKey;
+      }
+
+      if (menu.query_param) {
+        try {
+          const query = JSON.parse(menu.query_param) as unknown;
+          if (query && typeof query === 'object' && !Array.isArray(query)) {
+            meta.query = Object.entries(query).map(([key, value]) => ({
+              key,
+              value: String(value)
+            }));
+          }
+        } catch {
+          // 后端已校验 JSON；这里只兜底旧数据，单条坏配置不应拖垮整个菜单。
+        }
+      }
+    }
+
+    if (route.children?.length) {
+      return {
+        ...route,
+        meta,
+        children: applyMenuRouteMeta(route.children, menuRoutes)
+      };
+    }
+
+    return { ...route, meta };
+  });
+}
+
+/**
+ * Get the first visible leaf route as the fallback home page.
+ *
+ * @param routes Sorted auth routes
+ */
+export function getFirstMenuRouteKey(routes: ElegantConstRoute[]): LastLevelRouteKey | null {
+  for (const route of routes) {
+    if (route.meta?.hideInMenu) {
+      continue;
+    }
+
+    if (route.children?.length) {
+      const childRouteKey = getFirstMenuRouteKey(route.children);
+
+      if (childRouteKey) {
+        return childRouteKey;
+      }
+
+      continue;
+    }
+
+    return route.name as LastLevelRouteKey;
   }
 
-  return hasPermission || isEmptyRoles ? [filterRoute] : [];
+  return null;
 }
 
 /**

@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.data_scope import DataScope, apply_item_scope
 from app.core.time import local_today
 from app.db.base import utcnow
 from app.models import Item
@@ -29,12 +30,17 @@ KIND_LEVEL = {
 }
 
 
-def _open_items(db: Session, user_id: int | None) -> list[Item]:
+def _open_items(
+    db: Session,
+    user_id: int | None,
+    data_scope: DataScope | None = None,
+) -> list[Item]:
     stmt = (
         select(Item)
         .where(Item.deleted_at.is_(None), Item.status.not_in(list(CLOSED_STATUSES)))
         .options(selectinload(Item.tags))
     )
+    stmt = apply_item_scope(stmt, data_scope)
     if user_id is not None:
         stmt = stmt.where(Item.assignee_id == user_id)
     return list(db.execute(stmt).unique().scalars())
@@ -46,6 +52,7 @@ def collect(
     horizon_days: int = DEFAULT_HORIZON_DAYS,
     stale_days: int = STALE_DAYS_DEFAULT,
     limit: int = 50,
+    data_scope: DataScope | None = None,
 ) -> dict:
     """返回 {summary, items}。items 已按紧要程度排序：超期 → 今日 → 即将 → 停滞。"""
     today = local_today()
@@ -54,7 +61,7 @@ def collect(
     reminders: list[dict] = []
     summary = {"overdue": 0, "due_today": 0, "due_soon": 0, "stale": 0}
 
-    for item in _open_items(db, user_id):
+    for item in _open_items(db, user_id, data_scope):
         if item.due_date is not None:
             delta = (item.due_date - today).days
             if delta < 0:

@@ -9,6 +9,8 @@ declare namespace Api {
       id: number;
       name: string;
       description?: string | null;
+      dept_id: number;
+      dept_name?: string | null;
       status: string;
       sort_order: number;
       owner?: Api.User.Brief | null;
@@ -20,6 +22,8 @@ declare namespace Api {
     interface Summary {
       project_id: number;
       name: string;
+      dept_id?: number | null;
+      dept_name?: string | null;
       total: number;
       pending: number;
       in_progress: number;
@@ -33,6 +37,7 @@ declare namespace Api {
     interface Payload {
       name?: string;
       description?: string | null;
+      dept_id?: number | null;
       owner_id?: number | null;
       status?: string;
       sort_order?: number;

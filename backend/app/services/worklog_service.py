@@ -14,7 +14,16 @@ from fastapi import HTTPException, status
 from sqlalchemy import Select, String, func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Project, User, Worklog
+from app.core.data_scope import (
+    DataScope,
+    apply_project_scope,
+    apply_worklog_scope,
+    assignable_dept_ids,
+    can_access_user,
+    can_access_worklog,
+    default_business_dept_id,
+)
+from app.models import Dept, Item, Project, User, Worklog
 from app.models.enums import WORKLOG_KIND_LABELS, WorklogKind
 from app.schemas.worklog import WorklogCreate, WorklogUpdate
 from app.services import item_service
@@ -58,7 +67,12 @@ def period_bounds(
     return date_from, date_to
 
 
-def apply_filters(stmt: Select, filters: WorklogFilters) -> Select:
+def apply_filters(
+    stmt: Select,
+    filters: WorklogFilters,
+    data_scope: DataScope | None = None,
+) -> Select:
+    stmt = apply_worklog_scope(stmt, data_scope)
     if filters.user_id is not None:
         stmt = stmt.where(Worklog.user_id == filters.user_id)
     if filters.item_id is not None:
@@ -76,19 +90,23 @@ def apply_filters(stmt: Select, filters: WorklogFilters) -> Select:
     return stmt
 
 
-def _base_query(filters: WorklogFilters) -> Select:
+def _base_query(filters: WorklogFilters, data_scope: DataScope | None = None) -> Select:
     stmt = select(Worklog).options(selectinload(Worklog.item))
-    return apply_filters(stmt, filters)
+    return apply_filters(stmt, filters, data_scope)
 
 
 def list_worklogs(
-    db: Session, filters: WorklogFilters, page: int = 1, page_size: int = 20
+    db: Session,
+    filters: WorklogFilters,
+    page: int = 1,
+    page_size: int = 20,
+    data_scope: DataScope | None = None,
 ) -> tuple[list[Worklog], int]:
     total = db.execute(
-        apply_filters(select(func.count(Worklog.id)), filters)
+        apply_filters(select(func.count(Worklog.id)), filters, data_scope)
     ).scalar_one()
     stmt = (
-        _base_query(filters)
+        _base_query(filters, data_scope)
         .order_by(Worklog.work_date.desc(), Worklog.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -96,33 +114,60 @@ def list_worklogs(
     return list(db.execute(stmt).unique().scalars()), total
 
 
-def fetch_all(db: Session, filters: WorklogFilters, limit: int = EXPORT_LIMIT) -> list[Worklog]:
-    stmt = _base_query(filters).order_by(Worklog.work_date.desc(), Worklog.id.desc()).limit(limit)
+def fetch_all(
+    db: Session,
+    filters: WorklogFilters,
+    limit: int = EXPORT_LIMIT,
+    data_scope: DataScope | None = None,
+) -> list[Worklog]:
+    stmt = (
+        _base_query(filters, data_scope)
+        .order_by(Worklog.work_date.desc(), Worklog.id.desc())
+        .limit(limit)
+    )
     return list(db.execute(stmt).unique().scalars())
 
 
-def get_worklog(db: Session, worklog_id: int) -> Worklog:
+def get_worklog(
+    db: Session,
+    worklog_id: int,
+    data_scope: DataScope | None = None,
+) -> Worklog:
     worklog = db.get(Worklog, worklog_id)
-    if worklog is None:
+    if worklog is None or not can_access_worklog(worklog, data_scope):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="报工记录不存在")
     return worklog
 
 
-def create_worklog(db: Session, payload: WorklogCreate, actor: User) -> Worklog:
-    item = item_service.get_item(db, payload.item_id) if payload.item_id else None
+def create_worklog(
+    db: Session,
+    payload: WorklogCreate,
+    actor: User,
+    data_scope: DataScope | None = None,
+) -> Worklog:
+    item = item_service.get_item(db, payload.item_id, data_scope=data_scope) if payload.item_id else None
     content = (payload.content or (item.title if item else "")).strip()
     if not content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请填写工作内容")
 
     project_id = payload.project_id if payload.project_id is not None else (item.project_id if item else None)
-    if project_id is not None and db.get(Project, project_id) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
+    project = _get_project(db, project_id, data_scope)
+    reporting_user = _ensure_user_in_scope(db, payload.user_id or actor.id, data_scope)
+    dept_id = _resolve_worklog_dept_id(
+        db,
+        actor,
+        data_scope,
+        payload.dept_id,
+        item=item,
+        project=project,
+        reporting_user=reporting_user,
+    )
 
     data = payload.model_dump()
     data["content"] = content
     data["project_id"] = project_id
-    # 不指定报工人就记在当前登录人头上，这是最常用的场景
-    data["user_id"] = payload.user_id or actor.id
+    data["user_id"] = reporting_user.id
+    data["dept_id"] = dept_id
     worklog = Worklog(**data)
     db.add(worklog)
     db.commit()
@@ -130,20 +175,113 @@ def create_worklog(db: Session, payload: WorklogCreate, actor: User) -> Worklog:
     return worklog
 
 
-def update_worklog(db: Session, worklog: Worklog, payload: WorklogUpdate, actor: User) -> Worklog:
+def _ensure_user_in_scope(db: Session, user_id: int | None, data_scope: DataScope | None) -> User:
+    """禁止把工时报给当前角色数据范围之外的账号。"""
+    if user_id is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择报工人")
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="报工人不存在")
+    if not can_access_user(user, data_scope):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
+    return user
+
+
+def update_worklog(
+    db: Session,
+    worklog: Worklog,
+    payload: WorklogUpdate,
+    actor: User,
+    data_scope: DataScope | None = None,
+) -> Worklog:
     data = payload.model_dump(exclude_unset=True)
+    if "user_id" in data:
+        _ensure_user_in_scope(db, data["user_id"], data_scope)
     if "content" in data:
         content = (data["content"] or "").strip()
         if not content:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请填写工作内容")
         data["content"] = content
-    if data.get("project_id") is not None and db.get(Project, data["project_id"]) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
+    if "project_id" in data:
+        _get_project(db, data["project_id"], data_scope)
+    if "dept_id" in data:
+        data["dept_id"] = _validate_dept_id(db, actor, data_scope, data["dept_id"])
     for field_name, value in data.items():
         setattr(worklog, field_name, value)
     db.commit()
     db.refresh(worklog)
     return worklog
+
+
+def _get_project(db: Session, project_id: int | None, data_scope: DataScope | None) -> Project | None:
+    if project_id is None:
+        return None
+    stmt = apply_project_scope(select(Project).where(Project.id == project_id), data_scope)
+    project = db.execute(stmt).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
+    return project
+
+
+def _resolve_worklog_dept_id(
+    db: Session,
+    actor: User,
+    data_scope: DataScope | None,
+    preferred_dept_id: int | None,
+    *,
+    item: Item | None,
+    project: Project | None,
+    reporting_user: User,
+) -> int:
+    if data_scope is None or data_scope.unrestricted:
+        dept_id = (
+            preferred_dept_id
+            or (item.dept_id if item else None)
+            or (project.dept_id if project else None)
+            or reporting_user.dept_id
+            or actor.dept_id
+            or _first_active_dept_id(db)
+        )
+    else:
+        allowed_ids = assignable_dept_ids(db, actor, data_scope)
+        if preferred_dept_id is not None and preferred_dept_id not in allowed_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
+        candidates = [
+            preferred_dept_id,
+            item.dept_id if item else None,
+            project.dept_id if project else None,
+            reporting_user.dept_id,
+            actor.dept_id,
+        ]
+        dept_id = next((entry for entry in candidates if entry in allowed_ids), None)
+        if dept_id is None:
+            dept_id = default_business_dept_id(db, actor, data_scope)
+    if dept_id is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
+    return dept_id
+
+
+def _validate_dept_id(
+    db: Session,
+    actor: User,
+    data_scope: DataScope | None,
+    dept_id: int | None,
+) -> int:
+    if dept_id is None:
+        resolved = default_business_dept_id(db, actor, data_scope)
+    else:
+        resolved = dept_id
+    if resolved is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
+    if data_scope is not None and resolved not in assignable_dept_ids(db, actor, data_scope):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
+    return resolved
+
+
+def _first_active_dept_id(db: Session) -> int | None:
+    return db.execute(
+        select(Dept.id).where(Dept.status == "0").order_by(Dept.id).limit(1)
+    ).scalar_one_or_none()
 
 
 def delete_worklog(db: Session, worklog: Worklog) -> None:
@@ -155,7 +293,13 @@ def _round(value: object) -> float:
     return float(round(Decimal(str(value or 0)), 2))
 
 
-def _group_rows(db: Session, filters: WorklogFilters, label_expr, key_expr) -> list[dict]:
+def _group_rows(
+    db: Session,
+    filters: WorklogFilters,
+    label_expr,
+    key_expr,
+    data_scope: DataScope | None = None,
+) -> list[dict]:
     """按某个维度汇总：合计人天、报工笔数、涉及记录数。"""
     stmt = apply_filters(
         select(
@@ -166,6 +310,7 @@ def _group_rows(db: Session, filters: WorklogFilters, label_expr, key_expr) -> l
             func.count(func.distinct(Worklog.item_id)).label("item_count"),
         ),
         filters,
+        data_scope,
     ).group_by(key_expr, label_expr)
     rows = db.execute(stmt).all()
     return [
@@ -180,18 +325,26 @@ def _group_rows(db: Session, filters: WorklogFilters, label_expr, key_expr) -> l
     ]
 
 
-def summary(db: Session, filters: WorklogFilters) -> dict:
+def summary(
+    db: Session,
+    filters: WorklogFilters,
+    data_scope: DataScope | None = None,
+) -> dict:
     """按月份 / 按人 / 按项目三个维度汇总。"""
-    total_days = db.execute(apply_filters(select(func.coalesce(func.sum(Worklog.days), 0)), filters)).scalar_one()
-    total_count = db.execute(apply_filters(select(func.count(Worklog.id)), filters)).scalar_one()
+    total_days = db.execute(
+        apply_filters(select(func.coalesce(func.sum(Worklog.days), 0)), filters, data_scope)
+    ).scalar_one()
+    total_count = db.execute(
+        apply_filters(select(func.count(Worklog.id)), filters, data_scope)
+    ).scalar_one()
     # 关联记录按记录去重；独立工时没有记录 ID，就按每条报工算一个工作项。
     work_item_key = func.coalesce(func.cast(Worklog.item_id, String), func.concat("log:", Worklog.id))
     item_count = db.execute(
-        apply_filters(select(func.count(func.distinct(work_item_key))), filters)
+        apply_filters(select(func.count(func.distinct(work_item_key))), filters, data_scope)
     ).scalar_one()
 
     month_expr = func.to_char(Worklog.work_date, "YYYY-MM")
-    by_month = _group_rows(db, filters, month_expr, month_expr)
+    by_month = _group_rows(db, filters, month_expr, month_expr, data_scope)
     for row in by_month:
         row["label"] = _month_label(row["key"])
     by_month.sort(key=lambda row: row["key"], reverse=True)
@@ -207,7 +360,9 @@ def summary(db: Session, filters: WorklogFilters) -> dict:
         .select_from(Worklog)
         .outerjoin(User, User.id == Worklog.user_id)
     )
-    user_stmt = apply_filters(user_stmt, filters).group_by(Worklog.user_id, User.display_name)
+    user_stmt = apply_filters(user_stmt, filters, data_scope).group_by(
+        Worklog.user_id, User.display_name
+    )
     by_user = sorted(
         (
             {
@@ -234,7 +389,9 @@ def summary(db: Session, filters: WorklogFilters) -> dict:
         .select_from(Worklog)
         .outerjoin(Project, Project.id == Worklog.project_id)
     )
-    project_stmt = apply_filters(project_stmt, filters).group_by(Worklog.project_id, Project.name)
+    project_stmt = apply_filters(project_stmt, filters, data_scope).group_by(
+        Worklog.project_id, Project.name
+    )
     by_project = sorted(
         (
             {
@@ -275,9 +432,10 @@ def report(
     start: date | None = None,
     end: date | None = None,
     title: str | None = None,
+    data_scope: DataScope | None = None,
 ) -> dict:
     """生成上报清单：按人分组、组内按记录聚合成「做了什么 + 多少人天」。"""
-    worklogs = fetch_all(db, filters)
+    worklogs = fetch_all(db, filters, data_scope=data_scope)
     if not worklogs:
         return {
             "start": start,

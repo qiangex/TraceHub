@@ -29,7 +29,8 @@ docker compose ps                 # 看状态，healthy 即可
 cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
 uv sync                           # 安装依赖（含 dev 组的 pytest / ruff）
 uv run alembic upgrade head       # 建表 / 升级到最新迁移
-uv run python -m app.seed         # 可选：写入管理员与 4 条演示记录
+uv run python -m app.bootstrap    # 按 .env 的 BOOTSTRAP_ADMIN_* 创建首个账号和初始角色
+uv run python -m app.seed         # 可选：写入 4 条演示记录
 ```
 
 日常启动，每次就这一条：
@@ -45,7 +46,8 @@ uv run uvicorn app.main:app --reload --port 18080
 | OpenAPI JSON | <http://127.0.0.1:18080/api/v1/openapi.json> |
 | 健康检查 | <http://127.0.0.1:18080/health>（在 `/api/v1` 前缀之外） |
 
-默认账号 `admin` / `admin123`，**上线前务必修改**。
+初始账号来自 `.env` 的 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`。示例值
+`admin` / `admin123` 仅供开发，**上线前务必修改**。创建后账号、角色和角色菜单关系都在系统管理中动态维护。
 
 前端开发服务器在 9527，Vite 已把 `/api` 代理到 `127.0.0.1:18080`，本地联调不需要处理跨域。
 
@@ -64,6 +66,7 @@ backend/
 │  ├─ core/             config（配置）/ deps（依赖与权限）/ security（JWT、口令）/ time（时间口径）
 │  ├─ db/               base（Base、TimestampMixin、utcnow）/ session（引擎与会话）
 │  ├─ workers/          后台任务，目前是周期报表落盘
+│  ├─ bootstrap.py      首次账号与初始角色，可重复执行
 │  ├─ seed.py           演示数据初始化，可重复执行
 │  └─ weekly_report.py  周报命令行入口
 ├─ alembic/             迁移脚本；versions/ 由 autogenerate 产出，不参与 ruff 检查
@@ -91,8 +94,8 @@ backend/
 | --- | --- | --- |
 | 公开 | 不需要令牌 | — |
 | 登录 | 需要 `Authorization: Bearer <access_token>` | `CurrentUser` |
-| 可写 | 需要登录，且不能是只读角色 | `WriterUser` |
-| 管理员 | 需要管理员角色 | `AdminUser` |
+| 菜单访问 | 当前用户任一启用角色关联了对应菜单 | `CurrentUser` + `require_menu_access` |
+| 按钮权限 | 当前用户任一启用角色关联了对应按钮权限 | `CurrentUser` + `require_permission` |
 | 共享令牌 | 外部系统写入，请求头 `X-TraceHub-Token` | `verify_ingest_token` |
 | 订阅令牌 | 日历客户端，URL 查询参数 `token` | `verify_calendar_token` |
 
@@ -182,8 +185,8 @@ backend/
 | GET | `/calendar/status` | 订阅开关与订阅地址 | 登录 |
 | GET | `/calendar/items.ics` | 未闭环记录的到期日历（iCalendar） | 订阅令牌 |
 
-日历客户端发不了自定义请求头，所以令牌只能放 URL 里 —— 这一路单独用**只读**的 `CALENDAR_TOKEN`，
-没配置时入口直接关闭，不会出现"默认公开"的日历。
+日历客户端发不了自定义请求头，所以令牌只能放 URL 里。`/calendar/status` 会用 `CALENDAR_TOKEN`
+给当前用户签发专属只读令牌；查询时仍按该用户当前角色的数据范围过滤。没配置签名密钥时入口直接关闭。
 
 ### 外部接入 `/integrations`
 
@@ -212,6 +215,8 @@ backend/
 | `DATABASE_URL` | `postgresql+psycopg://tracehub:tracehub@127.0.0.1:55432/tracehub` | 项目唯一的库；端口对应 compose 的 `TRACEHUB_DB_PORT` |
 | `SECRET_KEY` | 开发占位值 | JWT 签名密钥，HS256 建议不短于 32 字节，**生产必须替换** |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080`（7 天） | 令牌有效期 |
+| `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 空 | 首次运行 `app.bootstrap` 时创建账号；只在账号不存在时生效 |
+| `BOOTSTRAP_ADMIN_DISPLAY_NAME` / `BOOTSTRAP_ADMIN_ROLE_NAME` | `管理员` / `系统管理员` | 初始账号昵称与初始角色名称，创建后均可动态修改 |
 | `TIMEZONE` | `Asia/Shanghai` | 决定"今天/本周"与超期判断按哪一天算（见第 6 节） |
 | `STORAGE_DIR` | `./data/uploads` | 附件落盘目录 |
 | `MAX_UPLOAD_MB` | `20` | 单个附件大小上限 |
@@ -219,7 +224,7 @@ backend/
 | `AI_PROVIDER` | `none` | `none` 用内置规则，`openai` 走 OpenAI 兼容接口 |
 | `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | OpenAI 官方地址 / 空 / `gpt-4o-mini` | 模型接入参数，Key 为空则 AI 功能降级为规则 |
 | `INGEST_TOKEN` | `dev-ingest-token` | 外部写入共享令牌，放在 `X-TraceHub-Token` 头里 |
-| `CALENDAR_TOKEN` | 空 | 日历订阅**只读**令牌；留空则 `/calendar/items.ics` 关闭 |
+| `CALENDAR_TOKEN` | 空 | 日历订阅令牌签名密钥；留空则 `/calendar/items.ics` 关闭 |
 | `TICKET_SYNC_URL` / `TICKET_SYNC_TOKEN` | 空 | 外部工单同步地址与令牌；不配则只接收、不推送 |
 
 生产环境至少要把 `SECRET_KEY` 和 `INGEST_TOKEN` 换成随机值：
@@ -256,7 +261,7 @@ JSON 字段直接用 `sqlalchemy.dialects.postgresql.JSONB`，外键删除行为
 
 - 类型：`requirement` 需求 / `issue` 整改问题 / `followup` 待跟进
 - 状态：`pending` 待处理 / `in_progress` 处理中 / `done` 已完成 / `on_hold` 挂起 / `wont_do` 不做
-- 优先级：`high` / `medium` / `low`；角色：`admin` / `member` / `viewer`
+- 优先级：`high` / `medium` / `low`；角色由管理员在角色管理中动态创建和分配
 
 ---
 
@@ -315,8 +320,8 @@ uv run ruff check .      # line-length 120、target py312，规则 E/F/I/UP/B
 完整规则见 [../docs/code-standards.md](../docs/code-standards.md) 的第 6、7 节，这里只留最容易被忽略的几条：
 
 1. **只用官方支持的写法**：`Annotated` 依赖注入、SQLAlchemy 2.0 `Mapped` / `select()`、Alembic 迁移。
-2. **依赖注入统一走 `core/deps.py`** 的 `DbSession` / `CurrentUser` / `WriterUser` / `AdminUser`，
-   不要在函数体里手写角色判断；写操作一律 `WriterUser`，管理操作用 `AdminUser`。
+2. **依赖注入统一走 `core/deps.py`** 的 `DbSession` / `CurrentUser` / `require_menu_access` /
+   `require_permission`，不要在函数体里按固定账号或固定角色名放行。
 3. **查询参数写 `Annotated[..., Query(description="...")]`**，中文说明会进 `/docs`。
 4. **筛选条件多的列表接口**把参数收成 `@dataclass` 再用 `Depends` 转换（见 `api/v1/items.py` 的 `ItemFilters`），
    分页统一用 `schemas/common.py` 的 `Page` 容器，每页上限 200。

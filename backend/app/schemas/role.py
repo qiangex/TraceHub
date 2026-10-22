@@ -10,18 +10,16 @@ class RoleBase(BaseModel):
 
     role_name: str = Field(min_length=1, max_length=64)
     role_sort: int = 0
-    data_scope: str = Field(default="1", pattern="^[1-6]$")
-    menu_check_strictly: bool = True
-    dept_check_strictly: bool = True
     status: str = Field(default="0", pattern="^[01]$")
     remark: str | None = Field(default=None, max_length=500)
 
 
 class RoleCreate(RoleBase):
-    """新增角色。"""
+    """新增角色。
 
-    menu_ids: list[int] = Field(default_factory=list)
-    dept_ids: list[int] = Field(default_factory=list)
+    角色创建只写基础信息；菜单和数据权限必须走独立的权限分配接口，
+    避免只有“新增角色”权限的账号在创建请求里夹带授权。
+    """
 
 
 class RoleUpdate(BaseModel):
@@ -29,13 +27,8 @@ class RoleUpdate(BaseModel):
 
     role_name: str | None = Field(default=None, min_length=1, max_length=64)
     role_sort: int | None = None
-    data_scope: str | None = Field(default=None, pattern="^[1-6]$")
-    menu_check_strictly: bool | None = None
-    dept_check_strictly: bool | None = None
     status: str | None = Field(default=None, pattern="^[01]$")
     remark: str | None = Field(default=None, max_length=500)
-    menu_ids: list[int] | None = None
-    dept_ids: list[int] | None = None
 
 
 class RoleOut(BaseModel):
@@ -49,7 +42,6 @@ class RoleOut(BaseModel):
     menu_check_strictly: bool
     dept_check_strictly: bool
     status: str
-    is_builtin: bool
     remark: str | None = None
     created_at: datetime
     updated_at: datetime
@@ -67,10 +59,17 @@ class RoleBrief(BaseModel):
     id: int
     role_name: str
     role_key: str
+    status: str
 
 
-class RoleMenuUpdate(BaseModel):
+class RolePermissionUpdate(BaseModel):
+    """角色菜单与数据权限的完整配置。"""
+
+    data_scope: str = Field(default="1", pattern="^[1-6]$")
+    menu_check_strictly: bool = True
+    dept_check_strictly: bool = True
     menu_ids: list[int] = Field(default_factory=list)
+    dept_ids: list[int] = Field(default_factory=list)
 
 
 class RoleUserUpdate(BaseModel):

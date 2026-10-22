@@ -20,6 +20,8 @@ declare namespace Api {
       content: string;
       project_id?: number | null;
       project_name?: string | null;
+      dept_id: number;
+      dept_name?: string | null;
       user?: Api.User.Brief | null;
       work_date: string;
       days: number;
@@ -32,6 +34,7 @@ declare namespace Api {
       item_id?: number | null;
       content?: string | null;
       project_id?: number | null;
+      dept_id?: number | null;
       work_date: string;
       days: number;
       kind?: Kind;
@@ -43,6 +46,7 @@ declare namespace Api {
     interface UpdatePayload {
       content?: string | null;
       project_id?: number | null;
+      dept_id?: number | null;
       work_date?: string;
       days?: number;
       kind?: Kind;

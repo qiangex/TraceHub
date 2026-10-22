@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import { deleteDept, fetchDeptOptions, fetchDeptTree, fetchUserOptions } from '@/service/api';
+import { useAuth } from '@/hooks/business/auth';
 import { useNaiveTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { createDeptColumns } from './modules/table-columns';
@@ -17,6 +18,11 @@ const editing = ref<Api.Dept.Node | null>(null);
 const defaultParentId = ref<number | null>(null);
 const expandedRowKeys = ref<Array<string | number>>([]);
 const isExpandAll = ref(true);
+const { hasAuth } = useAuth();
+
+const canAdd = computed(() => hasAuth('system:dept:add'));
+const canEdit = computed(() => hasAuth('system:dept:edit'));
+const canRemove = computed(() => hasAuth('system:dept:remove'));
 
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
@@ -38,6 +44,9 @@ const { columns, data, loading, getData } = useNaiveTable<
   immediate: false,
   columns: () =>
     createDeptColumns({
+      canAdd: canAdd.value,
+      canEdit: canEdit.value,
+      canRemove: canRemove.value,
       onAddChild: openAddChild,
       onEdit: openEdit,
       onRemove: remove
@@ -75,7 +84,7 @@ watchDebounced([keyword, statusFilter], () => void getData(), { debounce: 300, m
 async function loadOptions() {
   const [{ data: depts }, { data: users }] = await Promise.all([
     fetchDeptOptions(),
-    fetchUserOptions()
+    fetchUserOptions({ include_inactive: true })
   ]);
   deptOptions.value = depts ?? [];
   userOptions.value = users ?? [];
@@ -133,6 +142,13 @@ function toggleExpandAll() {
   expandedRowKeys.value = isExpandAll.value ? collectExpandedKeys(data.value) : [];
 }
 
+function handleExpandedKeysChange(keys: Array<string | number>) {
+  expandedRowKeys.value = keys;
+  const expandableKeys = collectExpandedKeys(data.value).map(String);
+  isExpandAll.value =
+    expandableKeys.length > 0 && expandableKeys.every(key => keys.map(String).includes(key));
+}
+
 function handleReset() {
   keyword.value = '';
   statusFilter.value = 'all';
@@ -153,7 +169,7 @@ onMounted(refreshAll);
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-6px">
-            <NButton type="primary" size="small" @click="openCreate">
+            <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
               <template #icon><SvgIcon icon="mdi:plus" /></template>
               新增
             </NButton>
@@ -217,6 +233,7 @@ onMounted(refreshAll);
             :scroll-x="scrollX"
             :pagination="false"
             :theme-overrides="tableThemeOverrides"
+            @update:expanded-row-keys="handleExpandedKeysChange"
           >
             <template #empty>
               <p class="m-0 py-16px text-center text-12px text-muted">没有匹配的部门</p>

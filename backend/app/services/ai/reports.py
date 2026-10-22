@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.core.data_scope import DataScope, apply_item_scope
 from app.core.time import local_day_bounds, local_today
 from app.models import Item, UpdateLog
 from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS
@@ -84,12 +85,18 @@ def _describe(items: list[Item], limit: int = 20) -> list[str]:
     ]
 
 
-def weekly_report(db: Session, days: int = 7, project_id: int | None = None) -> dict:
+def weekly_report(
+    db: Session,
+    days: int = 7,
+    project_id: int | None = None,
+    data_scope: DataScope | None = None,
+) -> dict:
     """生成周期报表草稿，供人工确认后发出。"""
     since = _since(days)
     active = Item.deleted_at.is_(None)
 
     def scoped(stmt: Select) -> Select:
+        stmt = apply_item_scope(stmt, data_scope)
         return stmt.where(Item.project_id == project_id) if project_id is not None else stmt
 
     created = list(db.execute(scoped(select(Item).where(active, Item.created_at >= since))).unique().scalars())
