@@ -1,28 +1,26 @@
-"""代码仓库、提交记录与 SVN 接入模型。"""
+"""代码仓库、手动拉取与提交记录模型。"""
 
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from app.schemas.item import ItemBrief
+
+SVN_URL_SCHEMES = frozenset({"svn", "svn+ssh", "http", "https", "file"})
 
 
 class RepositoryCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    repository_key: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
     provider: Literal["svn"] = "svn"
     svn_url: str | None = Field(default=None, max_length=512)
     svn_username: str | None = Field(default=None, max_length=128)
+    svn_password: SecretStr | None = Field(default=None, max_length=256, repr=False)
     project_id: int | None = None
     include_paths: list[str] = Field(default_factory=list, max_length=100)
     exclude_paths: list[str] = Field(default_factory=list, max_length=100)
     is_active: bool = True
-
-    @field_validator("repository_key")
-    @classmethod
-    def _normalize_key(cls, value: str) -> str:
-        return value.strip().lower()
 
     @field_validator("svn_username")
     @classmethod
@@ -30,6 +28,18 @@ class RepositoryCreate(BaseModel):
         if value is None:
             return None
         return value.strip() or None
+
+    @field_validator("svn_url")
+    @classmethod
+    def _normalize_svn_url(cls, value: str | None) -> str | None:
+        return _validate_svn_url(value)
+
+    @field_validator("svn_password")
+    @classmethod
+    def _clean_svn_password(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value():
+            return None
+        return value
 
     @field_validator("include_paths", "exclude_paths")
     @classmethod
@@ -41,6 +51,8 @@ class RepositoryUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     svn_url: str | None = Field(default=None, max_length=512)
     svn_username: str | None = Field(default=None, max_length=128)
+    svn_password: SecretStr | None = Field(default=None, max_length=256, repr=False)
+    clear_svn_password: bool = False
     project_id: int | None = None
     include_paths: list[str] | None = Field(default=None, max_length=100)
     exclude_paths: list[str] | None = Field(default=None, max_length=100)
@@ -52,6 +64,18 @@ class RepositoryUpdate(BaseModel):
         if value is None:
             return None
         return value.strip() or None
+
+    @field_validator("svn_url")
+    @classmethod
+    def _normalize_svn_url(cls, value: str | None) -> str | None:
+        return _validate_svn_url(value)
+
+    @field_validator("svn_password")
+    @classmethod
+    def _clean_svn_password(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value():
+            return None
+        return value
 
     @field_validator("include_paths", "exclude_paths")
     @classmethod
@@ -66,10 +90,10 @@ class RepositoryOut(BaseModel):
 
     id: int
     name: str
-    repository_key: str
     provider: str
     svn_url: str | None = None
     svn_username: str | None = None
+    has_svn_password: bool
     project_id: int | None = None
     project_name: str | None = None
     include_paths: list[str] = Field(default_factory=list)
@@ -77,12 +101,22 @@ class RepositoryOut(BaseModel):
     last_synced_revision: int
     last_synced_at: datetime | None = None
     last_error: str | None = None
+    sync_status: str
+    sync_target_revision: int
+    sync_total_revisions: int
+    sync_processed_revisions: int
+    sync_imported: int
+    sync_duplicates: int
+    sync_linked_items: int
+    sync_started_at: datetime | None = None
+    sync_finished_at: datetime | None = None
+    sync_message: str | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
 
 
-class SvnPathIn(BaseModel):
+class SvnPathData(BaseModel):
     action: str = Field(min_length=1, max_length=8, description="变更类型：A / M / D / R")
     path: str = Field(min_length=1, max_length=1000)
     added_lines: int | None = Field(default=None, ge=0)
@@ -90,24 +124,18 @@ class SvnPathIn(BaseModel):
     binary: bool = False
 
 
-class SvnRevisionIn(BaseModel):
-    """SVN post-commit 钩子或其他同步器上报的一次 revision。"""
+class SvnRevisionData(BaseModel):
+    """从 SVN 读取并规范化后的一次 revision。"""
 
-    repository_key: str = Field(min_length=1, max_length=64)
     revision: int = Field(ge=1)
     author: str = Field(min_length=1, max_length=128)
     committed_at: datetime
     message: str = Field(default="", max_length=8000)
-    paths: list[SvnPathIn] = Field(default_factory=list, max_length=1000)
+    paths: list[SvnPathData] = Field(default_factory=list)
     stats_complete: bool | None = Field(
         default=None,
-        description="钩子是否完整统计了增删行数；不传时按 paths 中的行数是否齐全推断",
+        description="是否完整统计了增删行数；不传时按 paths 中的行数是否齐全推断",
     )
-
-    @field_validator("repository_key")
-    @classmethod
-    def _normalize_key(cls, value: str) -> str:
-        return value.strip().lower()
 
     @field_validator("author")
     @classmethod
@@ -115,30 +143,25 @@ class SvnRevisionIn(BaseModel):
         return value.strip()
 
 
-class SvnRevisionResult(BaseModel):
+class RepositorySyncOut(BaseModel):
+    """异步拉取任务的当前状态。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
     repository_id: int
-    repository_key: str
-    revision: int
-    commit_id: int
-    duplicate: bool = False
-    linked: list[str] = Field(default_factory=list)
-
-
-class SvnSyncFailureIn(BaseModel):
-    """SVN 钩子上报失败时回传的原因，落到仓库的 last_error 上供页面展示。"""
-
-    repository_key: str = Field(min_length=1, max_length=64)
-    message: str = Field(min_length=1, max_length=1000, description="svnlook、上报或网络失败的可读描述")
-
-    @field_validator("repository_key")
-    @classmethod
-    def _normalize_key(cls, value: str) -> str:
-        return value.strip().lower()
-
-
-class SvnSyncFailureResult(BaseModel):
-    recorded: bool = Field(description="是否找到了对应仓库并记录了失败原因")
-    repository_key: str
+    status: str
+    target_revision: int
+    total_revisions: int
+    processed_revisions: int
+    imported: int
+    duplicates: int
+    linked_items: int
+    last_synced_revision: int
+    last_synced_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    message: str | None = None
+    error: str | None = None
 
 
 class CodeCommitOut(BaseModel):
@@ -171,3 +194,17 @@ class DevelopmentStats(BaseModel):
     binary_files: int = 0
     linked_items: int = 0
     worklog_days: float = 0
+
+
+def _validate_svn_url(value: str | None) -> str | None:
+    """只接受 SVN 官方支持的 URL 形式，避免把普通字符串当命令行目标。"""
+    if value is None:
+        return None
+    url = value.strip()
+    if not url:
+        return None
+    scheme = urlparse(url).scheme.lower()
+    if scheme not in SVN_URL_SCHEMES:
+        allowed = " / ".join(sorted(SVN_URL_SCHEMES))
+        raise ValueError(f"SVN 地址必须以 {allowed} 开头")
+    return url

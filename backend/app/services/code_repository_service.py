@@ -1,5 +1,6 @@
-"""代码仓库、SVN revision 与开发活动统计。"""
+"""代码仓库、SVN 手动拉取与开发活动统计。"""
 
+import logging
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -8,12 +9,14 @@ from fastapi import HTTPException, status
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import settings
 from app.core.data_scope import (
     DataScope,
     apply_commit_scope,
     apply_repository_scope,
     apply_worklog_scope,
 )
+from app.core.svn_security import decrypt_svn_password, encrypt_svn_password
 from app.core.time import local_day_bounds
 from app.db.base import utcnow
 from app.models import (
@@ -27,11 +30,14 @@ from app.models import (
 )
 from app.schemas.code_repository import (
     RepositoryCreate,
+    RepositorySyncOut,
     RepositoryUpdate,
-    SvnRevisionIn,
+    SvnRevisionData,
 )
-from app.services import project_service
+from app.services import project_service, svn_service
 from app.services.item_refs import collect_referenced_items
+
+logger = logging.getLogger(__name__)
 
 
 def list_repositories(db: Session, data_scope: DataScope | None = None) -> list[CodeRepository]:
@@ -47,8 +53,11 @@ def get_repository(
     repository_id: int,
     data_scope: DataScope | None = None,
 ) -> CodeRepository:
+    """读取仓库；刷新会话缓存，确保轮询能看到后台任务刚写入的状态。"""
     stmt = apply_repository_scope(
-        select(CodeRepository).where(CodeRepository.id == repository_id),
+        select(CodeRepository)
+        .where(CodeRepository.id == repository_id)
+        .execution_options(populate_existing=True),
         data_scope,
     )
     repository = db.execute(stmt).scalar_one_or_none()
@@ -62,10 +71,15 @@ def create_repository(
     payload: RepositoryCreate,
     data_scope: DataScope | None = None,
 ) -> CodeRepository:
-    _ensure_unique(db, payload.name, payload.repository_key)
+    _ensure_unique(db, payload.name)
     if payload.project_id is not None:
         project_service.get_project(db, payload.project_id, data_scope=data_scope)
-    repository = CodeRepository(**payload.model_dump(), last_synced_revision=0)
+    password = payload.svn_password.get_secret_value() if payload.svn_password else None
+    repository = CodeRepository(
+        **payload.model_dump(exclude={"svn_password"}),
+        last_synced_revision=0,
+        svn_password_encrypted=encrypt_svn_password(password) if password else None,
+    )
     db.add(repository)
     db.commit()
     db.refresh(repository)
@@ -78,7 +92,11 @@ def update_repository(
     payload: RepositoryUpdate,
     data_scope: DataScope | None = None,
 ) -> CodeRepository:
-    data = payload.model_dump(exclude_unset=True)
+    if repository.sync_status == "running":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仓库正在拉取，请完成后再修改")
+
+    fields_set = payload.model_fields_set
+    data = payload.model_dump(exclude_unset=True, exclude={"svn_password", "clear_svn_password"})
     if name := data.get("name"):
         existing = db.execute(
             select(CodeRepository.id).where(
@@ -90,8 +108,25 @@ def update_repository(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仓库名称已存在")
     if project_id := data.get("project_id"):
         project_service.get_project(db, project_id, data_scope=data_scope)
+    if "svn_url" in data and data["svn_url"] != repository.svn_url:
+        has_commits = db.execute(
+            select(CodeCommit.id).where(CodeCommit.repository_id == repository.id).limit(1)
+        ).scalar_one_or_none()
+        if has_commits is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="仓库已有提交记录，不能修改 SVN 地址；请新建仓库后重新拉取",
+            )
+        repository.last_synced_revision = 0
+        repository.last_synced_at = None
+        repository.last_error = None
+        _reset_sync_progress(repository)
     for field_name, value in data.items():
         setattr(repository, field_name, value)
+    if payload.clear_svn_password:
+        repository.svn_password_encrypted = None
+    elif "svn_password" in fields_set and payload.svn_password:
+        repository.svn_password_encrypted = encrypt_svn_password(payload.svn_password.get_secret_value())
     db.commit()
     db.refresh(repository)
     return repository
@@ -99,42 +134,19 @@ def update_repository(
 
 def delete_repository(db: Session, repository: CodeRepository) -> None:
     """删除仓库配置和提交事实；台账记录本身不受影响。"""
+    if repository.sync_status == "running":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仓库正在拉取，请完成后再删除")
     db.delete(repository)
     db.commit()
 
 
-def record_sync_error(db: Session, repository_key: str, message: str) -> CodeRepository | None:
-    """记录一次上报失败，供「同步状态」页定位钩子或网络问题。
-
-    钩子在 SVN 服务器侧执行，失败原因（svnlook 报错、上报被拒、网络不通）
-    只能由钩子自己回传；查不到仓库标识时返回 None，由调用方决定怎么提示。
-    """
-    repository = db.execute(
-        select(CodeRepository).where(CodeRepository.repository_key == repository_key.strip().lower())
-    ).scalar_one_or_none()
-    if repository is None:
-        return None
-    repository.last_error = message.strip()[:1000] or "上报失败，未提供原因"
-    db.commit()
-    db.refresh(repository)
-    return repository
-
-
 def ingest_revision(
     db: Session,
-    payload: SvnRevisionIn,
+    repository: CodeRepository,
+    payload: SvnRevisionData,
     actor: User,
 ) -> tuple[CodeCommit, list[Item], bool]:
     """把一条 SVN revision 幂等写入，并把 TH 引用回写到台账时间线。"""
-    repository = db.execute(
-        select(CodeRepository).where(
-            CodeRepository.repository_key == payload.repository_key,
-            CodeRepository.is_active.is_(True),
-        )
-    ).scalar_one_or_none()
-    if repository is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="仓库标识不存在或已停用")
-
     existing = db.execute(
         select(CodeCommit).where(
             CodeCommit.repository_id == repository.id,
@@ -142,6 +154,9 @@ def ingest_revision(
         )
     ).scalar_one_or_none()
     if existing is not None:
+        repository.last_synced_revision = max(repository.last_synced_revision, payload.revision)
+        repository.last_synced_at = utcnow()
+        db.commit()
         return existing, list(existing.items), True
 
     paths = _included_paths(repository, payload)
@@ -176,7 +191,6 @@ def ingest_revision(
                 meta={
                     "provider": "svn",
                     "repository_id": repository.id,
-                    "repository_key": repository.repository_key,
                     "revision": payload.revision,
                 },
                 occurred_at=occurred_at,
@@ -191,6 +205,137 @@ def ingest_revision(
     db.commit()
     db.refresh(commit)
     return commit, linked, False
+
+
+def start_repository_sync(db: Session, repository: CodeRepository) -> RepositorySyncOut:
+    """锁定仓库并创建异步拉取任务状态。"""
+    if not repository.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仓库已停用，请先启用后再拉取")
+    if not repository.svn_url:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仓库未配置 SVN 地址")
+    if repository.svn_password_encrypted and not repository.svn_username:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先填写 SVN 账号")
+
+    db.execute(
+        select(CodeRepository.id).where(CodeRepository.id == repository.id).with_for_update()
+    ).scalar_one()
+    db.refresh(repository)
+    if repository.sync_status == "running":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="仓库正在拉取，请等待当前任务完成")
+
+    repository.sync_status = "running"
+    repository.sync_target_revision = 0
+    repository.sync_total_revisions = 0
+    repository.sync_processed_revisions = 0
+    repository.sync_imported = 0
+    repository.sync_duplicates = 0
+    repository.sync_linked_items = 0
+    repository.sync_started_at = utcnow()
+    repository.sync_finished_at = None
+    repository.sync_message = "正在连接 SVN，读取 HEAD..."
+    repository.last_error = None
+    db.commit()
+    db.refresh(repository)
+    return repository_sync_out(repository)
+
+
+def execute_repository_sync(db: Session, repository: CodeRepository, actor: User) -> None:
+    """在后台连续拉取到当前 HEAD，并在每个内部小批次后更新进度。"""
+    initial_last_revision = repository.last_synced_revision
+    try:
+        password = decrypt_svn_password(repository.svn_password_encrypted)
+        if repository.svn_password_encrypted and password is None:
+            raise svn_service.SvnSyncError("已保存的 SVN 密码无法解密，请编辑仓库重新保存密码")
+
+        head_revision = svn_service.fetch_head_revision(
+            repository.svn_url,
+            username=repository.svn_username,
+            password=password,
+        )
+        if head_revision <= initial_last_revision:
+            repository.sync_target_revision = head_revision
+            repository.sync_total_revisions = 0
+            repository.sync_processed_revisions = 0
+            repository.sync_status = "success"
+            repository.sync_finished_at = utcnow()
+            repository.sync_message = f"已是最新版本 r{head_revision}"
+            repository.last_synced_at = utcnow()
+            repository.last_error = None
+            db.commit()
+            return
+
+        total_revisions = head_revision - initial_last_revision
+        repository.sync_target_revision = head_revision
+        repository.sync_total_revisions = total_revisions
+        repository.sync_processed_revisions = 0
+        repository.sync_message = f"准备拉取 r{initial_last_revision + 1} 至 r{head_revision}"
+        db.commit()
+
+        next_revision = initial_last_revision + 1
+        batch_size = max(settings.svn_sync_batch_size, 1)
+        while next_revision <= head_revision:
+            end_revision = min(head_revision, next_revision + batch_size - 1)
+            revisions = svn_service.fetch_revisions(
+                repository.svn_url,
+                start_revision=next_revision,
+                end_revision=end_revision,
+                username=repository.svn_username,
+                password=password,
+            )
+            for revision in sorted(revisions, key=lambda item: item.revision):
+                if not next_revision <= revision.revision <= end_revision:
+                    continue
+                _, linked, duplicate = ingest_revision(db, repository, revision, actor)
+                if duplicate:
+                    repository.sync_duplicates += 1
+                else:
+                    repository.sync_imported += 1
+                repository.sync_linked_items += len(linked)
+
+            repository.last_synced_revision = max(repository.last_synced_revision, end_revision)
+            repository.last_synced_at = utcnow()
+            repository.sync_processed_revisions = min(
+                total_revisions,
+                repository.last_synced_revision - initial_last_revision,
+            )
+            repository.sync_message = f"已处理 r{repository.last_synced_revision} / r{head_revision}"
+            db.commit()
+            next_revision = end_revision + 1
+
+        repository.sync_status = "success"
+        repository.sync_finished_at = utcnow()
+        repository.last_error = None
+        repository.sync_message = (
+            f"拉取完成：导入 {repository.sync_imported} 条，"
+            f"跳过 {repository.sync_duplicates} 条，关联 {repository.sync_linked_items} 条台账记录"
+        )
+        db.commit()
+    except (svn_service.SvnSyncError, HTTPException) as exc:
+        message = _sync_error_message(exc)
+        _finish_sync_failure(db, repository.id, message, initial_last_revision)
+    except Exception:
+        logger.exception("SVN 仓库同步任务异常：repository_id=%s", repository.id)
+        _finish_sync_failure(db, repository.id, "SVN 拉取失败，请检查后端日志", initial_last_revision)
+
+
+def repository_sync_out(repository: CodeRepository) -> RepositorySyncOut:
+    """把仓库上的拉取状态映射成前端轮询结构。"""
+    return RepositorySyncOut(
+        repository_id=repository.id,
+        status=repository.sync_status,
+        target_revision=repository.sync_target_revision,
+        total_revisions=repository.sync_total_revisions,
+        processed_revisions=repository.sync_processed_revisions,
+        imported=repository.sync_imported,
+        duplicates=repository.sync_duplicates,
+        linked_items=repository.sync_linked_items,
+        last_synced_revision=repository.last_synced_revision,
+        last_synced_at=repository.last_synced_at,
+        started_at=repository.sync_started_at,
+        finished_at=repository.sync_finished_at,
+        message=repository.sync_message,
+        error=repository.last_error,
+    )
 
 
 def list_commits(
@@ -315,7 +460,7 @@ def _repository_ids_for_project(project_id: int):
     return select(CodeRepository.id).where(CodeRepository.project_id == project_id)
 
 
-def _included_paths(repository: CodeRepository, payload: SvnRevisionIn):
+def _included_paths(repository: CodeRepository, payload: SvnRevisionData):
     include_paths = _normalized_paths(repository.include_paths)
     exclude_paths = _normalized_paths(repository.exclude_paths)
     result = []
@@ -346,10 +491,48 @@ def _to_utc_naive(value: datetime) -> datetime:
     return value.astimezone(UTC).replace(tzinfo=None)
 
 
-def _ensure_unique(db: Session, name: str, repository_key: str) -> None:
+def _ensure_unique(db: Session, name: str) -> None:
     if db.execute(select(CodeRepository.id).where(CodeRepository.name == name)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仓库名称已存在")
-    if db.execute(
-        select(CodeRepository.id).where(CodeRepository.repository_key == repository_key)
-    ).scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="仓库标识已存在")
+
+
+def _reset_sync_progress(repository: CodeRepository) -> None:
+    repository.sync_status = "idle"
+    repository.sync_target_revision = 0
+    repository.sync_total_revisions = 0
+    repository.sync_processed_revisions = 0
+    repository.sync_imported = 0
+    repository.sync_duplicates = 0
+    repository.sync_linked_items = 0
+    repository.sync_started_at = None
+    repository.sync_finished_at = None
+    repository.sync_message = None
+
+
+def _finish_sync_failure(
+    db: Session,
+    repository_id: int,
+    message: str,
+    initial_last_revision: int,
+) -> None:
+    """把后台任务异常落成可轮询的失败状态，保留已经提交成功的前序 revision。"""
+    db.rollback()
+    repository = db.get(CodeRepository, repository_id)
+    if repository is None:
+        return
+    repository.sync_status = "failed"
+    repository.sync_finished_at = utcnow()
+    repository.sync_message = message
+    repository.last_error = message
+    if repository.sync_target_revision:
+        repository.sync_processed_revisions = min(
+            repository.sync_total_revisions,
+            max(0, repository.last_synced_revision - initial_last_revision),
+        )
+    db.commit()
+
+
+def _sync_error_message(exc: svn_service.SvnSyncError | HTTPException) -> str:
+    if isinstance(exc, HTTPException):
+        return str(exc.detail)
+    return str(exc)

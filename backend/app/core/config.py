@@ -69,6 +69,14 @@ class Settings(BaseSettings):
     ticket_sync_token: str = ""
     ticket_sync_timeout_seconds: float = 3.0
 
+    # SVN 手动拉取：密码加密保存，异步任务通过官方 svn 客户端读取。
+    svn_password_encryption_key: str = ""
+    svn_binary: str = "svn"
+    svn_timeout_seconds: float = 20.0
+    svn_sync_batch_size: int = 10
+    svn_collect_diff: bool = True
+    svn_diff_max_paths: int = 1000
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:

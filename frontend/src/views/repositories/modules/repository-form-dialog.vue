@@ -16,9 +16,10 @@ const submitting = ref(false);
 
 const form = reactive({
   name: "",
-  repository_key: "",
   svn_url: "",
   svn_username: "",
+  svn_password: "",
+  clear_svn_password: false,
   project_id: null as number | null,
   include_paths: "",
   exclude_paths: "",
@@ -26,6 +27,7 @@ const form = reactive({
 });
 
 const isEdit = computed(() => Boolean(props.repository));
+const hasSavedPassword = computed(() => Boolean(props.repository?.has_svn_password));
 
 /** 每行一个路径前缀，前后空白在处理时统一清掉。 */
 function splitPaths(value: string) {
@@ -39,9 +41,10 @@ watch(visible, (open) => {
   if (!open) return;
   Object.assign(form, {
     name: props.repository?.name ?? "",
-    repository_key: props.repository?.repository_key ?? "",
     svn_url: props.repository?.svn_url ?? "",
     svn_username: props.repository?.svn_username ?? "",
+    svn_password: "",
+    clear_svn_password: false,
     project_id: props.repository?.project_id ?? null,
     include_paths: (props.repository?.include_paths ?? []).join("\n"),
     exclude_paths: (props.repository?.exclude_paths ?? []).join("\n"),
@@ -61,13 +64,14 @@ async function save() {
       exclude_paths: splitPaths(form.exclude_paths),
       is_active: form.is_active,
     };
+    if (form.svn_password) payload.svn_password = form.svn_password;
+    if (form.clear_svn_password) payload.clear_svn_password = true;
 
     const { error } = props.repository
       ? await updateCodeRepository(props.repository.id, payload)
       : await createCodeRepository({
           ...payload,
           name: form.name.trim(),
-          repository_key: form.repository_key.trim(),
         });
 
     if (error) return;
@@ -83,10 +87,6 @@ async function save() {
 function submit() {
   if (!form.name.trim()) {
     window.$message?.warning("请填写仓库名称");
-    return;
-  }
-  if (!isEdit.value && !form.repository_key.trim()) {
-    window.$message?.warning("请填写仓库标识");
     return;
   }
   if (!isEdit.value) {
@@ -113,28 +113,19 @@ function submit() {
     style="width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
     <NForm label-placement="top">
-      <div class="grid gap-x-16px md:grid-cols-2">
-        <NFormItem label="仓库名称" required>
-          <NInput v-model:value="form.name" maxlength="128" placeholder="例如：客户平台 SVN" />
-        </NFormItem>
-        <NFormItem label="仓库标识" required>
-          <NInput
-            v-model:value="form.repository_key"
-            :disabled="isEdit"
-            maxlength="64"
-            placeholder="例如：customer-platform"
-          />
-        </NFormItem>
-      </div>
+      <NFormItem label="仓库名称" required>
+        <NInput v-model:value="form.name" maxlength="128" placeholder="例如：客户平台 SVN" />
+      </NFormItem>
+
+      <NFormItem label="SVN 地址">
+        <NInput
+          v-model:value="form.svn_url"
+          maxlength="512"
+          placeholder="svn://svn.example.com/project"
+        />
+      </NFormItem>
 
       <div class="grid gap-x-16px md:grid-cols-2">
-        <NFormItem label="SVN 地址">
-          <NInput
-            v-model:value="form.svn_url"
-            maxlength="512"
-            placeholder="svn://svn.example.com/project"
-          />
-        </NFormItem>
         <NFormItem label="SVN 账号">
           <NInput
             v-model:value="form.svn_username"
@@ -142,6 +133,22 @@ function submit() {
             placeholder="例如：svn-service"
           />
         </NFormItem>
+        <NFormItem label="SVN 密码">
+          <NInput
+            v-model:value="form.svn_password"
+            type="password"
+            show-password-on="click"
+            autocomplete="new-password"
+            :disabled="form.clear_svn_password"
+            :placeholder="
+              hasSavedPassword ? '已保存，留空保持不变' : '未配置或使用免密认证时可留空'
+            "
+          />
+        </NFormItem>
+      </div>
+
+      <div v-if="isEdit && hasSavedPassword" class="mb-16px -mt-4px">
+        <NCheckbox v-model:checked="form.clear_svn_password">清除已保存的 SVN 密码</NCheckbox>
       </div>
 
       <NFormItem label="关联项目">

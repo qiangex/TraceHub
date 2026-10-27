@@ -6,10 +6,19 @@ import { formatDateTime } from "@/utils/common";
 
 interface RepositoryActions {
   rowNumberOf: (rowIndex: number) => number;
+  hasSelection: boolean;
+  canSync: boolean;
   canEdit: boolean;
   canRemove: boolean;
+  onSync: (row: Api.CodeRepository.Repository) => void;
   onEdit: (row: Api.CodeRepository.Repository) => void;
   onRemove: (row: Api.CodeRepository.Repository) => void;
+}
+
+interface StatusActions {
+  rowNumberOf: (rowIndex: number) => number;
+  canSync: boolean;
+  onSync: (row: Api.CodeRepository.Repository) => void;
 }
 
 /** 仓库列表列定义。 */
@@ -17,6 +26,16 @@ export function createRepositoryColumns(
   actions: RepositoryActions,
 ): NaiveUI.TableColumn<Api.CodeRepository.Repository>[] {
   return [
+    ...(actions.hasSelection
+      ? [
+          {
+            type: "selection" as const,
+            width: 44,
+            align: "center" as const,
+            fixed: "left" as const,
+          },
+        ]
+      : []),
     {
       title: "序号",
       key: "index",
@@ -39,7 +58,7 @@ export function createRepositoryColumns(
           h(
             "span",
             { class: "mt-2px truncate font-mono text-11px text-muted" },
-            row.repository_key,
+            row.svn_url || "未配置 SVN 地址",
           ),
         ]),
     },
@@ -104,7 +123,7 @@ export function createRepositoryColumns(
     {
       title: "操作",
       key: "actions",
-      width: 110,
+      width: 150,
       align: "center",
       titleAlign: "center",
       fixed: "right",
@@ -116,7 +135,7 @@ export function createRepositoryColumns(
                 {
                   size: "small",
                   quaternary: true,
-                  title: "编辑",
+                  title: "修改",
                   onClick: () => actions.onEdit(row),
                 },
                 { icon: () => h(SvgIcon, { icon: "mdi:pencil-outline" }) },
@@ -133,6 +152,18 @@ export function createRepositoryColumns(
                   onClick: () => actions.onRemove(row),
                 },
                 { icon: () => h(SvgIcon, { icon: "mdi:trash-can-outline" }) },
+              )
+            : null,
+          actions.canSync
+            ? h(
+                NButton,
+                {
+                  size: "small",
+                  quaternary: true,
+                  title: "同步",
+                  onClick: () => actions.onSync(row),
+                },
+                { icon: () => h(SvgIcon, { icon: "mdi:cloud-download-outline" }) },
               )
             : null,
         ]),
@@ -241,7 +272,7 @@ export function createCommitColumns(
 
 /** 同步状态页的仓库状态列。 */
 export function createStatusColumns(
-  rowNumberOf: (rowIndex: number) => number,
+  actions: StatusActions,
 ): NaiveUI.TableColumn<Api.CodeRepository.Repository>[] {
   return [
     {
@@ -252,7 +283,7 @@ export function createStatusColumns(
       titleAlign: "center",
       fixed: "left",
       render: (_row, index) =>
-        h("span", { class: "text-12px tabular-nums text-muted" }, rowNumberOf(index)),
+        h("span", { class: "text-12px tabular-nums text-muted" }, actions.rowNumberOf(index)),
     },
     {
       title: "仓库",
@@ -266,7 +297,7 @@ export function createStatusColumns(
           h(
             "span",
             { class: "mt-2px truncate font-mono text-11px text-muted" },
-            row.repository_key,
+            row.svn_url || "未配置 SVN 地址",
           ),
         ]),
     },
@@ -289,10 +320,26 @@ export function createStatusColumns(
           NTag,
           {
             size: "small",
-            type: row.last_error ? "error" : row.is_active ? "success" : "default",
+            type:
+              row.sync_status === "running"
+                ? "info"
+                : row.last_error
+                  ? "error"
+                  : row.is_active
+                    ? "success"
+                    : "default",
             bordered: false,
           },
-          { default: () => (row.last_error ? "异常" : row.is_active ? "正常" : "停用") },
+          {
+            default: () =>
+              row.sync_status === "running"
+                ? "拉取中"
+                : row.last_error
+                  ? "异常"
+                  : row.is_active
+                    ? "正常"
+                    : "停用",
+          },
         ),
     },
     {
@@ -320,6 +367,27 @@ export function createStatusColumns(
       titleAlign: "center",
       ellipsis: { tooltip: true },
       render: (row) => row.last_error || h("span", { class: "text-muted" }, "无"),
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 90,
+      align: "center",
+      titleAlign: "center",
+      fixed: "right",
+      render: (row) =>
+        actions.canSync
+          ? h(
+              NButton,
+              {
+                size: "small",
+                quaternary: true,
+                title: "手动拉取",
+                onClick: () => actions.onSync(row),
+              },
+              { icon: () => h(SvgIcon, { icon: "mdi:cloud-download-outline" }) },
+            )
+          : null,
     },
   ];
 }

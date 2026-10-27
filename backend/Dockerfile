@@ -9,6 +9,10 @@ COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /bin/
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends subversion \
+    && rm -rf /var/lib/apt/lists/*
+
 # 先装依赖，利用镜像层缓存
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project

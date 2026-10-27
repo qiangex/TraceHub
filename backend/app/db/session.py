@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 from sqlalchemy import create_engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -18,3 +19,9 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def session_engine(db: Session) -> Engine:
+    """取出会话背后的 Engine，供后台任务创建独立连接。"""
+    bind = db.get_bind()
+    return bind.engine if isinstance(bind, Connection) else bind

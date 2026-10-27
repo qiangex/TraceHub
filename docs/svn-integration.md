@@ -1,37 +1,59 @@
-# SVN 接入
+# SVN 手动拉取
 
-TraceHub 只采集提交元数据，不保存源代码。每条 revision 以“仓库 + revision”唯一，重复上报不会重复入库。
+TraceHub 不安装 SVN 钩子。提交数据由用户在前端主动触发拉取，后端通过官方 `svn` 客户端
+按 revision 顺序异步读取到当前 HEAD。SVN 密码使用应用密钥加密保存，后续拉取无需重复输入。
+TraceHub 只保存提交元数据和变更路径，不保存源代码。
 
-## 1. 在 TraceHub 配置仓库
+## 1. 配置仓库
 
-进入“代码仓库 → 仓库接入”，新建仓库并填写：
+进入「代码仓库 → 仓库接入」，新建仓库并填写：
 
 - 仓库名称
-- 仓库标识 `repository_key`，post-commit 脚本要用它
-- SVN 地址（仅用于展示和运维核对）
-- SVN 账号（一个仓库只维护一个账号名；系统不保存 SVN 密码）
+- SVN 地址
+- SVN 账号（匿名访问可留空）
+- SVN 密码（加密保存；匿名访问或 `svn+ssh` 密钥认证时可留空）
 - 关联项目
 - 只统计路径 / 排除路径，每行一个前缀
 
-提交人直接使用 SVN revision 中的原始作者名，不再维护 TraceHub 成员映射。
+SVN 地址必须是 **TraceHub 后端能够访问** 的地址，支持 `svn://`、`svn+ssh://`、`http://`、
+`https://` 和 `file://`。前端浏览器不需要直接连接 SVN。
 
-## 2. 安装 post-commit
+## 2. 手动拉取
 
-将 `scripts/svn-post-commit.py` 复制到 SVN Server 可执行的位置，再在仓库的 `hooks/post-commit` 中调用，或者直接把它作为 `hooks/post-commit`。
+在「仓库接入」或「同步状态」表格点击手动拉取按钮：
 
-直接使用时，脚本需要以下环境变量：
+1. 页面显示仓库当前进度 `last_synced_revision`。
+2. 后端读取当前 HEAD，从上次 revision 的下一条开始，一次任务连续拉取到当前 HEAD。
+3. 接口立即返回任务状态，拉取在后台执行；弹窗每秒轮询并显示进度、已处理 revision 和导入统计。
+4. 关闭弹窗不会中断任务，重新打开可以继续查看进度。
+5. 成功后「提交记录」出现本次 revision，「同步状态」更新最后 revision、最后同步时间和错误信息。
 
-```bash
-TRACEHUB_URL=http://tracehub.example.com:18080
-TRACEHUB_TOKEN=<与后端 INGEST_TOKEN 相同>
-TRACEHUB_REPOSITORY_KEY=customer-platform
-```
+首次拉取从 `r1` 开始。后端内部按 `SVN_SYNC_BATCH_SIZE` 分批查询以减少单次日志体积，
+但同一个后台任务会连续循环到 HEAD，不需要重复点击，也不会只拉取固定数量的 revision。
 
-如果 SVN 服务进程无法读取当前 shell 的环境变量，请把变量写进服务账号可读的启动配置，而不是写入仓库。
+## 3. 认证与网络
 
-如已有 `post-commit`，不要覆盖原逻辑，在末尾追加对 TraceHub 脚本的调用。
+后端使用官方 `svn` 命令行：
 
-## 3. 提交说明关联台账
+- Docker 镜像已安装 `subversion`；直接运行后端时宿主机也需要有 `svn` 命令。
+- 生产环境请让 TraceHub 使用 HTTPS，避免密码在传输链路上泄露。
+- SVN 密码使用 `SVN_PASSWORD_ENCRYPTION_KEY`（留空时由 `SECRET_KEY` 派生）加密后保存，
+  不返回浏览器，也不写日志。
+- 使用只读 SVN 账号即可，不需要仓库写权限。
+- `svn+ssh` 的密钥认证由运行 TraceHub 后端的系统账号负责。
+
+可用配置：
+
+| 配置 | 默认值 | 作用 |
+| --- | --- | --- |
+| `SVN_PASSWORD_ENCRYPTION_KEY` | 空 | SVN 密码加密密钥；留空时从 `SECRET_KEY` 派生 |
+| `SVN_BINARY` | `svn` | SVN 客户端命令路径 |
+| `SVN_TIMEOUT_SECONDS` | `20` | 单次 SVN 命令超时 |
+| `SVN_SYNC_BATCH_SIZE` | `10` | 后台任务内部每个小批次的 revision 数；任务仍会连续拉到 HEAD |
+| `SVN_COLLECT_DIFF` | `true` | 是否逐 revision 统计增删行数；关闭后只采集文件变更 |
+| `SVN_DIFF_MAX_PATHS` | `1000` | 单个 revision 超过该路径数时跳过逐行统计；`0` 表示不限制 |
+
+## 4. 提交说明关联台账
 
 提交说明里写：
 
@@ -39,48 +61,38 @@ TRACEHUB_REPOSITORY_KEY=customer-platform
 feat: 完成客户导入校验 TH-128
 ```
 
-TraceHub 会：
+拉取后 TraceHub 会：
 
 1. 保存 revision、作者、时间、提交说明和变更路径；
 2. 找到 `TH-128` 对应记录；
-3. 在记录时间线追加一条“SVN 提交 r… ”事件；
+3. 在记录时间线追加一条“SVN 提交 r…”事件；
 4. 在周报中计入代码活动统计。
 
-## 4. 路径和行数口径
+提交人使用 SVN revision 中的原始作者名，不做成员映射。
+
+## 5. 路径与行数口径
 
 - 路径规则按前缀匹配，例如 `/trunk/src`。
 - 排除规则优先于包含规则。
-- 行数是 `svnlook diff` 的尽力统计；二进制文件不计行数。
-- 超大提交或钩子无法完整读取 diff 时，`stats_complete` 会标为 false，但文件数和提交次数仍然保留。
+- 增删行数通过 `svn diff -c <revision>` 尽力统计；二进制文件不计行数。
+- 单个 revision 的变更路径超过 `SVN_DIFF_MAX_PATHS`（默认 1000）时，跳过逐行统计，避免超大 diff 拖慢同步或占用大量内存。
+- 如果行数无法完整读取，`stats_complete` 为 false，但文件数和提交次数仍然保留。
 - 建议排除 `/trunk/vendor`、`/trunk/dist`、`/trunk/build` 和生成文件目录。
 
-## 5. 失败处理
+## 6. 失败处理
 
-`post-commit` 执行失败不会影响 SVN 提交成功。脚本只记录错误并以 0 退出，避免阻塞开发人员。
+拉取失败不会影响 SVN 上已有的提交。失败原因会：
 
-失败原因会回执给 TraceHub（`POST /api/v1/integrations/svn/sync-failures`，同样用 `TRACEHUB_TOKEN`），
-写到该仓库的 `last_error` 上，「代码仓库 → 同步状态」页的“同步异常”计数和“最近错误”列就是从这里来的。
-回执本身失败也不影响 SVN 提交。
+- 直接返回给操作人；
+- 写入该仓库的 `last_error`；
+- 显示在「代码仓库 → 同步状态」页的“同步异常”计数和“最近错误”列。
 
-## 6. 补扫
-
-TraceHub 不保存 SVN 密码，因此服务端无法自己 `svn log` 拉取历史；补扫靠 SVN 服务器上
-**对每个 revision 重跑同一个钩子脚本**：
-
-```bash
-for rev in $(seq 100 200); do
-    TRACEHUB_URL=http://tracehub.example.com:18080 \
-    TRACEHUB_TOKEN=<与后端 INGEST_TOKEN 相同> \
-    TRACEHUB_REPOSITORY_KEY=customer-platform \
-    /opt/tracehub/scripts/svn-post-commit.py /path/to/repo "$rev"
-done
-```
-
-上报按“仓库 + revision”幂等，重复补扫不会产生重复数据。
+下一次拉取成功后会清空 `last_error`。常见原因包括地址无法访问、账号密码错误、
+SSL 证书不受信任、后端没有安装 `svn`，以及请求超时。
 
 ## 7. 安全
 
-- 使用只读 SVN 账号或服务端 `svnlook`，不需要把 SVN 密码写入 TraceHub。
-- `TRACEHUB_TOKEN` 只授予 SVN 服务账号读取权限。
+- SVN 密码只保存 Fernet 密文，接口只返回 `has_svn_password`，不会返回密码本身。
+- 只授予 SVN 只读权限。
 - 周报默认不发送源码内容，只发送提交说明和统计数据。
 - 如果提交说明包含敏感信息，请使用内网模型或关闭大模型，保留内置规则周报。

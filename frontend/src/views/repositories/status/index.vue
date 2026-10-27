@@ -1,17 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useBoolean } from "@sa/hooks";
+import { useAuth } from "@/hooks/business/auth";
 import { useCodeRepositories, useRepositoryTable } from "@/hooks/business/code-repository";
 import SvgIcon from "@/components/custom/svg-icon.vue";
+import RepositorySyncDialog from "../modules/repository-sync-dialog.vue";
 import { createStatusColumns } from "../modules/table-columns";
 
 type SyncStatusFilter = "all" | "normal" | "error" | "inactive";
 
 /** 代码仓库 → 同步状态。 */
 const { repositories, loading, loadRepositories } = useCodeRepositories();
+const { hasAuth } = useAuth();
+const { bool: syncVisible, setTrue: openSyncForm } = useBoolean();
 const keyword = ref("");
 const statusFilter = ref<SyncStatusFilter>("all");
+const syncing = ref<Api.CodeRepository.Repository | null>(null);
 const tableThemeOverrides = { borderColor: "var(--th-line)" };
 
+const canSync = computed(() => hasAuth("repositories:sync"));
 const activeCount = computed(
   () => repositories.value.filter((repository) => repository.is_active).length,
 );
@@ -41,7 +48,6 @@ function matchesFilters(repository: Api.CodeRepository.Repository) {
 
   return [
     repository.name,
-    repository.repository_key,
     repository.project_name,
     repository.svn_username,
     repository.last_error,
@@ -63,7 +69,12 @@ const {
 } = useRepositoryTable({
   repositories,
   isVisible: matchesFilters,
-  createColumns: (rowNumberOf) => createStatusColumns(rowNumberOf),
+  createColumns: (rowNumberOf) =>
+    createStatusColumns({
+      rowNumberOf,
+      canSync: canSync.value,
+      onSync: openSync,
+    }),
   filterSources: () => [keyword.value, statusFilter.value],
 });
 
@@ -75,6 +86,11 @@ async function loadData() {
 function resetFilters() {
   keyword.value = "";
   statusFilter.value = "all";
+}
+
+function openSync(repository: Api.CodeRepository.Repository) {
+  syncing.value = repository;
+  openSyncForm();
 }
 
 function rowKey(row: Api.CodeRepository.Repository) {
@@ -211,6 +227,12 @@ onMounted(loadData);
         </footer>
       </div>
     </section>
+
+    <RepositorySyncDialog
+      v-model:visible="syncVisible"
+      :repository="syncing"
+      @pulled="loadData"
+    />
   </div>
 </template>
 

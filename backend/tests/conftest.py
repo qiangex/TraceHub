@@ -146,6 +146,7 @@ _ADMIN_BUTTON_PERMISSIONS = (
     "repositories:add",
     "repositories:edit",
     "repositories:remove",
+    "repositories:sync",
 )
 
 

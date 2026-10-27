@@ -1,13 +1,16 @@
-"""SVN 代码仓库接入与开发活动统计。"""
+"""SVN 手动拉取、提交记录与开发活动统计。"""
 
+import time
 from datetime import UTC, date, datetime
+
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.data_scope import DataScope
+from app.core.svn_security import decrypt_svn_password
 from app.models import CodeCommit, CodeRepository, Dept, Project
-from app.services import code_repository_service
-
-TOKEN_HEADER = {"X-TraceHub-Token": settings.ingest_token}
+from app.schemas.code_repository import SvnPathData, SvnRevisionData
+from app.services import code_repository_service, svn_service
 
 
 def _create_repository(client, auth_headers, project) -> dict:
@@ -15,9 +18,9 @@ def _create_repository(client, auth_headers, project) -> dict:
         "/api/v1/code/repositories",
         json={
             "name": "客户平台 SVN",
-            "repository_key": "customer-platform",
             "svn_url": "svn://svn.example.com/customer",
             "svn_username": "svn-service",
+            "svn_password": "secret",
             "project_id": project.id,
             "include_paths": ["/trunk/src"],
             "exclude_paths": ["/trunk/src/generated"],
@@ -26,6 +29,20 @@ def _create_repository(client, auth_headers, project) -> dict:
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def _wait_for_sync(client, auth_headers, repository_id: int) -> dict:
+    for _ in range(100):
+        response = client.get(
+            f"/api/v1/code/repositories/{repository_id}/sync",
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        state = response.json()
+        if state["status"] != "running":
+            return state
+        time.sleep(0.02)
+    raise AssertionError("异步拉取任务未在测试超时时间内结束")
 
 
 def _create_item(client, auth_headers, project) -> dict:
@@ -38,152 +55,278 @@ def _create_item(client, auth_headers, project) -> dict:
     return response.json()
 
 
-def test_svn_revision_is_idempotent_and_links_item(client, auth_headers, project):
-    repository = _create_repository(client, auth_headers, project)
-    assert repository["svn_username"] == "svn-service"
-    item = _create_item(client, auth_headers, project)
-    payload = {
-        "repository_key": repository["repository_key"],
-        "revision": 42,
-        "author": "zhangsan",
-        "committed_at": datetime.now(UTC).isoformat(),
-        "message": f"feat: 完成导入校验 {item['code']}",
-        "paths": [
-            {"action": "M", "path": "/trunk/src/import.ts", "added_lines": 8, "deleted_lines": 2},
-            {"action": "A", "path": "/trunk/src/generated/api.ts", "added_lines": 100},
-            {"action": "M", "path": "/trunk/docs/readme.md", "added_lines": 3},
-        ],
-    }
+def _revision(revision: int, message: str, paths: list[SvnPathData]) -> SvnRevisionData:
+    return SvnRevisionData(
+        revision=revision,
+        author="zhangsan",
+        committed_at=datetime.now(UTC),
+        message=message,
+        paths=paths,
+        stats_complete=True,
+    )
 
-    first = client.post("/api/v1/integrations/svn/revisions", json=payload, headers=TOKEN_HEADER)
-    assert first.status_code == 200, first.text
-    assert first.json()["linked"] == [item["code"]]
-    assert first.json()["duplicate"] is False
-    second = client.post("/api/v1/integrations/svn/revisions", json=payload, headers=TOKEN_HEADER)
-    assert second.status_code == 200, second.text
-    assert second.json()["duplicate"] is True
+
+def test_manual_sync_imports_all_revisions_and_links_item(
+    client, auth_headers, project, db_session, monkeypatch
+):
+    repository = _create_repository(client, auth_headers, project)
+    item = _create_item(client, auth_headers, project)
+    captured: dict = {"ranges": []}
+
+    monkeypatch.setattr(settings, "svn_sync_batch_size", 2)
+    monkeypatch.setattr(svn_service, "fetch_head_revision", lambda *args, **kwargs: 42)
+
+    def fake_revisions(url, *, start_revision, end_revision, username, password):
+        captured.update({"url": url, "username": username, "password": password})
+        captured["ranges"].append((start_revision, end_revision))
+        return [
+            _revision(
+                revision,
+                (
+                    f"feat: 完成导入校验 {item['code']}"
+                    if revision == 42
+                    else f"chore: revision {revision}"
+                ),
+                [
+                    SvnPathData(
+                        action="M",
+                        path=f"/trunk/src/rev-{revision}.ts",
+                        added_lines=1,
+                        deleted_lines=0,
+                    ),
+                ],
+            )
+            for revision in range(start_revision, end_revision + 1)
+        ]
+
+    monkeypatch.setattr(svn_service, "fetch_revisions", fake_revisions)
+
+    response = client.post(
+        f"/api/v1/code/repositories/{repository['id']}/sync",
+        headers=auth_headers,
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "running"
+
+    state = _wait_for_sync(client, auth_headers, repository["id"])
+    assert state["status"] == "success"
+    assert state["target_revision"] == 42
+    assert state["total_revisions"] == 42
+    assert state["processed_revisions"] == 42
+    assert state["imported"] == 42
+    assert state["duplicates"] == 0
+    assert state["linked_items"] == 1
+    assert state["last_synced_revision"] == 42
+    assert captured["url"] == "svn://svn.example.com/customer"
+    assert captured["username"] == "svn-service"
+    assert captured["password"] == "secret"
+    assert captured["ranges"][0] == (1, 2)
+    assert captured["ranges"][-1] == (41, 42)
+    assert len(captured["ranges"]) == 21
+
+    db_session.expire_all()
+    stored = db_session.get(CodeRepository, repository["id"])
+    assert stored is not None
+    assert stored.svn_password_encrypted != "secret"
+    assert decrypt_svn_password(stored.svn_password_encrypted) == "secret"
 
     commits = client.get("/api/v1/code/commits", headers=auth_headers).json()
-    assert commits["total"] == 1
-    commit = commits["items"][0]
-    assert commit["changed_files"] == 1
-    assert commit["added_lines"] == 8
-    assert commit["deleted_lines"] == 2
-    assert commit["items"][0]["id"] == item["id"]
+    assert commits["total"] == 42
+    latest = commits["items"][0]
+    assert latest["revision"] == 42
+    assert latest["changed_files"] == 1
+    assert latest["added_lines"] == 1
+    assert latest["deleted_lines"] == 0
+    assert latest["items"][0]["id"] == item["id"]
 
     logs = client.get(f"/api/v1/items/{item['id']}/logs", headers=auth_headers).json()
     assert len([log for log in logs if "SVN 提交 r42" in log["body"]]) == 1
 
-
-def test_repository_svn_account_and_weekly_report(client, auth_headers, project):
-    repository = _create_repository(client, auth_headers, project)
-    payload = {
-        "repository_key": repository["repository_key"],
-        "revision": 43,
-        "author": "lisi",
-        "committed_at": datetime.now(UTC).isoformat(),
-        "message": "fix: 修复客户导入",
-        "paths": [{"action": "M", "path": "/trunk/src/import.ts", "added_lines": 5, "deleted_lines": 1}],
-    }
-    assert (
-        client.post("/api/v1/integrations/svn/revisions", json=payload, headers=TOKEN_HEADER).status_code
-        == 200
+    monkeypatch.setattr(
+        svn_service,
+        "fetch_revisions",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("已是最新时不应读取提交")),
     )
+    latest_response = client.post(
+        f"/api/v1/code/repositories/{repository['id']}/sync",
+        headers=auth_headers,
+    )
+    assert latest_response.status_code == 202, latest_response.text
+    latest_state = _wait_for_sync(client, auth_headers, repository["id"])
+    assert latest_state["status"] == "success"
+    assert latest_state["imported"] == 0
+    assert latest_state["total_revisions"] == 0
 
-    commits = client.get("/api/v1/code/commits", headers=auth_headers).json()["items"]
-    assert commits[0]["author_name"] == "lisi"
-
-    report = client.get("/api/v1/ai/weekly-report?days=7", headers=auth_headers)
-    assert report.status_code == 200, report.text
-    body = report.json()
-    assert body["development"]["revisions"] == 1
-    assert body["development"]["worklog_days"] == 0
-    assert "SVN" in body["sources"]
-    assert body["sections"]["代码活动"]
+    url_change = client.patch(
+        f"/api/v1/code/repositories/{repository['id']}",
+        json={"svn_url": "svn://svn.example.com/another"},
+        headers=auth_headers,
+    )
+    assert url_change.status_code == 400
+    assert url_change.json()["detail"] == "仓库已有提交记录，不能修改 SVN 地址；请新建仓库后重新拉取"
 
 
-def test_repository_filters_paths_and_requires_token(client, auth_headers, project):
+def test_manual_sync_records_readable_error_and_clears_it(client, auth_headers, project, monkeypatch):
     repository = _create_repository(client, auth_headers, project)
-    payload = {
-        "repository_key": repository["repository_key"],
-        "revision": 44,
-        "author": "wangwu",
-        "committed_at": datetime.now(UTC).isoformat(),
-        "message": "chore: 生成文件",
-        "paths": [{"action": "M", "path": "/trunk/src/generated/api.ts", "added_lines": 50}],
-    }
-    assert client.post("/api/v1/integrations/svn/revisions", json=payload).status_code == 401
 
-    response = client.post("/api/v1/integrations/svn/revisions", json=payload, headers=TOKEN_HEADER)
-    assert response.status_code == 200, response.text
-    commit = client.get("/api/v1/code/commits", headers=auth_headers).json()["items"][0]
-    assert commit["changed_files"] == 0
+    def fail_head(*args, **kwargs):
+        raise svn_service.SvnSyncError("SVN 认证失败，请检查仓库账号和密码")
+
+    monkeypatch.setattr(svn_service, "fetch_head_revision", fail_head)
+    response = client.post(
+        f"/api/v1/code/repositories/{repository['id']}/sync",
+        headers=auth_headers,
+    )
+    assert response.status_code == 202
+    failed = _wait_for_sync(client, auth_headers, repository["id"])
+    assert failed["status"] == "failed"
+    assert failed["error"] == "SVN 认证失败，请检查仓库账号和密码"
+    repositories = client.get("/api/v1/code/repositories", headers=auth_headers).json()
+    assert repositories[0]["last_error"] == "SVN 认证失败，请检查仓库账号和密码"
+
+    monkeypatch.setattr(svn_service, "fetch_head_revision", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(
+        svn_service,
+        "fetch_revisions",
+        lambda *args, **kwargs: [
+            _revision(
+                1,
+                "fix: 恢复拉取",
+                [SvnPathData(action="M", path="/trunk/src/import.ts", added_lines=1, deleted_lines=1)],
+            )
+        ],
+    )
+    recovered = client.post(
+        f"/api/v1/code/repositories/{repository['id']}/sync",
+        headers=auth_headers,
+    )
+    assert recovered.status_code == 202, recovered.text
+    recovered_state = _wait_for_sync(client, auth_headers, repository["id"])
+    assert recovered_state["status"] == "success"
+    repositories = client.get("/api/v1/code/repositories", headers=auth_headers).json()
+    assert repositories[0]["last_error"] is None
+    assert repositories[0]["last_synced_revision"] == 1
 
 
-def test_include_path_prefix_does_not_match_sibling_directory(client, auth_headers, project):
+def test_manual_sync_requires_svn_url(client, auth_headers, project):
+    response = client.post(
+        "/api/v1/code/repositories",
+        json={"name": "无地址仓库", "project_id": project.id},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201, response.text
+    repository = response.json()
+
+    sync = client.post(
+        f"/api/v1/code/repositories/{repository['id']}/sync",
+        headers=auth_headers,
+    )
+    assert sync.status_code == 400
+    assert sync.json()["detail"] == "仓库未配置 SVN 地址"
+
+
+def test_repository_rejects_non_svn_url(client, auth_headers, project):
+    response = client.post(
+        "/api/v1/code/repositories",
+        json={"name": "错误地址仓库", "svn_url": "ftp://example.com/repo", "project_id": project.id},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_include_path_prefix_does_not_match_sibling_directory(
+    client, auth_headers, project, monkeypatch
+):
     """`/trunk/src` 不能命中 `/trunk/src2`、`/trunk/src20` 这种同前缀的邻目录。"""
     repository = _create_repository(client, auth_headers, project)
-    payload = {
-        "repository_key": repository["repository_key"],
-        "revision": 45,
-        "author": "wangwu",
-        "committed_at": datetime.now(UTC).isoformat(),
-        "message": "chore: 邻目录改动",
-        "paths": [
-            {"action": "M", "path": "/trunk/src2/import.ts", "added_lines": 9},
-            {"action": "M", "path": "/trunk/src20/import.ts", "added_lines": 9},
-            {"action": "M", "path": "/trunk/src/import.ts", "added_lines": 9},
+    monkeypatch.setattr(svn_service, "fetch_head_revision", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(
+        svn_service,
+        "fetch_revisions",
+        lambda *args, **kwargs: [
+            _revision(
+                1,
+                "chore: 邻目录改动",
+                [
+                    SvnPathData(action="M", path="/trunk/src2/import.ts", added_lines=9, deleted_lines=0),
+                    SvnPathData(action="M", path="/trunk/src20/import.ts", added_lines=9, deleted_lines=0),
+                    SvnPathData(action="M", path="/trunk/src/import.ts", added_lines=9, deleted_lines=0),
+                ],
+            )
         ],
-    }
-    response = client.post("/api/v1/integrations/svn/revisions", json=payload, headers=TOKEN_HEADER)
-    assert response.status_code == 200, response.text
+    )
+    response = client.post(
+        f"/api/v1/code/repositories/{repository['id']}/sync",
+        headers=auth_headers,
+    )
+    assert response.status_code == 202, response.text
+    state = _wait_for_sync(client, auth_headers, repository["id"])
+    assert state["status"] == "success"
     commit = client.get("/api/v1/code/commits", headers=auth_headers).json()["items"][0]
     assert commit["changed_files"] == 1
 
 
-def test_sync_failure_records_last_error_then_success_clears_it(client, auth_headers, project):
-    repository = _create_repository(client, auth_headers, project)
+def test_repository_password_can_be_updated_and_cleared(client, auth_headers, project, db_session):
+    response = client.post(
+        "/api/v1/code/repositories",
+        json={
+            "name": "密码测试仓库",
+            "svn_url": "svn://svn.example.com/password",
+            "svn_username": "svn-service",
+            "project_id": project.id,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 201, response.text
+    repository_id = response.json()["id"]
+    assert response.json()["has_svn_password"] is False
 
-    assert (
-        client.post(
-            "/api/v1/integrations/svn/sync-failures",
-            json={"repository_key": repository["repository_key"], "message": "svnlook 读不到 diff"},
-        ).status_code
-        == 401
+    updated = client.patch(
+        f"/api/v1/code/repositories/{repository_id}",
+        json={"svn_password": "new-secret"},
+        headers=auth_headers,
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["has_svn_password"] is True
+    db_session.expire_all()
+    stored = db_session.get(CodeRepository, repository_id)
+    assert stored is not None
+    assert decrypt_svn_password(stored.svn_password_encrypted) == "new-secret"
+
+    cleared = client.patch(
+        f"/api/v1/code/repositories/{repository_id}",
+        json={"clear_svn_password": True},
+        headers=auth_headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["has_svn_password"] is False
+
+
+def test_ingest_revision_is_idempotent(db_session, admin_user, project):
+    repository = CodeRepository(
+        name="幂等测试仓库",
+        project_id=project.id,
+    )
+    db_session.add(repository)
+    db_session.commit()
+    db_session.refresh(repository)
+    revision = _revision(
+        7,
+        "chore: 重复拉取",
+        [SvnPathData(action="M", path="/trunk/src/import.ts", added_lines=1, deleted_lines=1)],
     )
 
-    failure = client.post(
-        "/api/v1/integrations/svn/sync-failures",
-        json={"repository_key": repository["repository_key"], "message": "svnlook 读不到 diff"},
-        headers=TOKEN_HEADER,
+    _, _, first_duplicate = code_repository_service.ingest_revision(
+        db_session, repository, revision, admin_user
     )
-    assert failure.status_code == 200, failure.text
-    assert failure.json() == {"recorded": True, "repository_key": "customer-platform"}
-    assert client.get("/api/v1/code/repositories", headers=auth_headers).json()[0]["last_error"] == (
-        "svnlook 读不到 diff"
+    _, _, second_duplicate = code_repository_service.ingest_revision(
+        db_session, repository, revision, admin_user
     )
 
-    unknown = client.post(
-        "/api/v1/integrations/svn/sync-failures",
-        json={"repository_key": "no-such-repo", "message": "x"},
-        headers=TOKEN_HEADER,
-    )
-    assert unknown.status_code == 200, unknown.text
-    assert unknown.json()["recorded"] is False
-
-    payload = {
-        "repository_key": repository["repository_key"],
-        "revision": 46,
-        "author": "zhangsan",
-        "committed_at": datetime.now(UTC).isoformat(),
-        "message": "fix: 恢复上报",
-        "paths": [{"action": "M", "path": "/trunk/src/import.ts", "added_lines": 1, "deleted_lines": 1}],
-    }
-    assert (
-        client.post("/api/v1/integrations/svn/revisions", json=payload, headers=TOKEN_HEADER).status_code
-        == 200
-    )
-    assert client.get("/api/v1/code/repositories", headers=auth_headers).json()[0]["last_error"] is None
+    assert first_duplicate is False
+    assert second_duplicate is True
+    assert len(db_session.scalars(select(CodeCommit)).all()) == 1
+    assert repository.last_synced_revision == 7
 
 
 def test_commit_scope_follows_repository_project_department(db_session):
@@ -198,8 +341,8 @@ def test_commit_scope_follows_repository_project_department(db_session):
     db_session.add_all([project_a, project_b])
     db_session.flush()
 
-    repo_a = CodeRepository(name="仓库 A", repository_key="repo-a", project_id=project_a.id)
-    repo_b = CodeRepository(name="仓库 B", repository_key="repo-b", project_id=project_b.id)
+    repo_a = CodeRepository(name="仓库 A", project_id=project_a.id)
+    repo_b = CodeRepository(name="仓库 B", project_id=project_b.id)
     db_session.add_all([repo_a, repo_b])
     db_session.flush()
 
@@ -226,10 +369,9 @@ def test_commit_scope_follows_repository_project_department(db_session):
     assert stats["revisions"] == 1
 
     repos = code_repository_service.list_repositories(db_session, data_scope=scope)
-    assert [repo.repository_key for repo in repos] == ["repo-a"]
+    assert [repo.name for repo in repos] == ["仓库 A"]
     assert repos[0].project_name == "项目 A"
 
-    # 项目过滤用子查询实现，不能和 `CodeCommit.repository` 的 joined eager load 冲突
     unrestricted = DataScope(unrestricted=True)
     project_rows, project_total = code_repository_service.list_commits(
         db_session, data_scope=unrestricted, project_id=project_a.id
@@ -237,7 +379,6 @@ def test_commit_scope_follows_repository_project_department(db_session):
     assert project_total == 1
     assert [row.message for row in project_rows] == ["A"]
 
-    # 范围与项目条件叠加：B 项目在 A 部范围外，应为空
     hidden_rows, hidden_total = code_repository_service.list_commits(
         db_session, data_scope=scope, project_id=project_b.id
     )

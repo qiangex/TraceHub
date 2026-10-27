@@ -8,7 +8,7 @@ export function fetchCodeRepositories() {
 
 /** 新建代码仓库 */
 export function createCodeRepository(
-  payload: Api.CodeRepository.RepositoryPayload & { name: string; repository_key: string },
+  payload: Api.CodeRepository.RepositoryPayload & { name: string },
 ) {
   return request<Api.CodeRepository.Repository>({
     url: "/code/repositories",
@@ -29,6 +29,23 @@ export function updateCodeRepository(id: number, payload: Api.CodeRepository.Rep
 /** 删除代码仓库 */
 export function deleteCodeRepository(id: number) {
   return request<void>({ url: `/code/repositories/${id}`, method: "delete" });
+}
+
+/** 启动异步拉取任务 */
+export function startRepositorySync(id: number) {
+  return request<Api.CodeRepository.SyncState>({
+    url: `/code/repositories/${id}/sync`,
+    method: "post",
+    timeout: 30000,
+  });
+}
+
+/** 查询 SVN 拉取任务进度 */
+export function fetchRepositorySyncState(id: number) {
+  return request<Api.CodeRepository.SyncState>({
+    url: `/code/repositories/${id}/sync`,
+    method: "get",
+  });
 }
 
 /** SVN 提交记录 */

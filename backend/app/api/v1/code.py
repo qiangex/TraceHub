@@ -3,21 +3,24 @@
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi import status as http_status
 
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access, require_permission
 from app.core.time import local_day_bounds
+from app.db.session import session_engine
 from app.models import User
 from app.schemas.code_repository import (
     CodeCommitOut,
     RepositoryCreate,
     RepositoryOut,
+    RepositorySyncOut,
     RepositoryUpdate,
 )
 from app.schemas.common import Page
 from app.services import code_repository_service
+from app.workers.svn_sync import run_repository_sync
 
 router = APIRouter(prefix="/code", tags=["代码仓库"])
 
@@ -102,6 +105,40 @@ def delete_repository(
             data_scope=resolve_data_scope(db, user),
         ),
     )
+
+
+@router.post(
+    "/repositories/{repository_id}/sync",
+    response_model=RepositorySyncOut,
+    status_code=http_status.HTTP_202_ACCEPTED,
+    summary="异步拉取全部 SVN 提交",
+)
+def sync_repository(
+    repository_id: int,
+    background_tasks: BackgroundTasks,
+    db: DbSession,
+    user: Annotated[User, Depends(require_permission("repositories:sync"))],
+) -> RepositorySyncOut:
+    data_scope = resolve_data_scope(db, user)
+    repository = code_repository_service.get_repository(db, repository_id, data_scope=data_scope)
+    state = code_repository_service.start_repository_sync(db, repository)
+    background_tasks.add_task(run_repository_sync, repository.id, user.id, session_engine(db))
+    return state
+
+
+@router.get(
+    "/repositories/{repository_id}/sync",
+    response_model=RepositorySyncOut,
+    summary="SVN 拉取任务状态",
+)
+def get_repository_sync_status(
+    repository_id: int,
+    db: DbSession,
+    user: Annotated[User, Depends(require_permission("repositories:sync"))],
+) -> RepositorySyncOut:
+    data_scope = resolve_data_scope(db, user)
+    repository = code_repository_service.get_repository(db, repository_id, data_scope=data_scope)
+    return code_repository_service.repository_sync_out(repository)
 
 
 @router.get("/commits", response_model=Page[CodeCommitOut], summary="提交记录")
