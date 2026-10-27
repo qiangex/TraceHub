@@ -33,7 +33,7 @@ const progressStatus = computed<"default" | "success" | "error">(() => {
 const statusLabel = computed(() => {
   switch (state.value?.status) {
     case "running":
-      return "拉取中";
+      return "同步中";
     case "success":
       return "已完成";
     case "failed":
@@ -65,11 +65,27 @@ const progressText = computed(() => {
   if (state.value.total_revisions > 0) {
     return `已处理 ${state.value.processed_revisions} / ${state.value.total_revisions} 条，当前 r${state.value.last_synced_revision}，目标 r${state.value.target_revision}`;
   }
-  return state.value.message || "任务已结束";
+  return state.value.message || (state.value.status === "success" ? "本次同步已完成。" : "任务已结束");
+});
+const secondaryMessage = computed(() => {
+  const message = state.value?.message?.trim();
+  return message && message !== progressText.value ? message : "";
 });
 const needsPassword = computed(
   () => Boolean(props.repository?.svn_username) && !props.repository?.has_svn_password,
 );
+const syncStats = computed(() => [
+  { label: "总 revision", value: state.value?.total_revisions ?? 0 },
+  { label: "已处理", value: state.value?.processed_revisions ?? 0 },
+  { label: "导入", value: state.value?.imported ?? 0 },
+  { label: "关联台账", value: state.value?.linked_items ?? 0 },
+]);
+const syncButtonLabel = computed(() => {
+  if (isRunning.value) return "同步进行中";
+  if (state.value?.status === "success") return "再次同步";
+  if (state.value?.status === "failed") return "重新同步";
+  return "开始同步";
+});
 
 function stopPolling() {
   if (pollTimer !== undefined) {
@@ -107,9 +123,9 @@ async function loadStatus() {
 function submit() {
   if (!props.repository || !canStart.value) return;
   window.$dialog?.warning({
-    title: "确认拉取全部提交",
-    content: `将从 r${props.repository.last_synced_revision} 之后连续拉取到「${props.repository.name}」当前 HEAD，并回写带 TH 编号的台账时间线。是否开始？`,
-    positiveText: "开始拉取",
+    title: "确认同步仓库",
+    content: `将从 r${props.repository.last_synced_revision} 之后连续同步到「${props.repository.name}」当前 HEAD，并回写带 TH 编号的台账时间线。是否开始？`,
+    positiveText: "开始同步",
     negativeText: "取消",
     onPositiveClick: pull,
   });
@@ -154,22 +170,26 @@ onBeforeUnmount(stopPolling);
   <NModal
     v-model:show="visible"
     preset="card"
-    :title="repository ? `拉取提交 · ${repository.name}` : '拉取提交'"
+    :title="repository ? `同步仓库 · ${repository.name}` : '同步仓库'"
     style="width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
     <div v-if="repository" class="flex flex-col gap-14px">
-      <div class="rd-10px border border-line bg-sunken px-12px py-10px text-12px text-muted">
+      <div class="rd-8px border border-line bg-sunken px-12px py-10px text-12px text-muted">
         <p class="m-0 break-all">{{ repository.svn_url || "未配置 SVN 地址" }}</p>
-        <p class="m-0 mt-4px">保存的账号：{{ repository.svn_username || "匿名访问" }}</p>
+        <div class="mt-4px flex flex-wrap gap-x-12px gap-y-2px">
+          <span>账号：{{ repository.svn_username || "匿名访问" }}</span>
+          <span>当前 r{{ repository.last_synced_revision }}</span>
+          <span>{{ repository.has_svn_password ? "密码已保存" : "未保存密码" }}</span>
+        </div>
       </div>
 
       <NAlert v-if="needsPassword" type="warning" :bordered="false">
         这个仓库尚未保存 SVN 密码。请先编辑仓库填写密码；如果使用 SSH 密钥或匿名访问，可以忽略。
       </NAlert>
 
-      <section class="rd-10px border border-line px-14px py-12px" aria-live="polite">
+      <section class="rd-8px border border-line px-14px py-12px" aria-live="polite">
         <div class="mb-10px flex items-center justify-between gap-12px">
-          <span class="text-12px text-muted">拉取状态</span>
+          <span class="text-12px text-muted">同步状态</span>
           <NTag :type="statusType" size="small" :bordered="false">{{ statusLabel }}</NTag>
         </div>
         <NProgress
@@ -181,21 +201,25 @@ onBeforeUnmount(stopPolling);
           :height="10"
         />
         <p class="mb-0 mt-8px break-words text-12px text-muted">{{ progressText }}</p>
-        <p v-if="state?.message" class="mb-0 mt-4px break-words text-12px text-ink-soft">
-          {{ state.message }}
+        <p v-if="secondaryMessage" class="mb-0 mt-4px break-words text-12px text-ink-soft">
+          {{ secondaryMessage }}
         </p>
-        <div
-          v-if="state && (state.imported || state.duplicates || state.linked_items)"
-          class="mt-8px flex flex-wrap gap-8px text-11px text-muted"
-        >
-          <span>导入 {{ state.imported }}</span>
-          <span>跳过 {{ state.duplicates }}</span>
-          <span>关联台账 {{ state.linked_items }}</span>
+        <div class="mt-10px grid grid-cols-4 gap-8px max-sm:grid-cols-2">
+          <div
+            v-for="stat in syncStats"
+            :key="stat.label"
+            class="rd-7px border border-line bg-sunken px-9px py-7px"
+          >
+            <span class="block text-10px text-muted">{{ stat.label }}</span>
+            <strong class="mt-1px block font-mono text-14px font-600 text-ink">
+              {{ stat.value }}
+            </strong>
+          </div>
         </div>
       </section>
 
       <NAlert v-if="state?.status === 'failed'" type="error" :bordered="false">
-        {{ state.error || "拉取失败" }}
+        {{ state.error || "同步失败" }}
       </NAlert>
 
       <p v-if="isRunning" class="m-0 text-12px text-muted">
@@ -208,7 +232,7 @@ onBeforeUnmount(stopPolling);
         <NButton @click="visible = false">{{ isRunning ? "关闭" : "取消" }}</NButton>
         <NButton type="primary" :loading="loading" :disabled="!canStart" @click="submit">
           <template #icon><SvgIcon icon="mdi:cloud-download-outline" /></template>
-          {{ isRunning ? "拉取中" : "开始拉取" }}
+          {{ syncButtonLabel }}
         </NButton>
       </div>
     </template>

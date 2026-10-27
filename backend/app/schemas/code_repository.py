@@ -183,6 +183,15 @@ class CodeCommitOut(BaseModel):
     items: list[ItemBrief] = Field(default_factory=list)
 
 
+class CodeCommitDetailOut(CodeCommitOut):
+    """提交详情；diff 在打开详情时按需从 SVN 读取。"""
+
+    changed_paths: list[SvnPathData] = Field(default_factory=list)
+    diff: str | None = None
+    diff_truncated: bool = False
+    diff_error: str | None = None
+
+
 class DevelopmentStats(BaseModel):
     """周报里的代码与工时事实，不包含 AI 推断。"""
 

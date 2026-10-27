@@ -80,6 +80,21 @@ declare namespace Api {
       items: Api.Item.ListItem[];
     }
 
+    interface CommitPath {
+      action: string;
+      path: string;
+      added_lines?: number | null;
+      deleted_lines?: number | null;
+      binary: boolean;
+    }
+
+    interface CommitDetail extends Commit {
+      changed_paths: CommitPath[];
+      diff?: string | null;
+      diff_truncated: boolean;
+      diff_error?: string | null;
+    }
+
     interface CommitFilters {
       repository_id?: number | null;
       project_id?: number | null;

@@ -56,3 +56,11 @@ export function fetchCodeCommits(filters: Api.CodeRepository.CommitFilters = {})
     params: toQueryParams(filters),
   });
 }
+
+/** 提交详情与按需读取的代码差异 */
+export function fetchCodeCommitDetail(commitId: number) {
+  return request<Api.CodeRepository.CommitDetail>({
+    url: `/code/commits/${commitId}`,
+    method: "get",
+  });
+}

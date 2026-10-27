@@ -138,6 +138,26 @@ def test_parse_diff_stats_counts_lines_binary_and_property_changes():
     }
 
 
+def test_fetch_revision_diff_limits_large_output(monkeypatch):
+    monkeypatch.setattr(settings, "svn_diff_view_max_lines", 3)
+    monkeypatch.setattr(settings, "svn_diff_view_max_chars", 1000)
+    monkeypatch.setattr(
+        svn_service,
+        "_run_svn",
+        lambda args, *, username, password: "line 1\nline 2\nline 3\nline 4",
+    )
+
+    diff, truncated = svn_service.fetch_revision_diff(
+        "svn://svn.example.com/project",
+        revision=9,
+        username="svn-service",
+        password="secret",
+    )
+
+    assert diff == "line 1\nline 2\nline 3"
+    assert truncated is True
+
+
 def test_run_svn_passes_password_on_stdin_not_argv(monkeypatch):
     captured: dict = {}
 

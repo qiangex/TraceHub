@@ -139,6 +139,49 @@ def test_manual_sync_imports_all_revisions_and_links_item(
     assert latest["deleted_lines"] == 0
     assert latest["items"][0]["id"] == item["id"]
 
+    diff_call: dict = {}
+
+    def fake_diff(url, revision, *, username, password):
+        diff_call.update(
+            {
+                "url": url,
+                "revision": revision,
+                "username": username,
+                "password": password,
+            }
+        )
+        return (
+            "Index: trunk/src/rev-42.ts\n"
+            "===================================================================\n"
+            "--- trunk/src/rev-42.ts\t(revision 41)\n"
+            "+++ trunk/src/rev-42.ts\t(revision 42)\n"
+            "@@ -0,0 +1 @@\n"
+            "+new line\n",
+            False,
+        )
+
+    monkeypatch.setattr(svn_service, "fetch_revision_diff", fake_diff)
+    detail_response = client.get(
+        f"/api/v1/code/commits/{latest['id']}",
+        headers=auth_headers,
+    )
+    assert detail_response.status_code == 200, detail_response.text
+    detail = detail_response.json()
+    assert detail["revision"] == 42
+    assert detail["changed_paths"][0]["path"] == "/trunk/src/rev-42.ts"
+    assert detail["diff"].startswith("Index: trunk/src/rev-42.ts")
+    assert detail["diff_truncated"] is False
+    assert detail["diff_error"] is None
+    assert diff_call == {
+        "url": "svn://svn.example.com/customer",
+        "revision": 42,
+        "username": "svn-service",
+        "password": "secret",
+    }
+
+    missing_response = client.get("/api/v1/code/commits/999999", headers=auth_headers)
+    assert missing_response.status_code == 404
+
     logs = client.get(f"/api/v1/items/{item['id']}/logs", headers=auth_headers).json()
     assert len([log for log in logs if "SVN 提交 r42" in log["body"]]) == 1
 

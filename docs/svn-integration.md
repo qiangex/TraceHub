@@ -27,6 +27,7 @@ SVN 地址必须是 **TraceHub 后端能够访问** 的地址，支持 `svn://`�
 3. 接口立即返回任务状态，拉取在后台执行；弹窗每秒轮询并显示进度、已处理 revision 和导入统计。
 4. 关闭弹窗不会中断任务，重新打开可以继续查看进度。
 5. 成功后「提交记录」出现本次 revision，「同步状态」更新最后 revision、最后同步时间和错误信息。
+6. 「提交记录」点击“查看”可按需读取该 revision 的代码差异；diff 不入库，并受展示大小上限保护。
 
 首次拉取从 `r1` 开始。后端内部按 `SVN_SYNC_BATCH_SIZE` 分批查询以减少单次日志体积，
 但同一个后台任务会连续循环到 HEAD，不需要重复点击，也不会只拉取固定数量的 revision。
@@ -52,6 +53,8 @@ SVN 地址必须是 **TraceHub 后端能够访问** 的地址，支持 `svn://`�
 | `SVN_SYNC_BATCH_SIZE` | `10` | 后台任务内部每个小批次的 revision 数；任务仍会连续拉到 HEAD |
 | `SVN_COLLECT_DIFF` | `true` | 是否逐 revision 统计增删行数；关闭后只采集文件变更 |
 | `SVN_DIFF_MAX_PATHS` | `1000` | 单个 revision 超过该路径数时跳过逐行统计；`0` 表示不限制 |
+| `SVN_DIFF_VIEW_MAX_CHARS` | `500000` | 提交详情按需读取 diff 时的最大字符数，超出后截断展示 |
+| `SVN_DIFF_VIEW_MAX_LINES` | `6000` | 提交详情按需读取 diff 时的最大行数，超出后截断展示 |
 
 ## 4. 提交说明关联台账
 

@@ -12,6 +12,7 @@ from app.core.time import local_day_bounds
 from app.db.session import session_engine
 from app.models import User
 from app.schemas.code_repository import (
+    CodeCommitDetailOut,
     CodeCommitOut,
     RepositoryCreate,
     RepositoryOut,
@@ -172,3 +173,21 @@ def list_commits(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get(
+    "/commits/{commit_id}",
+    response_model=CodeCommitDetailOut,
+    summary="提交详情与代码差异",
+)
+def get_commit_detail(
+    commit_id: int,
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*CODE_READ_MENUS))],
+) -> CodeCommitDetailOut:
+    commit = code_repository_service.get_commit(
+        db,
+        commit_id,
+        data_scope=resolve_data_scope(db, user),
+    )
+    return code_repository_service.build_commit_detail(commit)

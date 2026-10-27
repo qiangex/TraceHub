@@ -29,9 +29,12 @@ from app.models import (
     Worklog,
 )
 from app.schemas.code_repository import (
+    CodeCommitDetailOut,
+    CodeCommitOut,
     RepositoryCreate,
     RepositorySyncOut,
     RepositoryUpdate,
+    SvnPathData,
     SvnRevisionData,
 )
 from app.services import project_service, svn_service
@@ -64,6 +67,24 @@ def get_repository(
     if repository is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="代码仓库不存在")
     return repository
+
+
+def get_commit(
+    db: Session,
+    commit_id: int,
+    data_scope: DataScope | None = None,
+) -> CodeCommit:
+    stmt = apply_commit_scope(
+        select(CodeCommit)
+        .where(CodeCommit.id == commit_id)
+        .options(selectinload(CodeCommit.items))
+        .execution_options(populate_existing=True),
+        data_scope,
+    )
+    commit = db.execute(stmt).scalar_one_or_none()
+    if commit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交记录不存在")
+    return commit
 
 
 def create_repository(
@@ -375,6 +396,46 @@ def list_commits(
         .scalars()
     )
     return rows, total
+
+
+def build_commit_detail(commit: CodeCommit) -> CodeCommitDetailOut:
+    """组装提交详情，并按需读取该 revision 的代码 diff。"""
+    diff, diff_truncated, diff_error = _load_commit_diff(commit)
+    return CodeCommitDetailOut(
+        **CodeCommitOut.model_validate(commit).model_dump(),
+        changed_paths=[
+            SvnPathData.model_validate(path) for path in (commit.changed_paths or [])
+        ],
+        diff=diff,
+        diff_truncated=diff_truncated,
+        diff_error=diff_error,
+    )
+
+
+def _load_commit_diff(commit: CodeCommit) -> tuple[str | None, bool, str | None]:
+    repository = commit.repository
+    if repository is None or not repository.svn_url:
+        return None, False, "仓库未配置 SVN 地址，无法读取代码差异"
+
+    try:
+        password = decrypt_svn_password(repository.svn_password_encrypted)
+        if repository.svn_password_encrypted and password is None:
+            raise svn_service.SvnSyncError("已保存的 SVN 密码无法解密，请编辑仓库重新保存密码")
+        diff, truncated = svn_service.fetch_revision_diff(
+            repository.svn_url,
+            commit.revision,
+            username=repository.svn_username,
+            password=password,
+        )
+    except svn_service.SvnSyncError as exc:
+        return None, False, str(exc)
+    except Exception:
+        logger.exception("读取 SVN 提交差异失败：commit_id=%s", commit.id)
+        return None, False, "读取代码差异失败，请检查后端日志"
+
+    if not diff.strip():
+        return None, False, "该提交没有可显示的文本差异"
+    return diff, truncated, None
 
 
 def development_stats(

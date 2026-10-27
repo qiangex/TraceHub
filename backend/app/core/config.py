@@ -76,6 +76,8 @@ class Settings(BaseSettings):
     svn_sync_batch_size: int = 10
     svn_collect_diff: bool = True
     svn_diff_max_paths: int = 1000
+    svn_diff_view_max_chars: int = 500_000
+    svn_diff_view_max_lines: int = 6000
 
     @field_validator("cors_origins", mode="before")
     @classmethod

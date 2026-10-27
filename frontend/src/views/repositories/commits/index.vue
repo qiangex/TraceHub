@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import dayjs from "dayjs";
 import type { FlatResponseData } from "@sa/axios";
 import { fetchCodeCommits } from "@/service/api";
 import { useCodeRepositories } from "@/hooks/business/code-repository";
 import { pageResultTransform, useNaivePaginatedTable } from "@/hooks/common/table";
-import { useMetaStore } from "@/store/modules/meta";
 import SvgIcon from "@/components/custom/svg-icon.vue";
+import CommitDetailDrawer from "./modules/commit-detail-drawer.vue";
 import { createCommitColumns } from "../modules/table-columns";
 
 type CommitListResponse = FlatResponseData<
@@ -15,14 +15,14 @@ type CommitListResponse = FlatResponseData<
 >;
 
 /** 代码仓库 → 提交记录。 */
-const metaStore = useMetaStore();
 const { repositories, loading: repositoryLoading, loadRepositories } = useCodeRepositories();
 const filters = reactive({
   repository_id: null as number | null,
-  project_id: null as number | null,
   keyword: "",
 });
 const dateRange = ref<[number, number] | null>(null);
+const detailVisible = ref(false);
+const detailCommitId = ref<number | null>(null);
 const tableThemeOverrides = { borderColor: "var(--th-line)" };
 
 const repositoryOptions = computed(() =>
@@ -31,10 +31,20 @@ const repositoryOptions = computed(() =>
 const canReset = computed(
   () =>
     filters.repository_id != null ||
-    filters.project_id != null ||
     Boolean(filters.keyword.trim()) ||
     dateRange.value != null,
 );
+const queryKey = computed(() =>
+  JSON.stringify({
+    repository_id: filters.repository_id,
+    keyword: filters.keyword.trim(),
+    start_date: dateRange.value ? dayjs(dateRange.value[0]).format("YYYY-MM-DD") : null,
+    end_date: dateRange.value ? dayjs(dateRange.value[1]).format("YYYY-MM-DD") : null,
+  }),
+);
+
+let autoReload = false;
+let searchTimer: number | undefined;
 
 const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
   CommitListResponse,
@@ -51,7 +61,10 @@ const { columns, data, loading, pagination, mobilePagination, getData } = useNai
     }),
   transform: pageResultTransform,
   immediate: false,
-  columns: () => createCommitColumns(rowNumberOf),
+  columns: () =>
+    createCommitColumns(rowNumberOf, {
+      onView: openCommit,
+    }),
   paginationProps: { pageSizes: [10, 20, 50, 100] },
 });
 
@@ -72,7 +85,12 @@ function rowKey(row: Api.CodeRepository.Commit) {
   return row.id;
 }
 
-async function search() {
+function openCommit(row: Api.CodeRepository.Commit) {
+  detailCommitId.value = row.id;
+  detailVisible.value = true;
+}
+
+async function reloadForFilters() {
   if (pagination.page !== 1) {
     pagination.page = 1;
     return;
@@ -83,15 +101,27 @@ async function search() {
 
 function resetFilters() {
   filters.repository_id = null;
-  filters.project_id = null;
   filters.keyword = "";
   dateRange.value = null;
-  void search();
 }
 
 onMounted(async () => {
-  await Promise.all([metaStore.load(), loadRepositories()]);
+  await loadRepositories();
   await getData();
+  autoReload = true;
+});
+
+watch(queryKey, () => {
+  if (!autoReload) return;
+
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => {
+    void reloadForFilters();
+  }, 300);
+});
+
+onBeforeUnmount(() => {
+  window.clearTimeout(searchTimer);
 });
 </script>
 
@@ -100,7 +130,7 @@ onMounted(async () => {
     <section class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
         <div class="flex flex-wrap items-end gap-10px">
-          <div class="min-w-150px flex-1">
+          <div class="min-w-160px flex-[0.9]">
             <label class="field-label">仓库</label>
             <NSelect
               v-model:value="filters.repository_id"
@@ -111,41 +141,26 @@ onMounted(async () => {
               placeholder="全部仓库"
             />
           </div>
-          <div class="min-w-150px flex-1">
-            <label class="field-label">项目</label>
-            <NSelect
-              v-model:value="filters.project_id"
-              :options="metaStore.projectOptions"
-              clearable
-              filterable
-              placeholder="全部项目"
-            />
-          </div>
-          <div class="min-w-180px flex-[1.4]">
+          <div class="min-w-200px flex-[1.2]">
             <label class="field-label">提交说明</label>
             <NInput
               v-model:value="filters.keyword"
               clearable
               placeholder="搜索关键词"
-              @keyup.enter="search"
             />
           </div>
-          <div class="min-w-230px flex-[1.5]">
+          <div class="min-w-250px flex-[1.4]">
             <label class="field-label">提交日期</label>
             <NDatePicker v-model:value="dateRange" type="daterange" clearable class="w-full" />
           </div>
-        </div>
 
-        <div class="mt-10px flex flex-wrap items-center gap-8px">
-          <NButton size="small" type="primary" :loading="loading" @click="search">
-            <template #icon><SvgIcon icon="mdi:magnify" /></template>
-            查询
-          </NButton>
-          <NButton size="small" quaternary :disabled="!canReset" @click="resetFilters">
-            <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
-            重置
-          </NButton>
-          <span class="ml-auto text-11px text-muted">共 {{ pagination.itemCount }} 条提交</span>
+          <div class="ml-auto flex shrink-0 items-center gap-8px">
+            <NButton secondary :disabled="!canReset" @click="resetFilters">
+              <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
+              重置筛选
+            </NButton>
+            <span class="ml-2 text-11px text-muted">共 {{ pagination.itemCount }} 条提交</span>
+          </div>
         </div>
       </div>
 
@@ -185,6 +200,8 @@ onMounted(async () => {
         </footer>
       </div>
     </section>
+
+    <CommitDetailDrawer v-model:visible="detailVisible" :commit-id="detailCommitId" />
   </div>
 </template>
 

@@ -61,6 +61,22 @@ def fetch_revisions(
     return revisions
 
 
+def fetch_revision_diff(
+    url: str,
+    revision: int,
+    *,
+    username: str | None,
+    password: str | None,
+) -> tuple[str, bool]:
+    """按需读取单次提交的 diff，并限制返回给页面的内容大小。"""
+    output = _run_svn(
+        ["diff", "-c", str(revision), "--internal-diff", url],
+        username=username,
+        password=password,
+    )
+    return _limit_diff(output)
+
+
 def parse_diff_stats(diff: str) -> dict[str, dict]:
     """从 `svn diff` 输出提取逐文件增删行数与二进制标记。"""
     result: dict[str, dict] = {}
@@ -116,6 +132,18 @@ def parse_diff_stats(diff: str) -> dict[str, dict]:
         entry["added_lines"] = entry["added_lines"] or 0
         entry["deleted_lines"] = entry["deleted_lines"] or 0
     return result
+
+
+def _limit_diff(diff: str) -> tuple[str, bool]:
+    max_lines = max(settings.svn_diff_view_max_lines, 1)
+    max_chars = max(settings.svn_diff_view_max_chars, 1)
+    lines = diff.splitlines()
+    truncated = len(lines) > max_lines
+    content = "\n".join(lines[:max_lines])
+    if len(content) > max_chars:
+        content = content[:max_chars]
+        truncated = True
+    return content, truncated
 
 
 def _run_svn(args: list[str], *, username: str | None, password: str | None) -> str:

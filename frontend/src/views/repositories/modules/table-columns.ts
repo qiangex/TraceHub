@@ -15,10 +15,8 @@ interface RepositoryActions {
   onRemove: (row: Api.CodeRepository.Repository) => void;
 }
 
-interface StatusActions {
-  rowNumberOf: (rowIndex: number) => number;
-  canSync: boolean;
-  onSync: (row: Api.CodeRepository.Repository) => void;
+interface CommitActions {
+  onView: (row: Api.CodeRepository.Commit) => void;
 }
 
 /** 仓库列表列定义。 */
@@ -174,6 +172,7 @@ export function createRepositoryColumns(
 /** 提交记录列定义。 */
 export function createCommitColumns(
   rowNumberOf: (rowIndex: number) => number,
+  actions: CommitActions,
 ): NaiveUI.TableColumn<Api.CodeRepository.Commit>[] {
   return [
     {
@@ -267,127 +266,27 @@ export function createCommitColumns(
       render: (row) =>
         h("span", { class: "tabular-nums text-12px" }, formatDateTime(row.committed_at)),
     },
-  ];
-}
-
-/** 同步状态页的仓库状态列。 */
-export function createStatusColumns(
-  actions: StatusActions,
-): NaiveUI.TableColumn<Api.CodeRepository.Repository>[] {
-  return [
-    {
-      title: "序号",
-      key: "index",
-      width: 64,
-      align: "center",
-      titleAlign: "center",
-      fixed: "left",
-      render: (_row, index) =>
-        h("span", { class: "text-12px tabular-nums text-muted" }, actions.rowNumberOf(index)),
-    },
-    {
-      title: "仓库",
-      key: "name",
-      minWidth: 200,
-      align: "left",
-      titleAlign: "center",
-      render: (row) =>
-        h("div", { class: "flex min-w-0 flex-col" }, [
-          h("span", { class: "truncate font-500 text-ink" }, row.name),
-          h(
-            "span",
-            { class: "mt-2px truncate font-mono text-11px text-muted" },
-            row.svn_url || "未配置 SVN 地址",
-          ),
-        ]),
-    },
-    {
-      title: "项目",
-      key: "project_name",
-      minWidth: 130,
-      align: "center",
-      titleAlign: "center",
-      render: (row) => row.project_name || h("span", { class: "text-muted" }, "未绑定"),
-    },
-    {
-      title: "状态",
-      key: "is_active",
-      width: 90,
-      align: "center",
-      titleAlign: "center",
-      render: (row) =>
-        h(
-          NTag,
-          {
-            size: "small",
-            type:
-              row.sync_status === "running"
-                ? "info"
-                : row.last_error
-                  ? "error"
-                  : row.is_active
-                    ? "success"
-                    : "default",
-            bordered: false,
-          },
-          {
-            default: () =>
-              row.sync_status === "running"
-                ? "拉取中"
-                : row.last_error
-                  ? "异常"
-                  : row.is_active
-                    ? "正常"
-                    : "停用",
-          },
-        ),
-    },
-    {
-      title: "最后 revision",
-      key: "last_synced_revision",
-      width: 120,
-      align: "center",
-      titleAlign: "center",
-      render: (row) => h("span", { class: "tabular-nums" }, `r${row.last_synced_revision}`),
-    },
-    {
-      title: "最后同步",
-      key: "last_synced_at",
-      width: 160,
-      align: "center",
-      titleAlign: "center",
-      render: (row) =>
-        h("span", { class: "tabular-nums text-12px" }, formatDateTime(row.last_synced_at)),
-    },
-    {
-      title: "最近错误",
-      key: "last_error",
-      minWidth: 260,
-      align: "left",
-      titleAlign: "center",
-      ellipsis: { tooltip: true },
-      render: (row) => row.last_error || h("span", { class: "text-muted" }, "无"),
-    },
     {
       title: "操作",
       key: "actions",
-      width: 90,
+      width: 88,
       align: "center",
       titleAlign: "center",
       fixed: "right",
       render: (row) =>
-        actions.canSync
-          ? h(
-              NButton,
-              {
-                size: "small",
-                quaternary: true,
-                title: "手动拉取",
-                onClick: () => actions.onSync(row),
-              },
-              { icon: () => h(SvgIcon, { icon: "mdi:cloud-download-outline" }) },
-            )
-          : null,
+        h(
+          NButton,
+          {
+            size: "small",
+            quaternary: true,
+            title: "查看修改代码",
+            onClick: () => actions.onView(row),
+          },
+          {
+            icon: () => h(SvgIcon, { icon: "mdi:code-braces" }),
+            default: () => "查看",
+          },
+        ),
     },
   ];
 }

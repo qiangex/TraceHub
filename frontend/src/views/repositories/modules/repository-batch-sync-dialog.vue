@@ -200,7 +200,7 @@ function statusLabel(status: BatchRowStatus) {
     case "starting":
       return "启动中";
     case "running":
-      return "拉取中";
+      return "同步中";
     case "success":
       return "已完成";
     case "failed":
@@ -267,7 +267,7 @@ onBeforeUnmount(stopPolling);
     style="width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
     <div v-if="rows.length" class="flex flex-col gap-12px">
-      <section class="rd-10px border border-line bg-sunken px-14px py-12px" aria-live="polite">
+      <section class="rd-8px border border-line bg-sunken px-14px py-12px" aria-live="polite">
         <div class="mb-9px flex flex-wrap items-center justify-between gap-8px">
           <strong class="text-13px text-ink">
             {{ finishedCount }} / {{ rows.length }} 个仓库已结束
@@ -293,7 +293,7 @@ onBeforeUnmount(stopPolling);
         <article
           v-for="row in rows"
           :key="row.repository.id"
-          class="rd-9px border border-line px-12px py-10px"
+          class="rd-8px border border-line px-12px py-10px"
         >
           <div class="flex items-center justify-between gap-10px">
             <div class="min-w-0">

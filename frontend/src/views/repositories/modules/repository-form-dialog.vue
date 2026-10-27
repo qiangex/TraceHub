@@ -28,6 +28,7 @@ const form = reactive({
 
 const isEdit = computed(() => Boolean(props.repository));
 const hasSavedPassword = computed(() => Boolean(props.repository?.has_svn_password));
+const submitLabel = computed(() => (isEdit.value ? "保存修改" : "创建仓库"));
 
 /** 每行一个路径前缀，前后空白在处理时统一清掉。 */
 function splitPaths(value: string) {
@@ -189,9 +190,16 @@ function submit() {
     </NForm>
 
     <template #footer>
-      <div class="flex justify-end gap-8px">
-        <NButton @click="visible = false">取消</NButton>
-        <NButton type="primary" :loading="submitting" @click="submit">保存</NButton>
+      <div class="flex items-center justify-between gap-12px">
+        <span class="text-11px text-muted max-sm:hidden">
+          密码仅在后端加密保存，不会返回浏览器
+        </span>
+        <div class="flex gap-8px">
+          <NButton @click="visible = false">取消</NButton>
+          <NButton type="primary" :loading="submitting" @click="submit">
+            {{ submitLabel }}
+          </NButton>
+        </div>
       </div>
     </template>
   </NModal>
