@@ -1,10 +1,10 @@
-"""TraceHub 单文件基线迁移。
+"""TraceHub 当前结构基线迁移。
 
 包含当前全部业务表、系统管理表、代码仓库、AI 模型配置、调用审计，
 以及部门、角色、用户、菜单和 RBAC 初始化数据。
-新库从空库一次创建到当前完整结构；后续结构变更从 0002 开始追加。
+新库从空库一次创建到当前完整结构；后续结构变更从 0004 开始追加。
 
-Revision ID: 0001
+Revision ID: 0003
 Revises:
 Create Date: 2026-10-26 11:14:33.138550
 
@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0001"
+revision: str = "0003"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -236,16 +236,26 @@ def upgrade() -> None:
         "code_repositories",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=128), nullable=False),
-        sa.Column("repository_key", sa.String(length=64), nullable=False),
         sa.Column("provider", sa.String(length=16), nullable=False),
         sa.Column("svn_url", sa.String(length=512), nullable=True),
         sa.Column("svn_username", sa.String(length=128), nullable=True),
+        sa.Column("svn_password_encrypted", sa.Text(), nullable=True),
         sa.Column("project_id", sa.Integer(), nullable=True),
         sa.Column("include_paths", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("exclude_paths", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("last_synced_revision", sa.BigInteger(), nullable=False),
         sa.Column("last_synced_at", sa.DateTime(), nullable=True),
         sa.Column("last_error", sa.Text(), nullable=True),
+        sa.Column("sync_status", sa.String(length=16), server_default="idle", nullable=False),
+        sa.Column("sync_target_revision", sa.BigInteger(), server_default="0", nullable=False),
+        sa.Column("sync_total_revisions", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("sync_processed_revisions", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("sync_imported", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("sync_duplicates", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("sync_linked_items", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("sync_started_at", sa.DateTime(), nullable=True),
+        sa.Column("sync_finished_at", sa.DateTime(), nullable=True),
+        sa.Column("sync_message", sa.Text(), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
@@ -255,7 +265,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_code_repositories_is_active"), "code_repositories", ["is_active"], unique=False)
     op.create_index(op.f("ix_code_repositories_name"), "code_repositories", ["name"], unique=True)
     op.create_index(op.f("ix_code_repositories_project_id"), "code_repositories", ["project_id"], unique=False)
-    op.create_index(op.f("ix_code_repositories_repository_key"), "code_repositories", ["repository_key"], unique=True)
     op.create_table(
         "items",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -431,7 +440,6 @@ def downgrade() -> None:
     op.drop_index("ix_items_assignee_status", table_name="items")
     op.drop_index(op.f("ix_items_assignee_id"), table_name="items")
     op.drop_table("items")
-    op.drop_index(op.f("ix_code_repositories_repository_key"), table_name="code_repositories")
     op.drop_index(op.f("ix_code_repositories_project_id"), table_name="code_repositories")
     op.drop_index(op.f("ix_code_repositories_name"), table_name="code_repositories")
     op.drop_index(op.f("ix_code_repositories_is_active"), table_name="code_repositories")
@@ -720,6 +728,7 @@ def _seed_initial_data() -> None:
         ("repositories_manage", "仓库新增", "repositories:add", 1),
         ("repositories_manage", "仓库修改", "repositories:edit", 2),
         ("repositories_manage", "仓库删除", "repositories:remove", 3),
+        ("repositories_manage", "手动拉取", "repositories:sync", 4),
         ("sys_ai_models", "新增配置", "ai:provider:add", 1),
         ("sys_ai_models", "编辑配置", "ai:provider:edit", 2),
         ("sys_ai_models", "删除配置", "ai:provider:remove", 3),
@@ -868,6 +877,7 @@ def _seed_initial_data() -> None:
         "repositories:add",
         "repositories:edit",
         "repositories:remove",
+        "repositories:sync",
         "ai:provider:add",
         "ai:provider:edit",
         "ai:provider:remove",

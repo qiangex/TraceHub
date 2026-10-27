@@ -282,8 +282,8 @@ uv run alembic downgrade -1                                  # 回退一步
 ```
 
 - 迁移脚本读取的是应用配置里的 `DATABASE_URL`，`alembic.ini` 不单独维护连接串。
-- `0001_init_schema.py` 是**项目新建时的一次性表结构和初始化数据**，
-  后续变更一律追加新版本（当前到 `0003_repository_async_sync.py`），不要再改基线文件。
+- `0003_current_schema.py` 是**合并后的一次性表结构和初始化数据**，
+  后续变更一律从 `0004` 开始追加新版本，不要再改基线文件。
 - 基线已在 PostgreSQL 16 上实测通过（`upgrade head` → `alembic check` 无差异 → `downgrade base` 可完整回退）；
   `ai_meta` / `meta` 落成真正的 `jsonb`，时间列是 `timestamp without time zone`（UTC，见第 6 节）。
 - 迁移只按 PostgreSQL 方言生成和验证，没有 `render_as_batch` 之类的跨方言兜底。

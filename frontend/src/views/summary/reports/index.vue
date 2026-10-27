@@ -7,22 +7,44 @@ import { fetchWeeklyReport } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 
 /**
- * 周报汇总：把一段时间内的新增 / 完成 / 超期汇成一份草稿。
+ * 周报汇总：把一段时间内的新增、完成、风险与开发活动整理成一份周期简报。
  *
- * 左侧选范围，右侧看正文与明细；明细的"查看全部"把同一段时间范围带到记录台账，两边口径必然一致。
+ * 页面刻意不使用卡片堆叠，正文是一张连续的编辑纸面；筛选、数字和底稿都作为版面的一部分。
  */
 const RANGES = [
   { label: '近 7 天', days: 7, hint: '一周例会常用' },
-  { label: '近 14 天', days: 14, hint: '两周一轮的节奏' },
+  { label: '近 14 天', days: 14, hint: '双周节奏' },
   { label: '近 30 天', days: 30, hint: '月末复盘' }
 ];
 
-/** 每个分组的说明文案，以及"查看全部"要带给台账的时间条件。 */
-const SECTION_META: Record<string, { hint: string; query?: (from: string, to: string) => Record<string, string> }> = {
-  新增: { hint: '本周期提出', query: (from, to) => ({ created_after: from, created_before: to }) },
-  已完成: { hint: '本周期完成', query: (from, to) => ({ completed_after: from, completed_before: to }) },
-  代码活动: { hint: '本周期 SVN 提交' },
-  超期中: { hint: '当前仍然超期', query: () => ({ overdue_only: '1' }) }
+const SECTION_META: Record<
+  string,
+  {
+    hint: string;
+    icon: string;
+    tone: 'created' | 'completed' | 'development' | 'overdue';
+    query?: (from: string, to: string) => Record<string, string>;
+  }
+> = {
+  新增: {
+    hint: '本周期提出',
+    icon: 'mdi:plus-circle-outline',
+    tone: 'created',
+    query: (from, to) => ({ created_after: from, created_before: to })
+  },
+  已完成: {
+    hint: '本周期完成',
+    icon: 'mdi:check-circle-outline',
+    tone: 'completed',
+    query: (from, to) => ({ completed_after: from, completed_before: to })
+  },
+  代码活动: { hint: '本周期 SVN 提交', icon: 'mdi:source-repository', tone: 'development' },
+  超期中: {
+    hint: '当前仍然超期',
+    icon: 'mdi:alert-circle-outline',
+    tone: 'overdue',
+    query: () => ({ overdue_only: '1' })
+  }
 };
 
 const metaStore = useMetaStore();
@@ -38,47 +60,84 @@ const startDate = computed(() =>
     .format('YYYY-MM-DD')
 );
 const endDate = computed(() => dayjs().format('YYYY-MM-DD'));
+const dateRange = computed(() => `${startDate.value.replaceAll('-', '.')} — ${endDate.value.replaceAll('-', '.')}`);
+const activeRange = computed(() => RANGES.find(range => range.days === days.value) ?? RANGES[0]);
+const projectLabel = computed(
+  () => metaStore.projectOptions.find(option => option.value === projectId.value)?.label ?? '全部项目'
+);
+const reportModeLabel = computed(() => (report.value?.source === 'llm' ? '大模型润色' : '规则汇总'));
+const dataSourcesLabel = computed(() => {
+  const sources = report.value?.sources?.length ? report.value.sources.join(' + ') : '台账';
 
-const metrics = computed(() => [
-  { label: '新增', value: report.value?.stats.created ?? 0, tone: 'primary' as const },
-  { label: '已完成', value: report.value?.stats.completed ?? 0, tone: 'ok' as const },
-  { label: '未闭环', value: report.value?.stats.open ?? 0, tone: 'primary' as const },
-  { label: '其中超期', value: report.value?.stats.overdue ?? 0, tone: 'danger' as const }
+  return `${reportModeLabel.value} · ${sources}`;
+});
+const issueCode = computed(() => `R${String(days.value).padStart(2, '0')}`);
+const overdueShare = computed(() => {
+  const open = report.value?.stats.open ?? 0;
+
+  return open ? Math.round(((report.value?.stats.overdue ?? 0) / open) * 100) : 0;
+});
+
+const stats = computed(() => [
+  {
+    key: 'created',
+    label: '新增记录',
+    note: '本周期进入',
+    value: report.value?.stats.created ?? 0
+  },
+  {
+    key: 'completed',
+    label: '完成记录',
+    note: '本周期关闭',
+    value: report.value?.stats.completed ?? 0
+  },
+  {
+    key: 'open',
+    label: '未闭环',
+    note: '当前仍打开',
+    value: report.value?.stats.open ?? 0
+  },
+  {
+    key: 'overdue',
+    label: '超期项',
+    note: `占未闭环 ${overdueShare.value}%`,
+    value: report.value?.stats.overdue ?? 0
+  }
 ]);
 
-const developmentMetrics = computed(() => [
-  { label: 'SVN 提交', value: report.value?.development?.revisions ?? 0, tone: 'primary' as const },
-  { label: '代码活动成员', value: report.value?.development?.active_users ?? 0, tone: 'ok' as const },
-  { label: '报工人天', value: report.value?.development?.worklog_days ?? 0, tone: 'primary' as const },
-  { label: '提交关联记录', value: report.value?.development?.linked_items ?? 0, tone: 'ok' as const }
-]);
+const development = computed(() => report.value?.development ?? null);
+const diffTotal = computed(() => Math.max((development.value?.added_lines ?? 0) + (development.value?.deleted_lines ?? 0), 1));
+const addedWidth = computed(() => `${((development.value?.added_lines ?? 0) / diffTotal.value) * 100}%`);
+const deletedWidth = computed(() => `${((development.value?.deleted_lines ?? 0) / diffTotal.value) * 100}%`);
 
 const sectionViews = computed(() =>
-  Object.entries(report.value?.sections ?? {}).map(([title, lines]) => {
+  Object.entries(report.value?.sections ?? {}).map(([title, lines], index) => {
     const config = SECTION_META[title];
 
     return {
       title,
       lines,
+      index: String(index + 1).padStart(2, '0'),
       hint: config?.hint ?? '',
+      icon: config?.icon ?? 'mdi:circle-outline',
+      tone: config?.tone ?? 'created',
       query: config?.query?.(startDate.value, endDate.value) ?? {},
       linkable: Boolean(config?.query)
     };
   })
 );
 
-const sourceLabel = computed(() => {
-  const generator = report.value?.source === 'llm' ? '大模型生成' : '内置规则生成';
-  const sources = report.value?.sources?.length ? report.value.sources.join(' + ') : '台账';
-
-  return `${generator} · 数据来源：${sources}`;
-});
+function formatNumber(value?: number | null) {
+  return Number(value ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+}
 
 async function load() {
   startLoading();
   try {
-    const { data } = await fetchWeeklyReport(days.value, projectId.value);
-    report.value = data;
+    const { data, error } = await fetchWeeklyReport(days.value, projectId.value);
+    if (error) return;
+
+    report.value = data ?? null;
   } finally {
     endLoading();
   }
@@ -104,111 +163,240 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <PageHeader>
-      <template #left>
-        <span class="text-12px text-muted">{{ startDate }} ~ {{ endDate }}</span>
-      </template>
-      <template #actions>
-        <NButton :disabled="!report" @click="copyReport">
-          <template #icon><SvgIcon icon="mdi:content-copy" /></template>
-          复制文本
-        </NButton>
-        <NButton type="primary" :loading="loading" @click="load">
-          <template #icon><SvgIcon icon="mdi:refresh" /></template>
-          重新生成
-        </NButton>
-      </template>
-    </PageHeader>
-
-    <div class="flex flex-col gap-16px lg:flex-row lg:items-start lg:gap-20px">
-      <aside class="card-pad w-full shrink-0 lg:w-212px">
-        <label class="field-label">时间范围</label>
-        <nav class="grid grid-cols-3 gap-4px lg:flex lg:flex-col">
-          <button
-            v-for="range in RANGES"
-            :key="range.days"
-            type="button"
-            class="cursor-pointer rd-8px px-12px py-8px text-left text-13px transition-colors"
-            :class="
-              days === range.days
-                ? 'bg-primary-50 font-500 text-primary'
-                : 'text-ink-soft hover:bg-sunken hover:text-ink'
-            "
-            @click="days = range.days"
-          >
-            {{ range.label }}
-            <span class="mt-2px block text-11px font-normal text-muted">{{ range.hint }}</span>
-          </button>
-        </nav>
-
-        <div class="my-16px h-1px bg-line" />
-
-        <label class="field-label">项目</label>
-        <NSelect
-          v-model:value="projectId"
-          class="w-full"
-          :options="metaStore.projectOptions"
-          placeholder="全部项目"
-          clearable
-        />
-
-        <p class="mt-16px mb-0 text-11px leading-relaxed text-muted">
-          汇总只出草稿，发出去之前自己过一遍。数据范围 {{ startDate }} ~ {{ endDate }}。
-        </p>
-      </aside>
-
-      <div class="min-w-0 flex flex-1 flex-col gap-16px">
-        <div class="grid grid-cols-2 gap-16px lg:grid-cols-4">
-          <MetricCard v-for="metric in metrics" :key="metric.label" v-bind="metric" />
-        </div>
-
-        <div v-if="report" class="grid grid-cols-2 gap-16px lg:grid-cols-4">
-          <MetricCard v-for="metric in developmentMetrics" :key="metric.label" v-bind="metric" />
-        </div>
-
-        <NSpin :show="loading">
-          <section class="card">
-            <header class="flex flex-wrap items-baseline gap-10px border-b border-line px-20px py-14px">
-              <h3 class="m-0 text-15px font-600 text-ink">汇总正文</h3>
-              <span class="text-12px text-muted">{{ sourceLabel }}</span>
-              <span class="ml-auto text-12px tabular-nums text-muted">{{ startDate }} ~ {{ endDate }}</span>
-            </header>
-            <div class="max-h-480px overflow-y-auto px-20px py-16px">
-              <MarkdownBlock v-if="report" :source="report.text" />
+  <div class="report-page flex min-w-0 flex-col">
+    <NSpin :show="loading">
+      <article class="report-sheet">
+        <header class="report-masthead">
+          <div class="report-masthead__top">
+            <div class="report-identity">
+              <span class="report-kicker">TRACEHUB / WEEKLY FIELD REPORT</span>
+              <h1>周期工作简报<span class="report-title-mark">。</span></h1>
+              <p>把台账进展、工时投入与代码活动整理成一份可核对的周期记录。</p>
             </div>
+
+            <div class="report-masthead__meta">
+              <div class="report-issue" aria-label="本期编号与日期">
+                <span class="report-issue__label">ISSUE</span>
+                <strong>{{ issueCode }}</strong>
+                <span>{{ dateRange }}</span>
+              </div>
+
+              <div class="report-actions" aria-label="简报操作">
+                <button type="button" class="report-action" :disabled="!report" @click="copyReport">
+                  <SvgIcon icon="mdi:content-copy" />
+                  复制正文
+                </button>
+                <button
+                  type="button"
+                  class="report-action report-action--primary"
+                  :class="{ 'report-action--loading': loading }"
+                  :disabled="loading"
+                  :aria-busy="loading"
+                  @click="load"
+                >
+                  <SvgIcon :icon="loading ? 'mdi:loading' : 'mdi:refresh'" />
+                  {{ loading ? '生成中' : '重新生成' }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="report-statline">
+            <div v-for="stat in stats" :key="stat.key" class="report-stat" :class="`report-stat--${stat.key}`">
+              <div class="report-stat__value">{{ formatNumber(stat.value) }}</div>
+              <div class="report-stat__copy">
+                <strong>{{ stat.label }}</strong>
+                <span>{{ stat.note }}</span>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <div class="report-controlbar">
+          <div class="report-control">
+            <span class="report-control__label">报告周期</span>
+            <div class="report-ranges" role="tablist" aria-label="选择报告周期">
+              <button
+                v-for="range in RANGES"
+                :key="range.days"
+                type="button"
+                role="tab"
+                class="report-range"
+                :class="{ 'report-range--active': days === range.days }"
+                :aria-selected="days === range.days"
+                @click="days = range.days"
+              >
+                <strong>{{ range.days }}</strong>
+                <span>天</span>
+              </button>
+            </div>
+            <span class="report-range-hint">{{ activeRange.hint }}</span>
+          </div>
+
+          <div class="report-control report-control--project">
+            <label class="report-control__label" for="report-project">项目范围</label>
+            <NSelect
+              id="report-project"
+              v-model:value="projectId"
+              class="report-project-select"
+              size="small"
+              :options="metaStore.projectOptions"
+              placeholder="全部项目"
+              clearable
+            />
+          </div>
+
+          <div class="report-source">
+            <SvgIcon icon="mdi:database-check-outline" />
+            <span>{{ dataSourcesLabel }}</span>
+          </div>
+        </div>
+
+        <div class="report-main">
+          <section class="report-lead">
+            <header class="report-section-heading">
+              <span class="report-section-heading__index">01</span>
+              <div>
+                <h2>执行摘要</h2>
+                <p>{{ activeRange.label }} · {{ projectLabel }}</p>
+              </div>
+              <i />
+            </header>
+
+            <div v-if="report" class="report-copy">
+              <MarkdownBlock :source="report.text" />
+            </div>
+            <div v-else class="report-empty">
+              <span>正在整理本期简报</span>
+              <p>汇总台账、工时和代码活动后，正文会出现在这里。</p>
+            </div>
+
+            <footer class="report-lead__note">
+              <span>EDITED DRAFT</span>
+              <p>这份内容由系统生成草稿，发出前请结合实际情况复核。</p>
+            </footer>
           </section>
 
-          <div class="mt-16px grid gap-16px lg:grid-cols-3">
-            <section v-for="section in sectionViews" :key="section.title" class="card overflow-hidden">
-              <header class="flex items-baseline gap-10px border-b border-line px-20px py-14px">
-                <h3 class="m-0 text-15px font-600 text-ink">{{ section.title }}</h3>
-                <span class="text-12px tabular-nums text-muted">{{ section.lines.length }}</span>
-                <span class="text-12px text-muted">{{ section.hint }}</span>
+          <aside class="report-pulse">
+            <header class="report-section-heading report-section-heading--compact">
+              <span class="report-section-heading__index">02</span>
+              <div>
+                <h2>开发脉搏</h2>
+                <p>SVN / WORKLOG</p>
+              </div>
+            </header>
+
+            <template v-if="development">
+              <div class="report-pulse__total">
+                <span>本周期代码提交</span>
+                <div>
+                  <strong>{{ formatNumber(development.revisions) }}</strong>
+                  <small>次</small>
+                </div>
+                <p v-if="development.revisions">开发活动仍在发生，明细已进入下方底稿。</p>
+                <p v-else>本期没有检测到 SVN 提交。</p>
+              </div>
+
+              <dl class="report-pulse__facts">
+                <div>
+                  <dt>活跃成员</dt>
+                  <dd>{{ formatNumber(development.active_users) }}<small> 人</small></dd>
+                </div>
+                <div>
+                  <dt>变更文件</dt>
+                  <dd>{{ formatNumber(development.changed_files) }}<small> 个</small></dd>
+                </div>
+                <div>
+                  <dt>关联台账</dt>
+                  <dd>{{ formatNumber(development.linked_items) }}<small> 条</small></dd>
+                </div>
+                <div>
+                  <dt>报工投入</dt>
+                  <dd>{{ formatNumber(development.worklog_days) }}<small> 人天</small></dd>
+                </div>
+              </dl>
+
+              <div class="report-diff">
+                <div class="report-diff__head">
+                  <span>代码变更</span>
+                  <span v-if="development.binary_files">{{ development.binary_files }} 个二进制文件</span>
+                </div>
+                <div class="report-diff__track" aria-hidden="true">
+                  <i class="report-diff__added" :style="{ width: addedWidth }" />
+                  <i class="report-diff__deleted" :style="{ width: deletedWidth }" />
+                </div>
+                <div class="report-diff__legend">
+                  <span><i />+{{ formatNumber(development.added_lines) }} 行</span>
+                  <span><i />−{{ formatNumber(development.deleted_lines) }} 行</span>
+                </div>
+              </div>
+            </template>
+
+            <div v-else class="report-pulse__empty">
+              <SvgIcon icon="mdi:source-repository" />
+              <p>本期没有可用的代码活动数据</p>
+            </div>
+          </aside>
+        </div>
+
+        <section class="report-ledger">
+          <header class="report-ledger__heading">
+            <div class="report-section-heading__index">03</div>
+            <div>
+              <h2>本期底稿</h2>
+              <p>正文之外的可核对明细，按台账口径归档。</p>
+            </div>
+            <span class="report-ledger__total">
+              {{ sectionViews.reduce((total, section) => total + section.lines.length, 0) }} 条明细
+            </span>
+          </header>
+
+          <div v-if="sectionViews.length" class="report-ledger__grid">
+            <section
+              v-for="section in sectionViews"
+              :key="section.title"
+              class="report-ledger__section"
+              :class="`report-ledger__section--${section.tone}`"
+            >
+              <header>
+                <span class="report-ledger__index">{{ section.index }}</span>
+                <SvgIcon :icon="section.icon" />
+                <div>
+                  <h3>{{ section.title }}</h3>
+                  <p>{{ section.hint }}</p>
+                </div>
+                <strong>{{ section.lines.length }}</strong>
               </header>
 
-              <p v-if="!section.lines.length" class="m-0 py-16px text-center text-12px text-muted">无</p>
-              <ol v-else class="m-0 max-h-260px list-none overflow-y-auto px-20px py-14px">
-                <li
-                  v-for="(line, index) in section.lines"
-                  :key="index"
-                  class="border-b border-line py-6px text-13px leading-relaxed text-ink-soft last:border-b-0"
-                >
-                  {{ line }}
+              <ol v-if="section.lines.length">
+                <li v-for="(line, index) in section.lines" :key="`${section.title}-${index}`">
+                  <span>{{ String(index + 1).padStart(2, '0') }}</span>
+                  <p>{{ line }}</p>
                 </li>
               </ol>
+              <p v-else class="report-ledger__empty">本期暂无记录</p>
 
-              <footer v-if="section.lines.length && section.linkable" class="border-t border-line px-20px py-10px">
-                <RouterLink class="text-12px" :to="{ name: 'records_ledger', query: section.query }">
-                  查看全部
-                </RouterLink>
-              </footer>
+              <RouterLink
+                v-if="section.lines.length && section.linkable"
+                class="report-ledger__link"
+                :to="{ name: 'records_ledger', query: section.query }"
+              >
+                在台账中核对
+                <SvgIcon icon="mdi:arrow-top-right" />
+              </RouterLink>
             </section>
           </div>
-        </NSpin>
-      </div>
-    </div>
+          <p v-else class="report-ledger__empty">本期还没有可展开的明细。</p>
+        </section>
+
+        <footer class="report-colophon">
+          <span>TRACEHUB · PERIODICAL REPORT</span>
+          <span>DATA THROUGH {{ endDate }}</span>
+          <span>INTERNAL USE ONLY</span>
+        </footer>
+      </article>
+    </NSpin>
   </div>
 </template>
 
-<style scoped></style>
+<style src="./modules/report-theme.css"></style>
