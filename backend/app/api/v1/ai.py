@@ -1,29 +1,40 @@
-"""AI 能力接口：自然语言录入、查重、摘要、周期报表。"""
+"""AI 能力接口：模型配置、调用审计与既有智能能力。"""
 
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import status as http_status
 
-from app.core.config import settings
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import DbSession, require_menu_access
+from app.core.deps import DbSession, require_menu_access, require_permission
+from app.core.time import local_day_bounds
+from app.db.base import utcnow
 from app.models import User
 from app.schemas.ai import (
-    AIStatusOut,
     AskAnswerOut,
     AskRequest,
     ParseRequest,
     ParseResultOut,
-    QuickAddRequest,
     SimilarHit,
     SummarizeOut,
     WeeklyReportOut,
 )
+from app.schemas.ai_provider import (
+    CallLogOptions,
+    CallLogOut,
+    CallLogSummary,
+    ProviderCreate,
+    ProviderModelsOut,
+    ProviderOut,
+    ProviderTestChatRequest,
+    ProviderTestOut,
+    ProviderUpdate,
+)
+from app.schemas.common import Page
 from app.schemas.item import ItemBrief, ItemDetail
-from app.services import item_service
+from app.services import ai_provider_service, item_service
 from app.services.ai import ingest, qa
-from app.services.ai.provider import llm_available
 from app.services.search_service import similar_items
 
 router = APIRouter(prefix="/ai", tags=["AI"])
@@ -32,13 +43,187 @@ RECORD_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "s
 ITEM_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
 
 
-@router.get("/status", response_model=AIStatusOut, summary="AI 能力状态")
-def ai_status(_: Annotated[User, Depends(require_menu_access("sys_ai"))]) -> AIStatusOut:
-    return AIStatusOut(
-        enabled=llm_available(),
-        provider=settings.ai_provider,
-        model=settings.ai_model if llm_available() else "未配置",
+@router.get("/providers", response_model=list[ProviderOut], summary="模型配置列表")
+def list_providers(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_ai_models"))],
+) -> list[ProviderOut]:
+    return [ProviderOut.model_validate(provider) for provider in ai_provider_service.list_providers(db)]
+
+
+@router.post(
+    "/providers",
+    response_model=ProviderOut,
+    status_code=http_status.HTTP_201_CREATED,
+    summary="新增模型配置",
+)
+def create_provider(
+    payload: ProviderCreate,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("ai:provider:add"))],
+) -> ProviderOut:
+    return ProviderOut.model_validate(ai_provider_service.create_provider(db, payload))
+
+
+@router.patch("/providers/{provider_id}", response_model=ProviderOut, summary="更新模型配置")
+def update_provider(
+    provider_id: int,
+    payload: ProviderUpdate,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+) -> ProviderOut:
+    provider = ai_provider_service.get_provider(db, provider_id)
+    return ProviderOut.model_validate(ai_provider_service.update_provider(db, provider, payload))
+
+
+@router.delete(
+    "/providers/{provider_id}",
+    status_code=http_status.HTTP_204_NO_CONTENT,
+    summary="删除模型配置",
+)
+def delete_provider(
+    provider_id: int,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("ai:provider:remove"))],
+) -> None:
+    ai_provider_service.delete_provider(db, ai_provider_service.get_provider(db, provider_id))
+
+
+@router.get("/providers/{provider_id}/models", response_model=ProviderModelsOut, summary="拉取模型列表")
+def fetch_provider_models(
+    provider_id: int,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_permission("ai:provider:test"))],
+) -> ProviderModelsOut:
+    provider = ai_provider_service.get_provider(db, provider_id)
+    models = ai_provider_service.refresh_provider_models(db, provider, user_id=actor.id)
+    return ProviderModelsOut(
+        provider_id=provider.id,
+        models=models,
+        current_model=provider.current_model,
+        fetched_at=utcnow(),
     )
+
+
+@router.post(
+    "/providers/{provider_id}/test-connection",
+    response_model=ProviderTestOut,
+    summary="测试模型服务连接",
+)
+def test_provider_connection(
+    provider_id: int,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_permission("ai:provider:test"))],
+) -> ProviderTestOut:
+    provider = ai_provider_service.get_provider(db, provider_id)
+    return ai_provider_service.test_connection(db, provider, user_id=actor.id)
+
+
+@router.post(
+    "/providers/{provider_id}/test-chat",
+    response_model=ProviderTestOut,
+    summary="测试模型对话",
+)
+def test_provider_chat(
+    provider_id: int,
+    payload: ProviderTestChatRequest,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_permission("ai:provider:test"))],
+) -> ProviderTestOut:
+    provider = ai_provider_service.get_provider(db, provider_id)
+    return ai_provider_service.test_chat(db, provider, payload, user_id=actor.id)
+
+
+@router.post("/providers/{provider_id}/default", response_model=ProviderOut, summary="设为默认模型")
+def set_default_provider(
+    provider_id: int,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+) -> ProviderOut:
+    provider = ai_provider_service.get_provider(db, provider_id)
+    return ProviderOut.model_validate(ai_provider_service.set_provider_role(db, provider, "default"))
+
+
+@router.post("/providers/{provider_id}/fallback", response_model=ProviderOut, summary="设为备用模型")
+def set_fallback_provider(
+    provider_id: int,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+) -> ProviderOut:
+    provider = ai_provider_service.get_provider(db, provider_id)
+    return ProviderOut.model_validate(ai_provider_service.set_provider_role(db, provider, "fallback"))
+
+
+@router.get("/call-logs", response_model=Page[CallLogOut], summary="模型调用记录")
+def call_logs(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+    start_date: Annotated[date | None, Query(description="调用日期不早于")] = None,
+    end_date: Annotated[date | None, Query(description="调用日期不晚于")] = None,
+    provider_id: Annotated[int | None, Query(description="模型配置 ID")] = None,
+    model: Annotated[str | None, Query(max_length=200, description="模型名称")] = None,
+    success: Annotated[bool | None, Query(description="调用是否成功")] = None,
+    call_type: Annotated[
+        Literal["business", "test", "model_refresh"] | None,
+        Query(description="业务调用、测试或模型刷新"),
+    ] = "business",
+    scene: Annotated[str | None, Query(max_length=64, description="业务场景")] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=200, alias="pageSize")] = 20,
+) -> Page[CallLogOut]:
+    rows, total = ai_provider_service.list_call_logs(
+        db,
+        start_at=local_day_bounds(start_date)[0] if start_date else None,
+        end_at=local_day_bounds(end_date)[1] if end_date else None,
+        provider_id=provider_id,
+        model=model,
+        success=success,
+        call_type=call_type,
+        scene=scene,
+        page=page,
+        page_size=page_size,
+    )
+    return Page[CallLogOut](
+        items=[CallLogOut.model_validate(row) for row in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/call-logs/summary", response_model=CallLogSummary, summary="模型调用统计")
+def call_log_summary(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+    start_date: Annotated[date | None, Query(description="调用日期不早于")] = None,
+    end_date: Annotated[date | None, Query(description="调用日期不晚于")] = None,
+    provider_id: Annotated[int | None, Query(description="模型配置 ID")] = None,
+    model: Annotated[str | None, Query(max_length=200, description="模型名称")] = None,
+    success: Annotated[bool | None, Query(description="调用是否成功")] = None,
+    call_type: Annotated[
+        Literal["business", "test", "model_refresh"] | None,
+        Query(description="业务调用、测试或模型刷新"),
+    ] = "business",
+    scene: Annotated[str | None, Query(max_length=64, description="业务场景")] = None,
+) -> CallLogSummary:
+    return ai_provider_service.summarize_call_logs(
+        db,
+        start_at=local_day_bounds(start_date)[0] if start_date else None,
+        end_at=local_day_bounds(end_date)[1] if end_date else None,
+        provider_id=provider_id,
+        model=model,
+        success=success,
+        call_type=call_type,
+        scene=scene,
+    )
+
+
+@router.get("/call-logs/options", response_model=CallLogOptions, summary="调用记录筛选项")
+def call_log_options(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+) -> CallLogOptions:
+    return ai_provider_service.call_log_options(db)
 
 
 @router.post("/parse", response_model=ParseResultOut, summary="解析自然语言为草稿")
@@ -53,6 +238,7 @@ def parse(
         project_id=payload.project_id,
         use_llm=payload.use_llm,
         data_scope=resolve_data_scope(db, actor),
+        user_id=actor.id,
     )
 
 
@@ -63,7 +249,7 @@ def parse(
     summary="一句话录入（解析并直接创建）",
 )
 def quick_add(
-    payload: QuickAddRequest,
+    payload: ParseRequest,
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
 ) -> ItemDetail:
@@ -76,25 +262,10 @@ def quick_add(
         source="quick-add",
         data_scope=resolve_data_scope(db, actor),
     )
-    # auto_create 默认为 True，ingest_text 在创建成功时一定返回记录
+    # ingest_text 在本路径下一定创建记录，只有创建失败才会返回 None
     if item is None:
         raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail="创建失败")
     return ItemDetail.model_validate(item)
-
-
-@router.post("/draft", response_model=ParseResultOut, summary="一句话录入（只出草稿，不入库）")
-def draft(
-    payload: ParseRequest,
-    db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
-) -> ParseResultOut:
-    return ingest.parse_to_draft(
-        db,
-        payload.text,
-        project_id=payload.project_id,
-        use_llm=payload.use_llm,
-        data_scope=resolve_data_scope(db, actor),
-    )
 
 
 @router.get("/similar", response_model=list[SimilarHit], summary="相似记录查重")
@@ -128,7 +299,7 @@ def summarize(
         item_id,
         data_scope=resolve_data_scope(db, user),
     )
-    return SummarizeOut(**ingest.summarize_item(db, item))
+    return SummarizeOut(**ingest.summarize_item(db, item, user_id=user.id))
 
 
 @router.get("/weekly-report", response_model=WeeklyReportOut, summary="生成周期报表草稿")
@@ -144,6 +315,7 @@ def report(
             days=days,
             project_id=project_id,
             data_scope=resolve_data_scope(db, user),
+            user_id=user.id,
         )
     )
 
@@ -164,6 +336,7 @@ def ask(
         limit=payload.limit,
         use_llm=payload.use_llm,
         data_scope=resolve_data_scope(db, user),
+        user_id=user.id,
     )
     return AskAnswerOut(
         question=result["question"],

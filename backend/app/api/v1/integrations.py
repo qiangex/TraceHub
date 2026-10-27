@@ -17,10 +17,17 @@ from app.core.data_scope import DataScope
 from app.core.deps import DbSession, verify_ingest_token
 from app.models import Item, LogKind, User
 from app.models.enums import ITEM_STATUS_LABELS
+from app.schemas.code_repository import (
+    SvnRevisionIn,
+    SvnRevisionResult,
+    SvnSyncFailureIn,
+    SvnSyncFailureResult,
+)
 from app.schemas.integration import TicketEventIn, TicketEventResult
 from app.schemas.item import ItemCreate, ItemUpdate
-from app.services import item_service, ticket_sync
+from app.services import code_repository_service, item_service, ticket_sync
 from app.services.ai import ingest
+from app.services.item_refs import collect_referenced_items
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +114,41 @@ def _ingest_message(db: Session, text: str, *, source: str, project_id: int | No
     }
 
 
-REFERENCE_PATTERN = re.compile(r"\bTH-(\d+)\b", re.IGNORECASE)
+@router.post("/svn/revisions", response_model=SvnRevisionResult, summary="SVN 提交接入")
+def svn_revision(
+    db: DbSession,
+    _: IngestGuard,
+    payload: Annotated[SvnRevisionIn, Body()],
+) -> SvnRevisionResult:
+    """接收 post-commit 钩子上报的 revision，按仓库 + revision 幂等写入。"""
+    actor = _system_actor(db)
+    commit, linked, duplicate = code_repository_service.ingest_revision(db, payload, actor)
+    return SvnRevisionResult(
+        repository_id=commit.repository_id,
+        repository_key=commit.repository.repository_key,
+        revision=commit.revision,
+        commit_id=commit.id,
+        duplicate=duplicate,
+        linked=[item.code for item in linked],
+    )
+
+
+@router.post("/svn/sync-failures", response_model=SvnSyncFailureResult, summary="SVN 上报失败回执")
+def svn_sync_failure(
+    db: DbSession,
+    _: IngestGuard,
+    payload: Annotated[SvnSyncFailureIn, Body()],
+) -> SvnSyncFailureResult:
+    """钩子在 SVN 服务器侧失败时的回执。
+
+    钩子的失败（svnlook 读不到、上报被拒、网络不通）只发生在 SVN 服务器上，
+    不回传就永远不会出现在「同步状态」页里。仓库标识查不到时只记日志，不报错，
+    避免钩子为了"报错"再失败一次。
+    """
+    repository = code_repository_service.record_sync_error(db, payload.repository_key, payload.message)
+    if repository is None:
+        logger.warning("SVN 上报失败回执找不到仓库标识：%s（%s）", payload.repository_key, payload.message)
+    return SvnSyncFailureResult(recorded=repository is not None, repository_key=payload.repository_key)
 
 
 @router.post("/git/webhook", response_model=dict, summary="代码仓库事件接入")
@@ -127,10 +168,7 @@ def git_webhook(
         message = str(commit.get("message") or "")
         author = commit.get("author") or commit.get("author_name") or "未知"
         sha = str(commit.get("id") or commit.get("sha") or "")[:8]
-        for match in REFERENCE_PATTERN.finditer(message):
-            item = db.get(Item, int(match.group(1)))
-            if item is None or item.deleted_at is not None:
-                continue
+        for item in collect_referenced_items(db, message):
             summary = message.splitlines()[0][:200]
             item_service.add_log(
                 db,

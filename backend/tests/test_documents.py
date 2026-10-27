@@ -207,7 +207,7 @@ def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
     monkeypatch.setattr(
         llm,
         "chat_json",
-        lambda system, user: {
+        lambda system, user, **kwargs: {
             "entries": [
                 {
                     "title": "财务人员看不到档案数据模块",

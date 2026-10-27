@@ -16,21 +16,24 @@
 | 提醒铃 | 顶部铃铛聚合超期、今日到期、即将到期、久未更新，可只看我的 |
 | 项目看板 | 按状态分列，拖拽卡片即流转状态 |
 | 台账检索 | 用一句话检索记录台账，例如「上周提的问题处理完了吗」；无大模型 Key 时用内置规则解析，回答只基于库内记录 |
-| 周报汇总 | 近 7 / 14 / 30 天（可按项目）的新增、完成、超期，出草稿一键复制 |
+| 周报汇总 | 近 7 / 14 / 30 天（可按项目）的新增、完成、超期、SVN 提交与报工，出草稿一键复制 |
 | 工时统计 | 按人天报工（精度 0.5），可直接填写工作内容，也可选关联记录；默认统计本人，支持项目汇总和 CSV 导出 |
 | 文档导入 | 上传 Word / Markdown / Excel，解析成记录草稿，人工确认后入库；文档里没有固定格式时交给大模型结构化，没配模型则只用内置规则 |
 | AI 辅助 | 一句话出草稿、标题查重、跟进记录总结；都不依赖大模型 Key（没有 Key 时走内置规则，接入后自动升级） |
+| 模型管理 | 系统管理 → AI 能力下分模型配置、调用记录两个二级页面；统一接入外部 / 本地 / Magpie 的 OpenAI 兼容服务，维护全局唯一的默认与备用模型、自动降级、密钥掩码，以及调用次数、成功率、Token、耗时与失败审计 |
 | 跟进与附件 | 每条记录一条时间线，追加沟通记录、粘贴截图、上传附件 |
-| 外部接入 | 群机器人 / 邮件 / 脚本写入走 `/api/v1/integrations/*`（共享令牌鉴权）；提交信息里带 `TH-123` 自动回写时间线；外部工单按编号双向同步；日历订阅见下方配置 |
+| 代码仓库 | 一级菜单下分仓库接入、提交记录和同步状态三个二级页面；仓库接入时维护 SVN 地址与账号，`post-commit` 自动采集 revision，提交信息里的 `TH-123` 回写台账时间线 |
+| 外部接入 | 群机器人 / 邮件 / 脚本写入走 `/api/v1/integrations/*`（共享令牌鉴权）；外部工单按编号双向同步；日历订阅见下方配置 |
 | 基础数据 | 项目、标签、成员、AI 能力接入状态 |
 
-菜单按工作流分层（入口 → 记录管理 → 报表中心 → 系统管理），
+菜单按工作流分层（入口 → 记录管理 → 报表中心 → 代码仓库 → 系统管理），
 页面骨架（工具条 + 可选标题 + 表单进弹窗）与布局约定见 [docs/design.md](docs/design.md)。
 
 ## 文档
 
 - [设计说明](docs/design.md)
 - [文档导入与工时设计](docs/import-and-worklog.md)
+- [SVN 接入](docs/svn-integration.md)
 - [技术选型](docs/tech-stack.md)
 - [开发规范](docs/code-standards.md) —— 目录结构、分层规则、命名与格式、新增页面的步骤、已知的坑
 
@@ -59,8 +62,8 @@ make api     # 起后端 http://127.0.0.1:18080
 make web     # 起前端 http://localhost:9527
 ```
 
-首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 创建首个账号与角色 + 写入演示数据）。
-首个账号读取 `BOOTSTRAP_ADMIN_*`，创建后与其他用户、角色完全一样，可直接在系统管理中动态调整。
+首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 初始化部门/角色/账号 + 写入演示数据）。
+初始化数据由基线迁移写入；`app.bootstrap` 仅在账号缺失时兜底，账号和角色之后都可在系统管理中动态调整。
 `make help` 列出全部命令：
 
 | 命令 | 作用 |
@@ -91,8 +94,8 @@ docker compose ps                 # 看状态，healthy 即可
 cd backend
 cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
 uv sync                           # 安装依赖（Python 3.12+ 与 uv 需先装好）
-uv run alembic upgrade head       # 建表
-uv run python -m app.bootstrap    # 按 .env 的 BOOTSTRAP_ADMIN_* 创建首个账号和初始角色
+uv run alembic upgrade head       # 建表并初始化部门、角色、账号、菜单
+uv run python -m app.bootstrap    # 幂等兜底：初始化账号不存在时才创建
 uv run python -m app.seed         # 可选：写入 4 条演示数据
 ```
 
@@ -104,8 +107,8 @@ uv run uvicorn app.main:app --reload --port 18080
 ```
 
 接口文档 <http://127.0.0.1:18080/docs>，健康检查 <http://127.0.0.1:18080/health>。
-初始账号来自 `.env` 的 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`。示例值是
-`admin` / `admin123`，**上线前务必修改**；账号创建后可在用户管理中改密码和角色。
+基线内置 `admin` / `admin123` 和 `aqiang` 两个初始化账号，密码只保存 bcrypt 哈希。
+`BOOTSTRAP_ADMIN_*` 仅用于初始化账号缺失时的兜底。默认密码仅供开发，**上线前务必在用户管理中修改**。
 
 ### 3. 前端（在 frontend/）
 
@@ -150,11 +153,17 @@ docker compose --profile app up -d   # 起 postgres + api
 | `INGEST_TOKEN` | 外部写入令牌。IM 机器人 / 邮件 / 脚本 / 外部工单推事件时放在请求头 `X-TraceHub-Token` 里 |
 | `CALENDAR_TOKEN` | 日历订阅签名密钥。留空则订阅入口关闭；台账工具栏的「日历订阅」按钮会按当前用户签发专属只读地址，订阅结果遵循该用户的角色数据范围 |
 | `TICKET_SYNC_URL` | 外部工单同步的回调地址。留空则只接收、不推送；配上之后本系统这边状态一变就 POST 过去（带 `TICKET_SYNC_TOKEN` 时会放在 `X-TraceHub-Token` 头里） |
-| `AI_PROVIDER` / `AI_API_KEY` | 大模型接入。留空时 AI 功能走内置规则，一样能用 |
+| `AI_PROVIDER` / `AI_API_KEY` | 环境变量兜底模型。系统管理 → AI 能力 → 模型配置里可维护默认 / 备用模型；页面配置缺失或全部失败时才用它，留空则 AI 功能走内置规则 |
+| `AI_CONFIG_ENCRYPTION_KEY` | 模型配置中 API Key 的加密密钥。留空时从 `SECRET_KEY` 派生；轮换该密钥前需先重新保存各模型配置的 Key |
+| `AI_TOTAL_TIMEOUT_SECONDS` | 一次 AI 调用（默认→备用→环境变量整条降级链）的总时间预算，默认 `25` 秒，应小于前端请求超时（30 秒），避免后端在前端已超时后还在跑 |
 
 外部工单同步约定：编号统一写成 `<系统>:<外部编号>`（`jira:PROJ-128`、`zentao:3412`），可以用界面上的
 「外部编号」手工绑，也可以让外部系统推事件时自动绑。对接 Jira / 禅道 / 自研只需写一个报文适配器，
 两边都只传最小字段，详见 [docs/design.md](docs/design.md) 第九节。
+
+SVN 接入先在「代码仓库 → 仓库接入」中建立仓库并取得 `repository_key`，再把
+`scripts/svn-post-commit.py` 配到 SVN Server 的 `post-commit` 钩子。完整步骤见
+[docs/svn-integration.md](docs/svn-integration.md)。
 
 ## 开发约定
 

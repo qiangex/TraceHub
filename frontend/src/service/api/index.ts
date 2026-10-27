@@ -2,6 +2,7 @@ export * from './ai';
 export * from './attachment';
 export * from './auth';
 export * from './calendar';
+export * from './code-repository';
 export * from './document';
 export * from './dept';
 export * from './item';

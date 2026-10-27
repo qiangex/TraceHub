@@ -5,13 +5,6 @@ declare namespace Api {
    * backend api module: "ai"
    */
   namespace Ai {
-    interface Status {
-      enabled: boolean;
-      provider: string;
-      model: string;
-      fallback: string;
-    }
-
     /** 一句话解析出的草稿，确认后才落库。 */
     interface ParseDraft {
       type: Api.Item.Type;
@@ -27,7 +20,8 @@ declare namespace Api {
       tag_names: string[];
       matched: string[];
       confidence: number;
-      source: 'rule' | 'llm';
+      source: 'rule' | 'llm' | 'rule_llm_failed';
+      warnings: string[];
       similar: Api.Item.SimilarHit[];
     }
 
@@ -58,6 +52,119 @@ declare namespace Api {
       };
       sections: Record<string, string[]>;
       source: string;
+      development?: {
+        revisions: number;
+        active_users: number;
+        changed_files: number;
+        added_lines: number;
+        deleted_lines: number;
+        binary_files: number;
+        linked_items: number;
+        worklog_days: number;
+      };
+      sources: string[];
+    }
+
+    interface Provider {
+      id: number;
+      name: string;
+      provider_type: 'external' | 'local' | 'magpie';
+      base_url: string;
+      has_api_key: boolean;
+      api_key_masked?: string | null;
+      current_model?: string | null;
+      available_models: string[];
+      role?: 'default' | 'fallback' | null;
+      timeout_seconds: number;
+      is_active: boolean;
+      last_test_at?: string | null;
+      last_test_ok?: boolean | null;
+      last_test_latency_ms?: number | null;
+      last_test_message?: string | null;
+      created_at: string;
+      updated_at: string;
+    }
+
+    interface ProviderPayload {
+      name: string;
+      provider_type: 'external' | 'local' | 'magpie';
+      base_url: string;
+      api_key?: string | null;
+      clear_api_key?: boolean;
+      current_model?: string | null;
+      timeout_seconds: number;
+      is_active: boolean;
+    }
+
+    interface ProviderModels {
+      provider_id: number;
+      models: string[];
+      current_model?: string | null;
+      fetched_at: string;
+    }
+
+    interface ProviderTestResult {
+      success: boolean;
+      message: string;
+      model: string;
+      latency_ms: number;
+      reply?: string | null;
+      input_tokens: number;
+      output_tokens: number;
+      total_tokens: number;
+      tested_at: string;
+    }
+
+    interface CallLog {
+      id: number;
+      request_id: string;
+      attempt: number;
+      user_id?: number | null;
+      user_name?: string | null;
+      usage_scene: string;
+      provider_id?: number | null;
+      provider_name: string;
+      model: string;
+      call_type: 'business' | 'test' | 'model_refresh';
+      success: boolean;
+      latency_ms: number;
+      input_tokens: number;
+      output_tokens: number;
+      total_tokens: number;
+      fallback_used: boolean;
+      error_type?: string | null;
+      error_message?: string | null;
+      created_at: string;
+    }
+
+    interface CallLogFilters {
+      start_date?: string | null;
+      end_date?: string | null;
+      provider_id?: number | null;
+      model?: string | null;
+      success?: boolean | null;
+      call_type?: 'business' | 'test' | 'model_refresh' | null;
+      scene?: string | null;
+      page?: number;
+      pageSize?: number;
+    }
+
+    interface CallLogSummary {
+      calls: number;
+      successes: number;
+      failures: number;
+      success_rate: number;
+      input_tokens: number;
+      output_tokens: number;
+      total_tokens: number;
+      avg_latency_ms: number;
+      fallback_switches: number;
+    }
+
+    interface CallLogOptions {
+      providers: { value: number; label: string }[];
+      models: string[];
+      scenes: string[];
     }
   }
 }

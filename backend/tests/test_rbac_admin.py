@@ -226,25 +226,29 @@ def test_role_create_cannot_carry_permissions(client, auth_headers, db_session):
     assert created["menu_ids"] == []
 
 
-def test_custom_permission_allows_only_assigned_api(client, auth_headers, db_session):
-    role_list_menu = Menu(
-        menu_name="角色查看",
+def test_button_permission_does_not_grant_page_api(client, auth_headers, db_session):
+    role_edit_button = Menu(
+        menu_name="角色修改",
         menu_type="F",
-        perms="system:role:list",
+        perms="system:role:edit",
         status="0",
     )
-    db_session.add(role_list_menu)
+    db_session.add(role_edit_button)
     db_session.commit()
-    db_session.refresh(role_list_menu)
+    db_session.refresh(role_edit_button)
 
-    role = _create_role(client, auth_headers, "role_auditor", [role_list_menu.id])
-    _create_user(client, auth_headers, "auditor", [role["id"]])
-    headers = _login(client, "auditor")
+    role = _create_role(client, auth_headers, "role_editor", [role_edit_button.id])
+    _create_user(client, auth_headers, "role-editor", [role["id"]])
+    headers = _login(client, "role-editor")
 
-    assert client.get("/api/v1/roles", headers=headers).status_code == 200
-    assert client.get("/api/v1/menus/tree", headers=headers).status_code == 403
+    assert client.get("/api/v1/roles", headers=headers).status_code == 403
     me = client.get("/api/v1/auth/me", headers=headers).json()
-    assert me["permissions"] == ["system:role:list"]
+    assert me["permissions"] == ["system:role:edit"]
+
+    role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    assigned = _assign_permissions(client, auth_headers, role["id"], [role_page.id])
+    assert assigned.status_code == 200, assigned.text
+    assert client.get("/api/v1/roles", headers=headers).status_code == 200
 
 
 def test_current_user_returns_assigned_menu_route_keys(client, auth_headers, db_session):
@@ -512,37 +516,23 @@ def test_any_role_can_be_renamed_disabled_and_deleted(client, auth_headers):
 
 
 def test_role_menu_assignment_persists_and_updates_permissions(client, auth_headers, db_session):
-    role_menu = Menu(
-        menu_name="角色查看",
-        menu_type="F",
-        perms="system:role:list",
-        status="0",
-    )
-    menu_tree = Menu(
-        menu_name="菜单查看",
-        menu_type="F",
-        perms="system:menu:list",
-        status="0",
-    )
-    db_session.add_all([role_menu, menu_tree])
-    db_session.commit()
-    db_session.refresh(role_menu)
-    db_session.refresh(menu_tree)
+    role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    menu_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_menu")).scalar_one()
 
-    role = _create_role(client, auth_headers, "menu_auditor", [role_menu.id])
+    role = _create_role(client, auth_headers, "menu_auditor", [role_page.id])
     _create_user(client, auth_headers, "menu-auditor", [role["id"]])
     headers = _login(client, "menu-auditor")
 
     assert client.get("/api/v1/roles", headers=headers).status_code == 200
     assert client.get("/api/v1/menus/tree", headers=headers).status_code == 403
 
-    response = _assign_permissions(client, auth_headers, role["id"], [menu_tree.id])
+    response = _assign_permissions(client, auth_headers, role["id"], [menu_page.id])
     assert response.status_code == 200, response.text
-    assert response.json()["menu_ids"] == [menu_tree.id]
+    assert response.json()["menu_ids"] == [menu_page.id]
 
     detail = client.get(f"/api/v1/roles/{role['id']}", headers=auth_headers)
     assert detail.status_code == 200
-    assert detail.json()["menu_ids"] == [menu_tree.id]
+    assert detail.json()["menu_ids"] == [menu_page.id]
 
     db_session.expire_all()
     assert client.get("/api/v1/roles", headers=headers).status_code == 403
@@ -723,17 +713,8 @@ def test_cascade_delete_removes_selected_menu_subtree(client, auth_headers):
 
 
 def test_removing_assigned_roles_revokes_permissions(client, auth_headers, db_session):
-    role_list_menu = Menu(
-        menu_name="角色查看",
-        menu_type="F",
-        perms="system:role:list",
-        status="0",
-    )
-    db_session.add(role_list_menu)
-    db_session.commit()
-    db_session.refresh(role_list_menu)
-
-    role = _create_role(client, auth_headers, "temporary_auditor", [role_list_menu.id])
+    role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    role = _create_role(client, auth_headers, "temporary_auditor", [role_page.id])
     user = _create_user(client, auth_headers, "former-auditor", [role["id"]])
     headers = _login(client, "former-auditor")
     assert client.get("/api/v1/roles", headers=headers).status_code == 200

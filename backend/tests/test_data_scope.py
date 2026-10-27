@@ -315,16 +315,15 @@ def test_ai_draft_similar_records_respect_data_scope(client, auth_headers, db_se
     other_item = _create_item(client, auth_headers, "同名重复记录", bob["id"])
     headers = _login(client, "scope-ai-alice")
 
-    for path in ("/api/v1/ai/parse", "/api/v1/ai/draft"):
-        response = client.post(
-            path,
-            json={"text": "同名重复记录", "use_llm": False},
-            headers=headers,
-        )
-        assert response.status_code == 200, response.text
-        similar_ids = {hit["item"]["id"] for hit in response.json()["similar"]}
-        assert own_item["id"] in similar_ids
-        assert other_item["id"] not in similar_ids
+    response = client.post(
+        "/api/v1/ai/parse",
+        json={"text": "同名重复记录", "use_llm": False},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    similar_ids = {hit["item"]["id"] for hit in response.json()["similar"]}
+    assert own_item["id"] in similar_ids
+    assert other_item["id"] not in similar_ids
 
 
 def test_department_scope_uses_business_ownership_after_user_moves(
@@ -455,3 +454,50 @@ def test_project_list_summary_and_user_options_respect_department_scope(
     dept_options = client.get("/api/v1/depts/business-options", headers=headers)
     assert dept_options.status_code == 200
     assert {entry["id"] for entry in dept_options.json()} == {own_dept["id"]}
+
+
+def test_qa_does_not_resolve_names_outside_data_scope(client, auth_headers, db_session):
+    """问答按库里的真实项目 / 成员名匹配，但只能匹配当前用户可见范围内的名字。"""
+    search_menu = db_session.execute(
+        select(Menu.id).where(Menu.route_name == "records_search")
+    ).scalar_one()
+    inside_dept = _create_dept(client, auth_headers, "问答可见部")
+    outside_dept = _create_dept(client, auth_headers, "问答不可见部")
+    role = _create_role(client, auth_headers, "本部门问答", [search_menu], "3")
+    insider = _create_user(client, auth_headers, "scope-qa-insider", [role["id"]], inside_dept["id"])
+    outsider = _create_user(client, auth_headers, "scope-qa-outsider", [role["id"]], outside_dept["id"])
+
+    inside_project = _create_project(client, auth_headers, "可见项目甲", inside_dept["id"], insider["id"])
+    outside_project = _create_project(client, auth_headers, "隐藏项目乙", outside_dept["id"], outsider["id"])
+    headers = _login(client, "scope-qa-insider")
+
+    inside = client.post(
+        "/api/v1/ai/ask",
+        json={"question": "可见项目甲有哪些未处理记录", "use_llm": False},
+        headers=headers,
+    )
+    assert inside.status_code == 200, inside.text
+    assert inside.json()["query"].get("project_id") == inside_project["id"]
+
+    outside = client.post(
+        "/api/v1/ai/ask",
+        json={"question": "隐藏项目乙有哪些未处理记录", "use_llm": False},
+        headers=headers,
+    )
+    assert outside.status_code == 200, outside.text
+    assert "project_id" not in outside.json()["query"]
+    assert outside_project["id"] not in outside.json()["query"].values()
+
+    member_inside = client.post(
+        "/api/v1/ai/ask",
+        json={"question": "scope-qa-insider 的未处理记录", "use_llm": False},
+        headers=headers,
+    )
+    assert member_inside.json()["query"].get("assignee_id") == insider["id"]
+
+    member_outside = client.post(
+        "/api/v1/ai/ask",
+        json={"question": "scope-qa-outsider 的未处理记录", "use_llm": False},
+        headers=headers,
+    )
+    assert "assignee_id" not in member_outside.json()["query"]

@@ -307,18 +307,32 @@ SYSTEM_PROMPT = """你是项目台账的录入助手。把用户的一句话转�
 只输出 JSON，不要解释。"""
 
 
-def parse_with_llm(text: str, context: dict) -> ParseResult | None:
+def parse_with_llm(
+    text: str,
+    context: dict,
+    *,
+    db=None,
+    user_id: int | None = None,
+    scene: str = "ai.parse",
+) -> ParseResult | None:
     """调用大模型解析；失败返回 None，由调用方回退规则解析。"""
+    from app.services.ai.prompt import join_names, truncate
     from app.services.ai.provider import chat_json
 
     user_prompt = (
         f"今天的日期是 {local_today().isoformat()}。\n"
-        f"已有项目：{'、'.join(context.get('projects') or []) or '无'}\n"
-        f"已有成员：{'、'.join(context.get('users') or []) or '无'}\n"
-        f"已有标签：{'、'.join(context.get('tags') or []) or '无'}\n\n"
-        f"用户输入：{text}"
+        f"已有项目：{join_names(context.get('projects')) or '无'}\n"
+        f"已有成员：{join_names(context.get('users')) or '无'}\n"
+        f"已有标签：{join_names(context.get('tags')) or '无'}\n\n"
+        f"用户输入：{truncate(text, 2000)}"
     )
-    data = chat_json(SYSTEM_PROMPT, user_prompt)
+    data = chat_json(
+        SYSTEM_PROMPT,
+        user_prompt,
+        db=db,
+        scene=scene,
+        user_id=user_id,
+    )
     if not data:
         return None
 
@@ -346,20 +360,35 @@ def parse_with_llm(text: str, context: dict) -> ParseResult | None:
     )
 
 
-def build_draft(text: str, context: dict, use_llm: bool = True) -> ParseResult:
+def build_draft(
+    text: str,
+    context: dict,
+    use_llm: bool = True,
+    *,
+    db=None,
+    user_id: int | None = None,
+    scene: str = "ai.parse",
+) -> ParseResult:
     """优先大模型，失败回退规则解析。"""
     from app.services.ai.provider import llm_available
 
-    if use_llm and llm_available():
+    llm_failed = False
+    if use_llm and llm_available(db):
         try:
-            if result := parse_with_llm(text, context):
+            if result := parse_with_llm(text, context, db=db, user_id=user_id, scene=scene):
                 return result
+            # 调用了模型但没拿到可用结果，也算失败，让用户能感知到这次是用规则兜底
+            llm_failed = True
         except Exception:
             logger.warning("大模型解析失败，回退规则解析", exc_info=True)
+            llm_failed = True
 
-    return parse_text(
+    result = parse_text(
         text,
         projects=context.get("projects") or [],
         users=context.get("users") or [],
         tags=context.get("tags") or [],
     )
+    if llm_failed:
+        result.source = "rule_llm_failed"
+    return result

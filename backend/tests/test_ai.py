@@ -113,12 +113,6 @@ def test_quick_add_creates_item(client, auth_headers, project):
     assert item["ai_meta"]["confidence"] > 0
 
 
-def test_ai_status_reports_disabled_without_key(client, auth_headers):
-    status_body = client.get("/api/v1/ai/status", headers=auth_headers).json()
-    assert status_body["enabled"] is False
-    assert status_body["fallback"] == "内置规则解析"
-
-
 def test_similar_endpoint_finds_duplicate(client, auth_headers):
     client.post("/api/v1/items", json={"title": "登录页在 Safari 上白屏"}, headers=auth_headers)
     hits = client.get("/api/v1/ai/similar?title=登录页在 Safari 上白屏", headers=auth_headers).json()

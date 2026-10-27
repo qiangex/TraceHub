@@ -6,7 +6,10 @@ export const BUSINESS_MENU_KEYS = [
   'records_search',
   'records_board',
   'summary_reports',
-  'summary_worklogs'
+  'summary_worklogs',
+  'repositories_manage',
+  'repositories_commits',
+  'repositories_status'
 ];
 
 /** Menus whose pages can open a record detail and therefore consume reminders. */

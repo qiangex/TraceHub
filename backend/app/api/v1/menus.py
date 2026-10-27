@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.deps import DbSession, require_permission
+from app.core.deps import DbSession, require_menu_access, require_permission
 from app.models import User
 from app.schemas.menu import MenuCascadeDelete, MenuCreate, MenuNode, MenuOut, MenuUpdate
 from app.services import menu_service
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/menus", tags=["菜单"])
 @router.get("/tree", response_model=list[MenuNode], summary="菜单树")
 def menu_tree(
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:menu:list"))],
+    _: Annotated[User, Depends(require_menu_access("sys_menu"))],
     keyword: Annotated[str | None, Query(description="菜单名称、路由名或权限标识关键词")] = None,
     menu_status: Annotated[str | None, Query(alias="status", description="菜单状态：0 正常，1 停用")] = None,
 ) -> list[MenuNode]:
@@ -24,7 +24,7 @@ def menu_tree(
 
 @router.get("/routes", response_model=dict[str, dict[str, str]], summary="可绑定静态路由")
 def static_routes(
-    _: Annotated[User, Depends(require_permission("system:menu:list"))],
+    _: Annotated[User, Depends(require_menu_access("sys_menu"))],
 ) -> dict[str, dict[str, str]]:
     return menu_service.STATIC_ROUTES
 

@@ -348,7 +348,8 @@ Vue 模板里裸写属性会编译成空字符串：`<div draggable>` 得到的�
    默认不写 `title`；偶发的新建 / 编辑表单写成 `modules/xxx-form-dialog.vue` 弹窗。
 7. **权限**：页面的加载与直接 URL 访问由 `meta.menuKey`（或 `menuKeys`）对应菜单授权控制；
    按钮显隐和接口校验使用菜单表里的权限码（如 `system:user:add`）。不要把路由写死成 `roles: ['admin']`，
-   首个账号由 `app.bootstrap` 显式创建，之后用户、角色与菜单关系全部在系统管理中动态维护。
+   账号、角色和菜单关系由基线迁移初始化，`app.bootstrap` 只做账号缺失时的兜底；
+   之后全部在系统管理中动态维护。
 8. **菜单和标签页**：不用管，`src/router/elegant/**` 由 dev/build 自动生成，标签页标题跟着路由走。
    （只有 `activeMenu` 这种字段生成器会沿用旧值，改名后要手动改 `routes.ts`。）
 9. **验证**：`pnpm typecheck && pnpm lint`，再跑第 9 节的浏览器清单。
@@ -413,7 +414,8 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 ### 7.4 迁移
 
 - 表结构只通过 Alembic 变更：`uv run alembic revision --autogenerate -m "..."`，**禁止 `create_all`**。
-- `0001_init_schema.py` 是项目新建时的一次性基线，**不要修改**；所有结构变更往后追加新版本。
+- `0001_init_schema.py` 是项目新建时的一次性表结构和初始化数据，**不要修改**；
+  所有结构变更往后追加新版本。
 - `alembic/versions` 不参与 ruff 检查（自动生成的文件不手改风格）。
 
 ### 7.5 时间

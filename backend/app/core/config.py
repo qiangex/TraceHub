@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = "gpt-4o-mini"
     ai_timeout_seconds: float = 60.0
+    # 一次业务调用（含默认→备用→环境变量的整条降级链）允许花掉的总时间。
+    # 它比单个模型配置的 ai_timeout_seconds 更严格：无论模型配了多长超时，
+    # 后端都会在总预算内返回，不会拖到前端请求超时之后还在后台继续调模型。
+    ai_total_timeout_seconds: float = 25.0
+    # 单次对话的最大输出 token。设上限是防止生成长文（周报 / 总结）时把同步接口一直挂住，
+    # 也避免模型无限输出拖垮超时；留空交给服务端默认。
+    ai_max_tokens: int | None = 2048
+    # 模型配置里保存的 API Key 用它加密；留空时从 SECRET_KEY 派生，轮换 SECRET_KEY 前请先迁移密钥。
+    ai_config_encryption_key: str = ""
 
     # 外部系统写入令牌
     ingest_token: str = "dev-ingest-token"

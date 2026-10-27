@@ -1,6 +1,10 @@
 """ORM 模型注册。"""
 
+from app.models.ai_call_log import AiCallLog
+from app.models.ai_provider import AiProvider
 from app.models.attachment import Attachment
+from app.models.code_commit import CodeCommit, code_commit_items
+from app.models.code_repository import CodeRepository
 from app.models.dept import Dept
 from app.models.enums import (
     DataScope,
@@ -21,7 +25,11 @@ from app.models.user import User
 from app.models.worklog import Worklog
 
 __all__ = [
+    "AiCallLog",
+    "AiProvider",
     "Attachment",
+    "CodeCommit",
+    "CodeRepository",
     "DataScope",
     "Dept",
     "Item",
@@ -38,6 +46,7 @@ __all__ = [
     "User",
     "Worklog",
     "WorklogKind",
+    "code_commit_items",
     "item_tags",
     "role_depts",
     "role_menus",

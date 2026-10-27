@@ -26,13 +26,16 @@ BUSINESS_MENUS = (
     "records_board",
     "summary_reports",
     "summary_worklogs",
+    "repositories_manage",
+    "repositories_commits",
+    "repositories_status",
 )
 
 
 @router.get("/tree", response_model=list[DeptNode], summary="部门树")
 def dept_tree(
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:dept:list"))],
+    _: Annotated[User, Depends(require_menu_access("sys_dept"))],
     keyword: Annotated[str | None, Query(description="部门名称关键词")] = None,
     dept_status: Annotated[str | None, Query(alias="status", description="部门状态：0 正常，1 停用")] = None,
 ) -> list[DeptNode]:

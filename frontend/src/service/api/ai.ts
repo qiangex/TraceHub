@@ -1,11 +1,6 @@
 import { toQueryParams } from '../request/shared';
 import { request } from '../request';
 
-/** AI 能力状态 */
-export function fetchAiStatus() {
-  return request<Api.Ai.Status>({ url: '/ai/status', method: 'get' });
-}
-
 /** 解析成草稿，不落库 */
 export function parseWithAi(text: string, projectId?: number | null) {
   return request<Api.Ai.ParseDraft>({
@@ -54,4 +49,79 @@ export function askAi(question: string, limit = 10) {
     method: 'post',
     data: { question, limit, use_llm: true }
   });
+}
+
+/** 模型配置列表 */
+export function fetchAiProviders() {
+  return request<Api.Ai.Provider[]>({ url: '/ai/providers', method: 'get' });
+}
+
+/** 新增模型配置 */
+export function createAiProvider(payload: Api.Ai.ProviderPayload) {
+  return request<Api.Ai.Provider>({ url: '/ai/providers', method: 'post', data: payload });
+}
+
+/** 更新模型配置；api_key 留空表示不修改 */
+export function updateAiProvider(id: number, payload: Partial<Api.Ai.ProviderPayload>) {
+  return request<Api.Ai.Provider>({ url: `/ai/providers/${id}`, method: 'patch', data: payload });
+}
+
+/** 删除模型配置 */
+export function deleteAiProvider(id: number) {
+  return request<void>({ url: `/ai/providers/${id}`, method: 'delete' });
+}
+
+/** 拉取模型服务支持的模型列表 */
+export function fetchAiProviderModels(id: number) {
+  return request<Api.Ai.ProviderModels>({ url: `/ai/providers/${id}/models`, method: 'get' });
+}
+
+/** 测试模型服务连接 */
+export function testAiProviderConnection(id: number) {
+  return request<Api.Ai.ProviderTestResult>({
+    url: `/ai/providers/${id}/test-connection`,
+    method: 'post'
+  });
+}
+
+/** 发送测试对话 */
+export function testAiProviderChat(id: number, model?: string | null) {
+  return request<Api.Ai.ProviderTestResult>({
+    url: `/ai/providers/${id}/test-chat`,
+    method: 'post',
+    data: { model: model || null, prompt: '请只回复 OK。' }
+  });
+}
+
+/** 设为默认模型 */
+export function setAiProviderDefault(id: number) {
+  return request<Api.Ai.Provider>({ url: `/ai/providers/${id}/default`, method: 'post' });
+}
+
+/** 设为备用模型 */
+export function setAiProviderFallback(id: number) {
+  return request<Api.Ai.Provider>({ url: `/ai/providers/${id}/fallback`, method: 'post' });
+}
+
+/** 模型调用记录 */
+export function fetchAiCallLogs(filters: Api.Ai.CallLogFilters = {}) {
+  return request<Api.Common.PageResult<Api.Ai.CallLog>>({
+    url: '/ai/call-logs',
+    method: 'get',
+    params: toQueryParams(filters)
+  });
+}
+
+/** 模型调用统计 */
+export function fetchAiCallLogSummary(filters: Api.Ai.CallLogFilters = {}) {
+  return request<Api.Ai.CallLogSummary>({
+    url: '/ai/call-logs/summary',
+    method: 'get',
+    params: toQueryParams(filters)
+  });
+}
+
+/** 调用记录筛选项 */
+export function fetchAiCallLogOptions() {
+  return request<Api.Ai.CallLogOptions>({ url: '/ai/call-logs/options', method: 'get' });
 }

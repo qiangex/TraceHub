@@ -21,13 +21,25 @@ STATIC_ROUTES: dict[str, dict[str, str]] = {
     "summary": {"path": "/summary", "component": ""},
     "summary_reports": {"path": "/summary/reports", "component": "views/summary/reports/index.vue"},
     "summary_worklogs": {"path": "/summary/worklogs", "component": "views/summary/worklogs/index.vue"},
+    "repositories": {"path": "/repositories", "component": ""},
+    "repositories_manage": {"path": "/repositories/manage", "component": "views/repositories/manage/index.vue"},
+    "repositories_commits": {"path": "/repositories/commits", "component": "views/repositories/commits/index.vue"},
+    "repositories_status": {"path": "/repositories/status", "component": "views/repositories/status/index.vue"},
     "sys": {"path": "/system", "component": ""},
     "sys_tag": {"path": "/system/tag", "component": "views/system/tag/index.vue"},
     "sys_user": {"path": "/system/user", "component": "views/system/user/index.vue"},
     "sys_role": {"path": "/system/role", "component": "views/system/role/index.vue"},
     "sys_menu": {"path": "/system/menu", "component": "views/system/menu/index.vue"},
     "sys_dept": {"path": "/system/dept", "component": "views/system/dept/index.vue"},
-    "sys_ai": {"path": "/system/ai", "component": "views/system/ai/index.vue"},
+    "sys_ai": {"path": "/system/ai", "component": ""},
+    "sys_ai_models": {
+        "path": "/system/ai/models",
+        "component": "views/system/ai/models/index.vue",
+    },
+    "sys_ai_logs": {
+        "path": "/system/ai/logs",
+        "component": "views/system/ai/logs/index.vue",
+    },
 }
 
 

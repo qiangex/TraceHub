@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.data_scope import DataScope
+from app.core.data_scope import DataScope, apply_project_scope, can_access_user
 from app.core.time import local_day_bounds, local_today, to_local_date
 from app.models import Item, Project, User
 from app.models.enums import (
@@ -25,6 +25,7 @@ from app.models.enums import (
     ItemStatus,
     ItemType,
 )
+from app.services.ai.prompt import truncate
 from app.services.ai.provider import chat, llm_available
 from app.services.item_service import ItemFilters, list_items
 
@@ -143,7 +144,7 @@ def _apply_type(text: str, parsed: ParsedQuery) -> None:
             return
 
 
-def _apply_scope(db: Session, text: str, parsed: ParsedQuery) -> None:
+def _apply_scope(db: Session, text: str, parsed: ParsedQuery, data_scope: DataScope | None) -> None:
     filters = parsed.filters
 
     if any(keyword in text for keyword in ("超期", "逾期", "过期", "拖了")):
@@ -153,28 +154,41 @@ def _apply_scope(db: Session, text: str, parsed: ParsedQuery) -> None:
         filters.stale_only = True
         parsed.conditions.append("只看长期无更新")
 
-    # 项目名和成员名按库里的真实数据匹配，不从问题文本里猜
-    for project in db.execute(select(Project).order_by(Project.id)).scalars():
-        if project.name and project.name in text:
-            filters.project_id = project.id
-            parsed.conditions.append(f"项目：{project.name}")
-            break
+    # 项目名和成员名按库里的真实数据匹配，不从问题文本里猜。
+    # 一律取「出现的最长名」，与 parser 的 _match_longest 口径一致，
+    # 避免把「项目A2」误判成「项目A」。项目和成员分开找最长，互不影响。
+    # 名称候选也按数据范围过滤：不在可见范围内的项目 / 成员不该出现在解析结果里，
+    # 否则受限用户能通过问答反推出范围外的项目名和人员名。
+    projects = [
+        project
+        for project in db.execute(apply_project_scope(select(Project), data_scope)).scalars()
+        if project.name and project.name in text
+    ]
+    if projects:
+        best_project = max(projects, key=lambda p: len(p.name))
+        filters.project_id = best_project.id
+        parsed.conditions.append(f"项目：{best_project.name}")
 
-    users = db.execute(select(User).where(User.is_active.is_(True)).order_by(User.id)).scalars()
-    for user in users:
-        name = user.display_name or ""
-        if len(name) >= 2 and name in text:
-            filters.assignee_id = user.id
-            parsed.conditions.append(f"负责人：{name}")
-            break
+    users = [
+        user
+        for user in db.execute(select(User).where(User.is_active.is_(True))).scalars()
+        if (user.display_name or "")
+        and len(user.display_name) >= 2
+        and user.display_name in text
+        and can_access_user(user, data_scope)
+    ]
+    if users:
+        best_user = max(users, key=lambda u: len(u.display_name))
+        filters.assignee_id = best_user.id
+        parsed.conditions.append(f"负责人：{best_user.display_name}")
 
 
-def parse_question(db: Session, question: str) -> ParsedQuery:
+def parse_question(db: Session, question: str, data_scope: DataScope | None = None) -> ParsedQuery:
     parsed = ParsedQuery()
     _apply_time_range(question, parsed)
     _apply_status(question, parsed)
     _apply_type(question, parsed)
-    _apply_scope(db, question, parsed)
+    _apply_scope(db, question, parsed, data_scope)
 
     # 一条条件都没解析出来时，退化成关键词检索，至少不空手而归
     if not parsed.conditions:
@@ -235,8 +249,9 @@ def answer(
     limit: int = 10,
     use_llm: bool = True,
     data_scope: DataScope | None = None,
+    user_id: int | None = None,
 ) -> dict:
-    parsed = parse_question(db, question)
+    parsed = parse_question(db, question, data_scope)
     items, total = list_items(
         db,
         parsed.filters,
@@ -248,14 +263,20 @@ def answer(
     source = "rule"
     text = _rule_answer(parsed, items, total)
 
-    if use_llm and llm_available() and items:
-        context = "\n".join(f"{item.code} | {item.title} | {_detail(item)}" for item in items)
+    if use_llm and llm_available(db) and items:
+        context = truncate("\n".join(f"{item.code} | {item.title} | {_detail(item)}" for item in items), 60_000)
         prompt = (
             f"用户的问题：{question}\n"
             f"系统解析出的筛选条件：{'、'.join(parsed.conditions) or '无'}\n"
             f"命中 {total} 条记录，其中前 {len(items)} 条如下：\n{context}"
         )
-        reply = chat(QA_SYSTEM_PROMPT, prompt)
+        reply = chat(
+            QA_SYSTEM_PROMPT,
+            prompt,
+            db=db,
+            scene="ai.ask",
+            user_id=user_id,
+        )
         if reply:
             text = reply.strip()
             source = "llm"

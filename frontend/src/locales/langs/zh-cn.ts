@@ -226,6 +226,10 @@ const local: App.I18n.Schema = {
     summary: '报表中心',
     summary_reports: '周报汇总',
     summary_worklogs: '工时统计',
+    repositories: '代码仓库',
+    repositories_manage: '仓库接入',
+    repositories_commits: '提交记录',
+    repositories_status: '同步状态',
     documents: '文档导入',
     sys: '系统管理',
     sys_dept: '部门管理',
@@ -234,6 +238,8 @@ const local: App.I18n.Schema = {
     sys_menu: '菜单管理',
     sys_tag: '标签管理',
     sys_ai: 'AI 能力',
+    sys_ai_models: '模型配置',
+    sys_ai_logs: '调用记录',
     item: '记录详情'
   },
   page: {

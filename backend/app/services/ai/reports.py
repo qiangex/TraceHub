@@ -9,14 +9,16 @@ from app.core.data_scope import DataScope, apply_item_scope
 from app.core.time import local_day_bounds, local_today
 from app.models import Item, UpdateLog
 from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS
+from app.services import code_repository_service
+from app.services.ai.prompt import truncate
 from app.services.ai.provider import chat, llm_available
 
 SUMMARY_SYSTEM_PROMPT = """你是项目台账助手。
 用不超过 150 字总结这条记录的当前结论、待办事项和风险，直接给结论，不要客套。"""
 
 REPORT_SYSTEM_PROMPT = """你是项目台账助手。
-基于给定数据写一份简短周报：先给一段总体结论，再分"本周进展"和"需要关注"两部分，
-突出超期项和风险。只使用给定数据，不要编造。"""
+基于给定数据写一份简短周报：先给一段总体结论，再分"本周进展""代码活动""需要关注"三部分，
+突出超期项和风险。只使用给定数据，不要编造，也不要把提交量或代码行数评价为个人能力。"""
 
 
 def _since(days: int) -> datetime:
@@ -50,7 +52,7 @@ def _fallback_summary(lines: list[str], limit: int = 5) -> str:
     return f"最近进展：\n{body}{more}"
 
 
-def summarize_item(db: Session, item: Item) -> dict:
+def summarize_item(db: Session, item: Item, *, user_id: int | None = None) -> dict:
     """总结单条记录的跟进时间线。"""
     logs = list(
         db.execute(
@@ -59,17 +61,20 @@ def summarize_item(db: Session, item: Item) -> dict:
     )
     lines = [f"{log.occurred_at:%m-%d} {log.author.display_name if log.author else '系统'}：{log.body}" for log in logs]
 
-    if llm_available() and lines:
+    if llm_available(db) and lines:
         prompt = (
             f"记录标题：{item.title}\n"
             f"当前状态：{ITEM_STATUS_LABELS.get(item.status, item.status)}\n"
-            f"跟进记录（从新到旧）：\n" + "\n".join(lines)
+            f"跟进记录（从新到旧）：\n" + truncate("\n".join(lines), 40_000)
         )
         if content := chat(
             [
                 {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
-            ]
+            ],
+            db=db,
+            scene="ai.summarize",
+            user_id=user_id,
         ):
             return {"summary": content.strip(), "source": "llm", "log_count": len(lines)}
 
@@ -90,8 +95,10 @@ def weekly_report(
     days: int = 7,
     project_id: int | None = None,
     data_scope: DataScope | None = None,
+    user_id: int | None = None,
 ) -> dict:
     """生成周期报表草稿，供人工确认后发出。"""
+    start_date = local_today() - timedelta(days=days - 1)
     since = _since(days)
     active = Item.deleted_at.is_(None)
 
@@ -122,10 +129,25 @@ def weekly_report(
         .unique()
         .scalars()
     )
+    development = code_repository_service.development_stats(
+        db,
+        start=start_date,
+        end=local_today(),
+        project_id=project_id,
+        data_scope=data_scope,
+    )
+    recent_commits = code_repository_service.fetch_commits_for_report(
+        db,
+        start=start_date,
+        end=local_today(),
+        project_id=project_id,
+        data_scope=data_scope,
+    )
 
     sections = {
         "新增": _describe(created),
         "已完成": _describe(completed),
+        "代码活动": code_repository_service.commit_descriptions(recent_commits),
         "超期中": _describe(overdue),
     }
     stats = {
@@ -137,17 +159,48 @@ def weekly_report(
     }
     fallback_text = (
         f"近 {days} 天：新增 {len(created)} 条，完成 {len(completed)} 条，"
-        f"当前未闭环 {len(open_items)} 条，其中超期 {len(overdue)} 条。"
+        f"当前未闭环 {len(open_items)} 条，其中超期 {len(overdue)} 条；"
+        f"SVN 提交 {development['revisions']} 次，代码活动 {development['active_users']} 人，"
+        f"报工 {development['worklog_days']:g} 人天。"
     )
+    sources = ["台账", "工时"]
+    if development["revisions"]:
+        sources.append("SVN")
 
-    if llm_available():
-        detail = "\n\n".join(f"## {title}\n" + ("\n".join(lines) or "无") for title, lines in sections.items())
+    if llm_available(db):
+        detail = truncate(
+            "\n\n".join(f"## {title}\n" + ("\n".join(lines) or "无") for title, lines in sections.items()),
+            80_000,
+        )
+        development_text = (
+            f"SVN 提交 {development['revisions']} 次，活跃 {development['active_users']} 人，"
+            f"变更文件 {development['changed_files']} 个，新增 {development['added_lines']} 行，"
+            f"删除 {development['deleted_lines']} 行，关联台账 {development['linked_items']} 条，"
+            f"报工 {development['worklog_days']:g} 人天。"
+        )
         if content := chat(
             [
                 {"role": "system", "content": REPORT_SYSTEM_PROMPT},
-                {"role": "user", "content": f"{fallback_text}\n\n{detail}"},
-            ]
+                {"role": "user", "content": f"{fallback_text}\n\n{development_text}\n\n{detail}"},
+            ],
+            db=db,
+            scene="ai.weekly_report",
+            user_id=user_id,
         ):
-            return {"text": content.strip(), "stats": stats, "sections": sections, "source": "llm"}
+            return {
+                "text": content.strip(),
+                "stats": stats,
+                "sections": sections,
+                "source": "llm",
+                "development": development,
+                "sources": sources,
+            }
 
-    return {"text": fallback_text, "stats": stats, "sections": sections, "source": "fallback"}
+    return {
+        "text": fallback_text,
+        "stats": stats,
+        "sections": sections,
+        "source": "fallback",
+        "development": development,
+        "sources": sources,
+    }

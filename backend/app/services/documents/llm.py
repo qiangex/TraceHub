@@ -11,13 +11,13 @@
 
 import logging
 
-from app.core.config import settings
+from app.services.ai.prompt import CHUNK_CHARS, join_names
 from app.services.ai.provider import chat_json, llm_available
 
 logger = logging.getLogger(__name__)
 
-# 一次喂给模型的文本上限，超了就按段落切块分别结构化
-CHUNK_SIZE = 4000
+# 一次喂给模型的文本上限，超了就按段落切块分别结构化（预算统一在 ai.prompt）
+CHUNK_SIZE = CHUNK_CHARS
 # 单份文档最多产出多少条，防止一份巨长的文档写爆台账
 MAX_ENTRIES = 200
 
@@ -49,8 +49,8 @@ SYSTEM_PROMPT = """你在把「需求 / 整改问题」类文档拆成台账条�
 """
 
 
-def available() -> bool:
-    return llm_available()
+def available(db=None) -> bool:
+    return llm_available(db)
 
 
 def _chunks(text: str, size: int = CHUNK_SIZE) -> list[str]:
@@ -78,22 +78,24 @@ def structure_text(
     users: list[str] | None = None,
     tags: list[str] | None = None,
     filename: str = "",
+    db=None,
+    user_id: int | None = None,
 ) -> tuple[list[dict], list[str]]:
     """把一段自由文本结构化。返回 (条目字典列表, 提示)。
 
     没配模型、调用失败、模型不返回合法 JSON 时都返回空列表，
     由调用方决定退回规则解析 —— 这里的失败不该让整个导入不可用。
     """
-    if not available():
+    if not available(db):
         return [], ["未配置大模型（AI_PROVIDER / AI_API_KEY），本次只用内置规则解析。"]
 
     context_lines = []
     if projects:
-        context_lines.append(f"系统里已有的项目名：{'、'.join(projects[:50])}")
+        context_lines.append(f"系统里已有的项目名：{join_names(projects)}")
     if users:
-        context_lines.append(f"系统里已有的人员：{'、'.join(users[:80])}")
+        context_lines.append(f"系统里已有的人员：{join_names(users)}")
     if tags:
-        context_lines.append(f"系统里已有的标签：{'、'.join(tags[:50])}")
+        context_lines.append(f"系统里已有的标签：{join_names(tags)}")
     context_lines.append("（这些只是帮助对齐名称，原文里没出现就不要用）")
     context = "\n".join(context_lines)
 
@@ -101,7 +103,13 @@ def structure_text(
     warnings: list[str] = []
     for index, chunk in enumerate(_chunks(text), start=1):
         prompt = f"{context}\n\n文件名：{filename}\n\n文档内容：\n{chunk}"
-        parsed = chat_json(SYSTEM_PROMPT, prompt)
+        parsed = chat_json(
+            SYSTEM_PROMPT,
+            prompt,
+            db=db,
+            scene="document.structure",
+            user_id=user_id,
+        )
         if not parsed:
             warnings.append(f"第 {index} 段调用大模型失败，这段退回规则解析。")
             continue
@@ -115,7 +123,3 @@ def structure_text(
         entries = entries[:MAX_ENTRIES]
         warnings.append(f"条目超过 {MAX_ENTRIES} 条，已截断，请分批导入。")
     return entries, warnings
-
-
-def model_label() -> str:
-    return f"{settings.ai_provider}/{settings.ai_model}"

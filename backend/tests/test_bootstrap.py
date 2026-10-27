@@ -12,7 +12,6 @@ def test_bootstrap_creates_dynamic_user_role_and_menu_relations(db_session, clie
         route_name="sys_dept",
         menu_type="C",
         status="0",
-        perms="system:dept:list",
     )
     button = Menu(
         menu_name="部门新增",

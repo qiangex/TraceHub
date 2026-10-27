@@ -30,11 +30,17 @@ declare module "@elegant-router/types" {
     "records_ledger": "/records/ledger";
     "records_projects": "/records/projects";
     "records_search": "/records/search";
+    "repositories": "/repositories";
+    "repositories_commits": "/repositories/commits";
+    "repositories_manage": "/repositories/manage";
+    "repositories_status": "/repositories/status";
     "summary": "/summary";
     "summary_reports": "/summary/reports";
     "summary_worklogs": "/summary/worklogs";
     "sys": "/system";
     "sys_ai": "/system/ai";
+    "sys_ai_logs": "/system/ai/logs";
+    "sys_ai_models": "/system/ai/models";
     "sys_dept": "/system/dept";
     "sys_menu": "/system/menu";
     "sys_role": "/system/role";
@@ -80,6 +86,7 @@ declare module "@elegant-router/types" {
     | "item"
     | "login"
     | "records"
+    | "repositories"
     | "summary"
     | "sys"
   >;
@@ -110,9 +117,13 @@ declare module "@elegant-router/types" {
     | "records_ledger"
     | "records_projects"
     | "records_search"
+    | "repositories_commits"
+    | "repositories_manage"
+    | "repositories_status"
     | "summary_reports"
     | "summary_worklogs"
-    | "sys_ai"
+    | "sys_ai_logs"
+    | "sys_ai_models"
     | "sys_dept"
     | "sys_menu"
     | "sys_role"

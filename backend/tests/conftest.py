@@ -103,7 +103,6 @@ def admin_user(db_session) -> User:
                 route_name=route_name if route["component"] else None,
                 component=route["component"] or None,
                 menu_type="C" if route["component"] else "M",
-                perms=_PAGE_PERMISSIONS.get(route_name),
                 status="0",
             )
         )
@@ -125,13 +124,6 @@ def admin_user(db_session) -> User:
     return user
 
 
-_PAGE_PERMISSIONS = {
-    "sys_dept": "system:dept:list",
-    "sys_user": "system:user:list",
-    "sys_role": "system:role:list",
-    "sys_menu": "system:menu:list",
-}
-
 _ADMIN_BUTTON_PERMISSIONS = (
     "system:dept:add",
     "system:dept:edit",
@@ -147,6 +139,13 @@ _ADMIN_BUTTON_PERMISSIONS = (
     "system:menu:add",
     "system:menu:edit",
     "system:menu:remove",
+    "ai:provider:add",
+    "ai:provider:edit",
+    "ai:provider:remove",
+    "ai:provider:test",
+    "repositories:add",
+    "repositories:edit",
+    "repositories:remove",
 )
 
 

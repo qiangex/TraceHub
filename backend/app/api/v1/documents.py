@@ -48,6 +48,7 @@ def parse_uploaded_document(
         project_id,
         mode=mode,
         data_scope=resolve_data_scope(db, actor),
+        user_id=actor.id,
     )
 
 

@@ -75,6 +75,7 @@ def parse_document(
     project_id: int | None = None,
     mode: str = "auto",
     data_scope: DataScope | None = None,
+    user_id: int | None = None,
 ) -> DocumentParseResult:
     """解析上传的文档，返回待确认的草稿。"""
     suffix = Path(filename or "").suffix.lower()
@@ -116,6 +117,7 @@ def parse_document(
             filename,
             project_id,
             data_scope,
+            user_id,
         )
         warnings.extend(llm_warnings)
         if llm_entries:
@@ -131,7 +133,7 @@ def parse_document(
         char_count=len(text),
         entry_count=len(entries),
         source=engine or "rule",
-        llm_available=llm_available(),
+        llm_available=llm_available(db),
         entries=entries,
         warnings=warnings,
     )
@@ -143,6 +145,7 @@ def _structure_with_llm(
     filename: str,
     project_id: int | None,
     data_scope: DataScope | None,
+    user_id: int | None,
 ) -> tuple[list[ParsedEntry], list[str]]:
     if not text.strip():
         return [], []
@@ -153,6 +156,8 @@ def _structure_with_llm(
         users=context["users"],
         tags=context["tags"],
         filename=filename,
+        db=db,
+        user_id=user_id,
     )
     entries = [entry for entry in (_entry_from_llm(raw) for raw in raw_entries) if entry]
     return entries, warnings

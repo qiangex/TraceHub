@@ -30,14 +30,22 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   summary_reports: { icon: 'mdi:calendar-week-outline', order: 1 },
   summary_worklogs: { icon: 'mdi:clock-edit-outline', order: 2 },
 
+  // 代码仓库是独立的研发过程入口，放在报表之后、系统管理之前
+  repositories: { icon: 'mdi:source-repository', order: 4 },
+  repositories_manage: { icon: 'mdi:source-repository-multiple', order: 1 },
+  repositories_commits: { icon: 'mdi:source-commit', order: 2 },
+  repositories_status: { icon: 'mdi:sync', order: 3 },
+
   // 系统管理
-  sys: { icon: 'mdi:application-cog-outline', order: 4 },
+  sys: { icon: 'mdi:application-cog-outline', order: 5 },
   sys_dept: { icon: 'mdi:sitemap-outline', order: 1 },
   sys_user: { icon: 'mdi:account-multiple-outline', order: 2 },
   sys_role: { icon: 'mdi:shield-account-outline', order: 3 },
   sys_menu: { icon: 'mdi:file-tree-outline', order: 4 },
   sys_tag: { icon: 'mdi:tag-outline', order: 5 },
   sys_ai: { icon: 'mdi:head-cog-outline', order: 6 },
+  sys_ai_models: { icon: 'mdi:head-cog-outline', order: 1 },
+  sys_ai_logs: { icon: 'mdi:chart-timeline-variant', order: 2 },
 
   // 文档导入是偶发操作，不占一级菜单：入口在「记录台账」的工具栏，
   // 进来之后左侧菜单仍然停在"记录台账"上（和详情页一个用法）。

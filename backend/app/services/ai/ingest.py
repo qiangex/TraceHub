@@ -82,13 +82,29 @@ def parse_to_draft(
     use_llm: bool = True,
     with_similar: bool = True,
     data_scope: DataScope | None = None,
+    user_id: int | None = None,
 ) -> ParseResultOut:
     """解析文本为草稿，并把名称解析成 ID，附带可能的重复项。"""
     context = build_context(db, project_id, data_scope)
-    result: ParseResult = build_draft(text, context, use_llm=use_llm)
+    result: ParseResult = build_draft(
+        text,
+        context,
+        use_llm=use_llm,
+        db=db,
+        user_id=user_id,
+        scene="ai.parse",
+    )
 
     project = _resolve_project(db, result.project_name, project_id, data_scope)
     assignee = _resolve_user(db, result.assignee_name, data_scope)
+
+    # 模型/规则给出的名称对不上库里的记录时，保留可读名称并给出提示，
+    # 避免用户以为负责人生成好了却发现 ID 是空的
+    warnings: list[str] = []
+    if result.project_name and project is None:
+        warnings.append(f"项目「{result.project_name}」在系统里没找到，请确认名称或从列表选择。")
+    if result.assignee_name and assignee is None:
+        warnings.append(f"负责人「{result.assignee_name}」在系统里没找到，请确认名称或从列表选择。")
 
     tags: list[Tag] = []
     for name in result.tag_names:
@@ -124,6 +140,7 @@ def parse_to_draft(
         confidence=result.confidence,
         source=result.source,
         similar=similar,
+        warnings=warnings,
     )
 
 
@@ -145,6 +162,7 @@ def ingest_text(
         project_id=project_id,
         use_llm=use_llm,
         data_scope=data_scope,
+        user_id=actor.id,
     )
     if not auto_create:
         return draft, None

@@ -28,8 +28,8 @@ docker compose ps                 # 看状态，healthy 即可
 ```bash
 cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
 uv sync                           # 安装依赖（含 dev 组的 pytest / ruff）
-uv run alembic upgrade head       # 建表 / 升级到最新迁移
-uv run python -m app.bootstrap    # 按 .env 的 BOOTSTRAP_ADMIN_* 创建首个账号和初始角色
+uv run alembic upgrade head       # 建表并写入部门、角色、用户、菜单等初始化数据
+uv run python -m app.bootstrap    # 幂等兜底：初始化账号不存在时才创建
 uv run python -m app.seed         # 可选：写入 4 条演示记录
 ```
 
@@ -46,8 +46,9 @@ uv run uvicorn app.main:app --reload --port 18080
 | OpenAPI JSON | <http://127.0.0.1:18080/api/v1/openapi.json> |
 | 健康检查 | <http://127.0.0.1:18080/health>（在 `/api/v1` 前缀之外） |
 
-初始账号来自 `.env` 的 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`。示例值
-`admin` / `admin123` 仅供开发，**上线前务必修改**。创建后账号、角色和角色菜单关系都在系统管理中动态维护。
+基线迁移会写入当前初始化账号（`admin` / `admin123`、`aqiang`）、部门和角色，
+密码只保存 bcrypt 哈希。`BOOTSTRAP_ADMIN_*` 仅是初始化账号缺失时 `app.bootstrap` 的兜底配置。
+默认密码仅供开发，**上线前务必在用户管理中修改**。
 
 前端开发服务器在 9527，Vite 已把 `/api` 代理到 `127.0.0.1:18080`，本地联调不需要处理跨域。
 
@@ -66,7 +67,7 @@ backend/
 │  ├─ core/             config（配置）/ deps（依赖与权限）/ security（JWT、口令）/ time（时间口径）
 │  ├─ db/               base（Base、TimestampMixin、utcnow）/ session（引擎与会话）
 │  ├─ workers/          后台任务，目前是周期报表落盘
-│  ├─ bootstrap.py      首次账号与初始角色，可重复执行
+│  ├─ bootstrap.py      初始化账号缺失时的幂等兜底
 │  ├─ seed.py           演示数据初始化，可重复执行
 │  └─ weekly_report.py  周报命令行入口
 ├─ alembic/             迁移脚本；versions/ 由 autogenerate 产出，不参与 ruff 检查
@@ -164,19 +165,41 @@ backend/
 
 ### AI `/ai`
 
-没有配置大模型 Key 时，下面的接口走服务端内置规则，一样能用；配了 `AI_PROVIDER` / `AI_API_KEY`
-之后自动升级为模型输出，**但不允许引入库外信息**。
+模型配置有两个入口：系统管理 → AI 能力 → 模型配置（推荐，支持外部 / 本地 / Magpie 三类
+OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底。调用顺序是数据库默认模型 →
+数据库备用模型 → 环境变量 → 业务规则；页面只展示密钥掩码，完整 Key 加密落库。
+
+没有可用模型时，下面的业务接口走服务端内置规则，一样能用；接入模型后自动升级为模型输出，
+**但不允许引入库外信息**。每次尝试都会写入调用记录（调用次数、成功率、Token、耗时、失败与备用切换），
+不保存完整 Prompt 和响应。
 
 | 方法 | 路径 | 作用 | 鉴权 |
 | --- | --- | --- | --- |
-| GET | `/ai/status` | AI 能力状态（是否接入模型） | 登录 |
+| GET / POST | `/ai/providers` | 模型配置列表 / 新增 | 菜单 / `ai:provider:add` |
+| PATCH / DELETE | `/ai/providers/{id}` | 修改 / 删除模型配置 | `ai:provider:edit` / `ai:provider:remove` |
+| GET | `/ai/providers/{id}/models` | 拉取并缓存 `/models` 模型列表 | `ai:provider:test` |
+| POST | `/ai/providers/{id}/test-connection` | 测试地址、密钥与响应结构 | `ai:provider:test` |
+| POST | `/ai/providers/{id}/test-chat` | 发送一条短对话验证生成链路 | `ai:provider:test` |
+| POST | `/ai/providers/{id}/default` / `fallback` | 设置全局唯一的默认 / 备用模型 | `ai:provider:edit` |
+| GET | `/ai/call-logs` | 调用记录，默认只查业务调用 | 调用记录菜单 |
+| GET | `/ai/call-logs/summary` | 调用次数、成功率、Token、耗时与备用切换统计 | 调用记录菜单 |
+| GET | `/ai/call-logs/options` | 调用记录筛选项 | 调用记录菜单 |
 | POST | `/ai/parse` | 自然语言 → 结构化草稿 | 可写 |
-| POST | `/ai/draft` | 一句话录入，只出草稿不入库 | 可写 |
 | POST | `/ai/quick-add` | 一句话录入，解析并直接创建 | 可写 |
 | GET | `/ai/similar` | 标题相似查重 | 登录 |
 | POST | `/ai/items/{item_id}/summarize` | 把跟进记录压成结论与待办 | 登录 |
 | GET | `/ai/weekly-report` | 周期报表草稿，1–90 天，可按项目 | 登录 |
 | POST | `/ai/ask` | 问答式检索，回答附检索条件与支撑记录 | 登录 |
+
+### 代码仓库 `/code`
+
+| 方法 | 路径 | 作用 | 鉴权 |
+| --- | --- | --- | --- |
+| GET | `/code/repositories` | 仓库列表与最近同步状态 | 代码仓库任一二级菜单 |
+| POST | `/code/repositories` | 新增 SVN 仓库 | `repositories:add` |
+| PATCH | `/code/repositories/{repository_id}` | 更新仓库和路径规则 | `repositories:edit` |
+| DELETE | `/code/repositories/{repository_id}` | 删除仓库及其提交事实 | `repositories:remove` |
+| GET | `/code/commits` | 提交记录，支持仓库、项目、日期和关键词筛选 | 代码仓库任一二级菜单 |
 
 ### 日历订阅 `/calendar`
 
@@ -198,6 +221,7 @@ backend/
 | POST | `/integrations/im/{channel}/webhook` | IM 机器人消息接入 |
 | POST | `/integrations/email/webhook` | 邮件转记录（主题 + 正文一起解析） |
 | POST | `/integrations/git/webhook` | 代码仓库事件接入，解析提交信息里的 `TH-123` 回写时间线 |
+| POST | `/integrations/svn/revisions` | SVN post-commit 上报 revision，按仓库 + revision 幂等入库 |
 | POST | `/integrations/tickets/webhook` | 外部工单事件，按编号绑 `external_ref` 并同步状态 |
 
 反过来`TICKET_SYNC_URL` 配好之后，本系统这边的状态变化会推给外部系统。
@@ -221,8 +245,12 @@ backend/
 | `STORAGE_DIR` | `./data/uploads` | 附件落盘目录 |
 | `MAX_UPLOAD_MB` | `20` | 单个附件大小上限 |
 | `CORS_ORIGINS` | `http://localhost:5173,...` | 允许的前端来源，逗号分隔；开发期走 Vite 代理时用不到 |
-| `AI_PROVIDER` | `none` | `none` 用内置规则，`openai` 走 OpenAI 兼容接口 |
-| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | OpenAI 官方地址 / 空 / `gpt-4o-mini` | 模型接入参数，Key 为空则 AI 功能降级为规则 |
+| `AI_PROVIDER` | `none` | 环境变量兜底模型；`none` 不启用，`openai` 走 OpenAI 兼容接口 |
+| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | OpenAI 官方地址 / 空 / `gpt-4o-mini` | 页面未配置可用模型或调用全部失败时使用；Key 为空则 AI 功能降级为规则 |
+| `AI_CONFIG_ENCRYPTION_KEY` | 空 | 模型配置 API Key 的 Fernet 来源；留空时从 `SECRET_KEY` 派生 |
+| `AI_TIMEOUT_SECONDS` | `60` | 单个模型配置未单独设超时时的默认值 |
+| `AI_TOTAL_TIMEOUT_SECONDS` | `25` | 一次业务调用（默认→备用→环境变量整条降级链）的总时间预算；比单个超时更严格，保证后端先于前端请求超时返回 |
+| `AI_MAX_TOKENS` | `2048` | 单次对话最大输出 token；留空交给服务端默认 |
 | `INGEST_TOKEN` | `dev-ingest-token` | 外部写入共享令牌，放在 `X-TraceHub-Token` 头里 |
 | `CALENDAR_TOKEN` | 空 | 日历订阅令牌签名密钥；留空则 `/calendar/items.ics` 关闭 |
 | `TICKET_SYNC_URL` / `TICKET_SYNC_TOKEN` | 空 | 外部工单同步地址与令牌；不配则只接收、不推送 |
@@ -247,7 +275,7 @@ uv run alembic downgrade -1                                  # 回退一步
 ```
 
 - 迁移脚本读取的是应用配置里的 `DATABASE_URL`，`alembic.ini` 不单独维护连接串。
-- 目前只有 `0001_init_schema.py` 一个基线迁移，它是**项目新建时的一次性表结构**，
+- 目前只有 `0001_init_schema.py` 一个基线迁移，它是**项目新建时的一次性表结构和初始化数据**，
   后续变更一律追加新版本，不要再改这个文件。
 - 基线已在 PostgreSQL 16 上实测通过（`upgrade head` → `alembic check` 无差异 → `downgrade base` 可完整回退）；
   `ai_meta` / `meta` 落成真正的 `jsonb`，时间列是 `timestamp without time zone`（UTC，见第 6 节）。

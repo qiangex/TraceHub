@@ -25,7 +25,7 @@ router = APIRouter(prefix="/roles", tags=["角色"])
 @router.get("", response_model=list[RoleOut], summary="角色列表")
 def list_roles(
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:role:list"))],
+    _: Annotated[User, Depends(require_menu_access("sys_role"))],
     keyword: Annotated[str | None, Query(description="角色名称或标识关键词")] = None,
     role_status: Annotated[str | None, Query(alias="status", description="角色状态：0 正常，1 停用")] = None,
 ) -> list[RoleOut]:
@@ -52,7 +52,7 @@ def role_menu_options(
 def role_detail(
     role_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:role:list"))],
+    _: Annotated[User, Depends(require_menu_access("sys_role"))],
 ) -> RoleDetail:
     return role_service.get_role_detail(db, role_service.get_role(db, role_id))
 

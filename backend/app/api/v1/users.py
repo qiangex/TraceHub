@@ -16,7 +16,7 @@ router = APIRouter(prefix="/users", tags=["用户"])
 @router.get("", response_model=list[UserOut], summary="用户列表")
 def list_users(
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:user:list"))],
+    _: Annotated[User, Depends(require_menu_access("sys_user"))],
     include_inactive: bool = False,
     keyword: Annotated[str | None, Query(description="账号、姓名、邮箱或手机号关键词")] = None,
     dept_id: Annotated[int | None, Query(description="部门 ID")] = None,
@@ -41,6 +41,9 @@ def user_options(
                 "records_board",
                 "summary_reports",
                 "summary_worklogs",
+                "repositories_manage",
+                "repositories_commits",
+                "repositories_status",
                 "sys_dept",
                 "sys_user",
             )

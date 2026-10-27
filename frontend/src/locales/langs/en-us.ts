@@ -230,6 +230,10 @@ const local: App.I18n.Schema = {
     summary: 'Reports',
     summary_reports: 'Report',
     summary_worklogs: 'Worklog',
+    repositories: 'Repositories',
+    repositories_manage: 'Repository Access',
+    repositories_commits: 'Commits',
+    repositories_status: 'Sync Status',
     documents: 'Import',
     sys: 'System',
     sys_dept: 'Depts',
@@ -238,6 +242,8 @@ const local: App.I18n.Schema = {
     sys_menu: 'Menus',
     sys_tag: 'Tags',
     sys_ai: 'AI Capability',
+    sys_ai_models: 'Models',
+    sys_ai_logs: 'Call Logs',
     item: 'Record Detail'
   },
   page: {

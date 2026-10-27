@@ -18,9 +18,10 @@ const RANGES = [
 ];
 
 /** 每个分组的说明文案，以及"查看全部"要带给台账的时间条件。 */
-const SECTION_META: Record<string, { hint: string; query: (from: string, to: string) => Record<string, string> }> = {
+const SECTION_META: Record<string, { hint: string; query?: (from: string, to: string) => Record<string, string> }> = {
   新增: { hint: '本周期提出', query: (from, to) => ({ created_after: from, created_before: to }) },
   已完成: { hint: '本周期完成', query: (from, to) => ({ completed_after: from, completed_before: to }) },
+  代码活动: { hint: '本周期 SVN 提交' },
   超期中: { hint: '当前仍然超期', query: () => ({ overdue_only: '1' }) }
 };
 
@@ -45,6 +46,13 @@ const metrics = computed(() => [
   { label: '其中超期', value: report.value?.stats.overdue ?? 0, tone: 'danger' as const }
 ]);
 
+const developmentMetrics = computed(() => [
+  { label: 'SVN 提交', value: report.value?.development?.revisions ?? 0, tone: 'primary' as const },
+  { label: '代码活动成员', value: report.value?.development?.active_users ?? 0, tone: 'ok' as const },
+  { label: '报工人天', value: report.value?.development?.worklog_days ?? 0, tone: 'primary' as const },
+  { label: '提交关联记录', value: report.value?.development?.linked_items ?? 0, tone: 'ok' as const }
+]);
+
 const sectionViews = computed(() =>
   Object.entries(report.value?.sections ?? {}).map(([title, lines]) => {
     const config = SECTION_META[title];
@@ -53,12 +61,18 @@ const sectionViews = computed(() =>
       title,
       lines,
       hint: config?.hint ?? '',
-      query: config?.query(startDate.value, endDate.value) ?? {}
+      query: config?.query?.(startDate.value, endDate.value) ?? {},
+      linkable: Boolean(config?.query)
     };
   })
 );
 
-const sourceLabel = computed(() => (report.value?.source === 'llm' ? '大模型生成' : '内置规则生成'));
+const sourceLabel = computed(() => {
+  const generator = report.value?.source === 'llm' ? '大模型生成' : '内置规则生成';
+  const sources = report.value?.sources?.length ? report.value.sources.join(' + ') : '台账';
+
+  return `${generator} · 数据来源：${sources}`;
+});
 
 async function load() {
   startLoading();
@@ -149,6 +163,10 @@ onMounted(() => {
           <MetricCard v-for="metric in metrics" :key="metric.label" v-bind="metric" />
         </div>
 
+        <div v-if="report" class="grid grid-cols-2 gap-16px lg:grid-cols-4">
+          <MetricCard v-for="metric in developmentMetrics" :key="metric.label" v-bind="metric" />
+        </div>
+
         <NSpin :show="loading">
           <section class="card">
             <header class="flex flex-wrap items-baseline gap-10px border-b border-line px-20px py-14px">
@@ -180,7 +198,7 @@ onMounted(() => {
                 </li>
               </ol>
 
-              <footer v-if="section.lines.length" class="border-t border-line px-20px py-10px">
+              <footer v-if="section.lines.length && section.linkable" class="border-t border-line px-20px py-10px">
                 <RouterLink class="text-12px" :to="{ name: 'records_ledger', query: section.query }">
                   查看全部
                 </RouterLink>

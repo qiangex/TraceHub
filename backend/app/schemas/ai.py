@@ -5,6 +5,7 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from app.models.enums import ItemType, Priority
+from app.schemas.code_repository import DevelopmentStats
 from app.schemas.item import ItemBrief
 
 
@@ -35,12 +36,9 @@ class ParseResultOut(BaseModel):
     tag_names: list[str] = Field(default_factory=list)
     matched: list[str] = Field(default_factory=list, description="命中的解析信号")
     confidence: float = Field(description="解析置信度 0-1")
-    source: str = Field(description="rule 或 llm")
+    source: str = Field(description="rule、llm 或 rule_llm_failed（调了模型但失败、退回规则）")
     similar: list[SimilarHit] = Field(default_factory=list, description="可能重复的已有记录")
-
-
-class QuickAddRequest(ParseRequest):
-    auto_create: bool = Field(default=True, description="解析后直接创建；关闭则只返回草稿")
+    warnings: list[str] = Field(default_factory=list, description="名称对不上等可读提示")
 
 
 class SummarizeOut(BaseModel):
@@ -62,13 +60,8 @@ class WeeklyReportOut(BaseModel):
     stats: ReportStats
     sections: dict[str, list[str]]
     source: str
-
-
-class AIStatusOut(BaseModel):
-    enabled: bool = Field(description="是否已配置大模型")
-    provider: str
-    model: str
-    fallback: str = Field(default="内置规则解析", description="未配置模型时使用的降级能力")
+    development: DevelopmentStats | None = None
+    sources: list[str] = Field(default_factory=list)
 
 
 class AskRequest(BaseModel):
