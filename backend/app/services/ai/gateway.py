@@ -1,9 +1,11 @@
 """OpenAI 兼容模型的统一调用、降级与审计。"""
 
+import json
 import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import uuid4
 
@@ -31,16 +33,46 @@ class ChatResult:
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
+    finish_reason: str | None = None
+    response_body: str | None = None
+    http_status: int | None = None
+    upstream_request_id: str | None = None
+    cost_amount: Decimal | None = None
+    cost_currency: str | None = None
+
+
+@dataclass(frozen=True)
+class ModelListResult:
+    """一次模型列表请求的结果与审计信息。"""
+
+    models: list[str]
+    latency_ms: int
+    request_url: str
+    response_body: str | None = None
+    http_status: int | None = None
+    upstream_request_id: str | None = None
 
 
 class AiRequestError(Exception):
     """把不同服务商的错误归一成页面可展示的类型。"""
 
-    def __init__(self, message: str, *, error_type: str, latency_ms: int = 0):
+    def __init__(
+        self,
+        message: str,
+        *,
+        error_type: str,
+        latency_ms: int = 0,
+        http_status: int | None = None,
+        response_body: str | None = None,
+        upstream_request_id: str | None = None,
+    ):
         super().__init__(message)
         self.message = message
         self.error_type = error_type
         self.latency_ms = latency_ms
+        self.http_status = http_status
+        self.response_body = response_body
+        self.upstream_request_id = upstream_request_id
 
 
 def _url(base_url: str, path: str) -> str:
@@ -84,10 +116,81 @@ def _safe_message(value: object, api_key: str | None = None) -> str:
     return message[:500]
 
 
-def _response_error(response: httpx.Response, api_key: str | None, latency_ms: int) -> AiRequestError:
+def _json_text(value: object) -> str:
+    """把结构化内容压成稳定 JSON，详情页再按需格式化展示。"""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def _capture_body(value: object | None) -> str | None:
+    """统一截断请求与响应正文，避免单条审计日志无限增长。"""
+    if value is None or not settings.ai_log_capture_bodies:
+        return None
+
+    text = value if isinstance(value, str) else _json_text(value)
+    limit = max(settings.ai_log_body_max_chars, 0)
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}\n\n[内容已截断，原始长度 {len(text)} 字符]"
+
+
+def _upstream_request_id(response: httpx.Response, payload: object | None = None) -> str | None:
+    """优先取上游请求头；没有时回退到响应 JSON 里的 id/request_id。"""
+    for header in ("x-request-id", "request-id", "openai-request-id"):
+        value = response.headers.get(header)
+        if value:
+            return value[:128]
+    if isinstance(payload, dict):
+        for key in ("id", "request_id"):
+            value = payload.get(key)
+            if value:
+                return str(value)[:128]
+    return None
+
+
+def _chat_payload(
+    model: str,
+    messages: list[dict[str, str]],
+    *,
+    temperature: float,
+    max_tokens: int | None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+    }
+    if max_tokens:
+        payload["max_tokens"] = max_tokens
+    return payload
+
+
+def _usage_cost(usage: dict) -> tuple[Decimal | None, str | None]:
+    """只采纳上游明确返回的费用，不在本地按价格表推算。"""
+    raw_amount = usage.get("cost")
+    if raw_amount is None:
+        raw_amount = usage.get("total_cost")
+    if raw_amount is None:
+        return None, None
+    try:
+        amount = Decimal(str(raw_amount)).quantize(Decimal("0.00000001"))
+    except InvalidOperation:
+        return None, None
+    raw_currency = usage.get("cost_currency") or usage.get("currency")
+    currency = str(raw_currency).strip()[:8] if raw_currency else None
+    return amount, currency
+
+
+def _response_error(
+    response: httpx.Response,
+    api_key: str | None,
+    latency_ms: int,
+    payload: object | None = None,
+) -> AiRequestError:
     detail = ""
+    body_text = response.text
     try:
         body = response.json()
+        payload = body
         if isinstance(body, dict):
             error = body.get("error")
             if isinstance(error, dict):
@@ -114,6 +217,9 @@ def _response_error(response: httpx.Response, api_key: str | None, latency_ms: i
         _safe_message(f"HTTP {status_code}: {message}", api_key),
         error_type=error_type,
         latency_ms=latency_ms,
+        http_status=status_code,
+        response_body=body_text,
+        upstream_request_id=_upstream_request_id(response, payload),
     )
 
 
@@ -121,12 +227,13 @@ def list_provider_models(
     base_url: str,
     api_key: str | None,
     timeout_seconds: float,
-) -> tuple[list[str], int]:
-    """调用 OpenAI 兼容的 /models 接口，返回排序后的模型 ID 和耗时。"""
+) -> ModelListResult:
+    """调用 OpenAI 兼容的 /models 接口，返回模型与审计信息。"""
     started = time.perf_counter()
+    request_url = _url(base_url, "models")
     try:
         with httpx.Client(timeout=timeout_seconds) as client:
-            response = client.get(_url(base_url, "models"), headers=_headers(api_key))
+            response = client.get(request_url, headers=_headers(api_key))
     except httpx.TimeoutException as exc:
         raise AiRequestError(
             "连接模型服务超时",
@@ -150,6 +257,9 @@ def list_provider_models(
             "模型服务返回的不是合法 JSON",
             error_type="invalid_response",
             latency_ms=latency_ms,
+            http_status=response.status_code,
+            response_body=response.text,
+            upstream_request_id=_upstream_request_id(response),
         ) from exc
 
     rows = payload.get("data") if isinstance(payload, dict) else payload
@@ -158,6 +268,9 @@ def list_provider_models(
             "模型服务响应结构异常，缺少模型列表",
             error_type="invalid_response",
             latency_ms=latency_ms,
+            http_status=response.status_code,
+            response_body=response.text,
+            upstream_request_id=_upstream_request_id(response, payload),
         )
 
     models = {
@@ -165,7 +278,14 @@ def list_provider_models(
         for row in rows
         if isinstance(row, dict) and (row.get("id") or row.get("name"))
     }
-    return sorted(models), latency_ms
+    return ModelListResult(
+        models=sorted(models),
+        latency_ms=latency_ms,
+        request_url=request_url,
+        response_body=response.text,
+        http_status=response.status_code,
+        upstream_request_id=_upstream_request_id(response, payload),
+    )
 
 
 def _content_text(message: object) -> str | None:
@@ -197,17 +317,12 @@ def perform_chat(
 ) -> ChatResult:
     """直接调用一个 OpenAI 兼容的 /chat/completions 服务。"""
     started = time.perf_counter()
-    payload: dict[str, Any] = {
-        "model": model,
-        "messages": messages,
-        "temperature": temperature,
-    }
-    if max_tokens:
-        payload["max_tokens"] = max_tokens
+    payload = _chat_payload(model, messages, temperature=temperature, max_tokens=max_tokens)
+    request_url = _url(base_url, "chat/completions")
     try:
         with httpx.Client(timeout=timeout_seconds) as client:
             response = client.post(
-                _url(base_url, "chat/completions"),
+                request_url,
                 json=payload,
                 headers=_headers(api_key),
             )
@@ -227,20 +342,30 @@ def perform_chat(
     latency_ms = round((time.perf_counter() - started) * 1000)
     if response.is_error:
         raise _response_error(response, api_key, latency_ms)
+    response_body = response.text
     try:
         data = response.json()
-        content = _content_text(data["choices"][0]["message"])
+        choice = data["choices"][0]
+        if not isinstance(choice, dict):
+            raise TypeError("choice is not an object")
+        content = _content_text(choice["message"])
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise AiRequestError(
             "模型服务响应结构异常，缺少回复内容",
             error_type="invalid_response",
             latency_ms=latency_ms,
+            http_status=response.status_code,
+            response_body=response_body,
+            upstream_request_id=_upstream_request_id(response),
         ) from exc
     if not content:
         raise AiRequestError(
             "模型返回了空回复",
             error_type="invalid_response",
             latency_ms=latency_ms,
+            http_status=response.status_code,
+            response_body=response_body,
+            upstream_request_id=_upstream_request_id(response, data),
         )
 
     usage = data.get("usage") if isinstance(data, dict) else {}
@@ -248,6 +373,7 @@ def perform_chat(
     input_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
     output_tokens = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
     total_tokens = int(usage.get("total_tokens") or input_tokens + output_tokens)
+    cost_amount, cost_currency = _usage_cost(usage)
     return ChatResult(
         content=content,
         model=str(data.get("model") or model),
@@ -255,6 +381,12 @@ def perform_chat(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         total_tokens=total_tokens,
+        finish_reason=str(choice.get("finish_reason") or "") or None,
+        response_body=response_body,
+        http_status=response.status_code,
+        upstream_request_id=_upstream_request_id(response, data),
+        cost_amount=cost_amount,
+        cost_currency=cost_currency,
     )
 
 
@@ -266,6 +398,7 @@ def write_call_log(
     provider_id: int | None,
     provider_name: str,
     model: str,
+    requested_model: str | None = None,
     usage_scene: str,
     user_id: int | None,
     call_type: str,
@@ -275,6 +408,16 @@ def write_call_log(
     input_tokens: int = 0,
     output_tokens: int = 0,
     total_tokens: int = 0,
+    request_url: str | None = None,
+    request_method: str | None = None,
+    http_status: int | None = None,
+    upstream_request_id: str | None = None,
+    is_stream: bool = False,
+    finish_reason: str | None = None,
+    request_body: object | None = None,
+    response_body: object | None = None,
+    cost_amount: Decimal | None = None,
+    cost_currency: str | None = None,
     error_type: str | None = None,
     error_message: str | None = None,
 ) -> None:
@@ -288,6 +431,7 @@ def write_call_log(
         usage_scene=usage_scene[:64],
         provider_id=provider_id,
         provider_name=provider_name[:128],
+        requested_model=(requested_model or model)[:200],
         model=model[:200],
         call_type=call_type,
         success=success,
@@ -296,6 +440,16 @@ def write_call_log(
         output_tokens=max(output_tokens, 0),
         total_tokens=max(total_tokens, 0),
         fallback_used=fallback_used,
+        request_url=request_url[:1024] if request_url else None,
+        request_method=request_method[:8] if request_method else None,
+        http_status=http_status,
+        upstream_request_id=upstream_request_id[:128] if upstream_request_id else None,
+        is_stream=is_stream,
+        finish_reason=finish_reason[:64] if finish_reason else None,
+        request_body=_capture_body(request_body),
+        response_body=_capture_body(response_body),
+        cost_amount=cost_amount,
+        cost_currency=cost_currency,
         error_type=error_type,
         error_message=_safe_message(error_message)[:500] if error_message else None,
     )
@@ -317,6 +471,7 @@ class _ProviderCandidate:
     timeout_seconds: float
     max_tokens: int | None = None
     config_error: str | None = None
+
 
 def _candidate_from_provider(provider: AiProvider) -> _ProviderCandidate:
     api_key = decrypt_api_key(provider.api_key_encrypted) if provider.api_key_encrypted else None
@@ -447,6 +602,13 @@ def gateway_chat(
             )
             break
 
+        request_url = _url(candidate.base_url, "chat/completions")
+        request_body = _chat_payload(
+            candidate.model,
+            messages,
+            temperature=temperature,
+            max_tokens=candidate.max_tokens,
+        )
         try:
             result = perform_chat(
                 candidate.base_url,
@@ -472,6 +634,12 @@ def gateway_chat(
                 success=False,
                 latency_ms=exc.latency_ms,
                 fallback_used=fallback_used,
+                request_url=request_url,
+                request_method="POST",
+                http_status=exc.http_status,
+                upstream_request_id=exc.upstream_request_id,
+                request_body=request_body,
+                response_body=exc.response_body,
                 error_type=exc.error_type,
                 error_message=exc.message,
             )
@@ -489,8 +657,17 @@ def gateway_chat(
                 user_id=user_id,
                 call_type=call_type,
                 success=False,
-                latency_ms=0,
+                latency_ms=result.latency_ms,
                 fallback_used=fallback_used,
+                request_url=request_url,
+                request_method="POST",
+                http_status=result.http_status,
+                upstream_request_id=result.upstream_request_id,
+                finish_reason=result.finish_reason,
+                request_body=request_body,
+                response_body=result.response_body,
+                cost_amount=result.cost_amount,
+                cost_currency=result.cost_currency,
                 error_type="invalid_response",
                 error_message=str(exc),
             )
@@ -502,6 +679,7 @@ def gateway_chat(
             attempt=attempt,
             provider_id=candidate.provider_id,
             provider_name=candidate.name,
+            requested_model=candidate.model,
             model=result.model,
             usage_scene=scene,
             user_id=user_id,
@@ -512,6 +690,15 @@ def gateway_chat(
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
             total_tokens=result.total_tokens,
+            request_url=request_url,
+            request_method="POST",
+            http_status=result.http_status,
+            upstream_request_id=result.upstream_request_id,
+            finish_reason=result.finish_reason,
+            request_body=request_body,
+            response_body=result.response_body,
+            cost_amount=result.cost_amount,
+            cost_currency=result.cost_currency,
         )
         return parsed
     return None

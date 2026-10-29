@@ -1,14 +1,16 @@
-"""记录导出。
+"""记录导出为 Excel。
 
-只做 CSV：Excel 能直接打开，不引入额外依赖，也不用维护 xlsx 模板。
-输出带 UTF-8 BOM，否则 Excel 在中文 Windows 上会显示成乱码。
+使用 openpyxl 直接生成 xlsx：日期保留为 Excel 日期类型，表头冻结并带筛选，
+比 CSV 更适合用户继续排序、统计和二次加工。
 """
 
-import csv
 import io
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
 
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,22 +33,25 @@ COLUMNS: list[tuple[str, Callable[[Item], object]]] = [
     ("提出人", lambda item: item.reporter.display_name if item.reporter else ""),
     ("状态", lambda item: ITEM_STATUS_LABELS.get(item.status, item.status)),
     ("优先级", lambda item: PRIORITY_LABELS.get(item.priority, item.priority)),
-    ("截止日期", lambda item: _as_text(item.due_date)),
-    ("完成时间", lambda item: _as_text(item.completed_at)),
+    ("截止日期", lambda item: item.due_date),
+    ("完成时间", lambda item: item.completed_at),
     ("标签", lambda item: " ".join(tag.name for tag in item.tags)),
     ("来源", lambda item: item.source or ""),
     ("外部编号", lambda item: item.external_ref or ""),
-    ("创建时间", lambda item: _as_text(item.created_at)),
-    ("最后更新", lambda item: _as_text(item.last_activity_at)),
+    ("创建时间", lambda item: item.created_at),
+    ("最后更新", lambda item: item.last_activity_at),
 ]
 
+COLUMN_WIDTHS = [12, 10, 42, 56, 18, 12, 12, 10, 10, 14, 18, 18, 24, 18, 18, 18]
 
-def _as_text(value: date | datetime | None) -> str:
-    if value is None:
-        return ""
+
+def _cell_value(value: object) -> object:
+    """日期写成 Excel 原生日期，其余保持文本。"""
     if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%d %H:%M")
-    return value.isoformat()
+        return value.replace(tzinfo=None)
+    if isinstance(value, date):
+        return value
+    return value
 
 
 def fetch_items(
@@ -65,15 +70,45 @@ def fetch_items(
     return list(db.execute(stmt).unique().scalars())
 
 
-def to_csv(items: Iterable[Item]) -> bytes:
-    """生成 CSV 字节流。用 \\r\\n 换行以兼容 Excel。"""
-    buffer = io.StringIO(newline="")
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow([header for header, _getter in COLUMNS])
+def to_xlsx(items: Iterable[Item]) -> bytes:
+    """生成 Excel 工作簿字节流。"""
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "记录台账"
+    worksheet.freeze_panes = "A2"
+    worksheet.sheet_view.showGridLines = False
+
+    header_fill = PatternFill("solid", fgColor="2563EB")
+    header_font = Font(color="FFFFFF", bold=True)
+    header_alignment = Alignment(horizontal="center", vertical="center")
+
+    headers = [header for header, _getter in COLUMNS]
+    worksheet.append(headers)
+    for index, width in enumerate(COLUMN_WIDTHS, start=1):
+        worksheet.column_dimensions[get_column_letter(index)].width = width
+        cell = worksheet.cell(row=1, column=index)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = header_alignment
+
     for item in items:
-        writer.writerow([str(getter(item)) for _header, getter in COLUMNS])
-    return buffer.getvalue().encode("utf-8-sig")
+        worksheet.append([_cell_value(getter(item)) for _header, getter in COLUMNS])
+
+    for row in worksheet.iter_rows(min_row=2):
+        for index, cell in enumerate(row, start=1):
+            cell.alignment = Alignment(vertical="top", wrap_text=index in {4, 12, 13, 14})
+            if index in {10} and isinstance(cell.value, date) and not isinstance(cell.value, datetime):
+                cell.number_format = "yyyy-mm-dd"
+            elif index in {11, 15, 16} and isinstance(cell.value, datetime):
+                cell.number_format = "yyyy-mm-dd hh:mm"
+
+    worksheet.auto_filter.ref = worksheet.dimensions
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    return buffer.getvalue()
 
 
 def filename(prefix: str = "tracehub") -> str:
-    return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M')}.csv"
+    return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M')}.xlsx"

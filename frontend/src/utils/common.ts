@@ -58,13 +58,51 @@ export function toggleHtmlClass(className: string) {
   };
 }
 
+const NAIVE_UTC_DATETIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+/** 后端时间列是 UTC 无时区；浏览器默认会把它当本地时间，展示前需补上 UTC 标记。 */
+function parseDateTime(value: string) {
+  if (!NAIVE_UTC_DATETIME.test(value)) return dayjs(value);
+
+  return dayjs(`${value.replace(' ', 'T')}Z`);
+}
+
 /** 日期格式化：页面上到处都是，集中一份，避免各写各的格式。 */
 export function formatDate(value?: string | null, fallback = '-'): string {
-  return value ? dayjs(value).format('YYYY-MM-DD') : fallback;
+  return value ? parseDateTime(value).format('YYYY-MM-DD') : fallback;
 }
 
 export function formatDateTime(value?: string | null, fallback = '-'): string {
-  return value ? dayjs(value).format('YYYY-MM-DD HH:mm') : fallback;
+  return value ? parseDateTime(value).format('YYYY-MM-DD HH:mm') : fallback;
+}
+
+/** 调用审计需要精确到秒，便于和上游请求日志对齐。 */
+export function formatDateTimeSeconds(value?: string | null, fallback = '-'): string {
+  return value ? parseDateTime(value).format('YYYY-MM-DD HH:mm:ss') : fallback;
+}
+
+/** 调用耗时统一按秒展示，避免毫秒大数字影响横向比较。 */
+export function formatLatencySeconds(value?: number | null, digits = 2): string {
+  return `${(Math.max(Number(value) || 0, 0) / 1000).toFixed(digits)} s`;
+}
+
+/** 只有上游返回费用时才展示；金额很小时保留足够精度。 */
+export function formatCostAmount(
+  value?: string | number | null,
+  currency?: string | null,
+  fallback = '-'
+): string {
+  if (value == null || value === '') return fallback;
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return fallback;
+
+  const normalizedCurrency = currency?.toUpperCase() || '';
+  const symbol = normalizedCurrency === 'USD' ? '$' : normalizedCurrency === 'CNY' ? '¥' : '';
+  const formatted = amount.toLocaleString('zh-CN', {
+    maximumFractionDigits: 8,
+    minimumFractionDigits: 0
+  });
+  return symbol ? `${symbol}${formatted}` : `${formatted}${normalizedCurrency ? ` ${normalizedCurrency}` : ''}`;
 }
 
 /** 距离今天还有几天（负数表示已经过了）。 */

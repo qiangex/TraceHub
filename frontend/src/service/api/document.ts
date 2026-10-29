@@ -1,6 +1,11 @@
 import { toQueryParams } from '../request/shared';
 import { request } from '../request';
 
+/** 上传前读取大模型能力、文件大小和格式限制 */
+export function fetchDocumentOptions() {
+  return request<Api.Document.Options>({ url: '/documents/options', method: 'get' });
+}
+
 /** 上传文档并解析成记录草稿（只出草稿，不入库） */
 export function parseDocument(file: File, options: { projectId?: number | null; mode?: Api.Document.Mode } = {}) {
   const form = new FormData();

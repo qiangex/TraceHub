@@ -116,7 +116,7 @@ backend/
 | POST | `/items` | 新建记录 | 可写 |
 | GET | `/items/board` | 看板数据，可按 `status/assignee/priority/project` 分组 | 登录 |
 | GET | `/items/export` | 导出 CSV，带当前筛选条件，单次最多 5000 条 | 登录 |
-| POST | `/items/batch` | 批量改状态 / 改负责人 / 加减标签 | 可写 |
+| POST | `/items/batch` | 批量改状态 / 改项目 / 改负责人 / 加减标签 | 可写 |
 | GET | `/items/{item_id}` | 详情 | 登录 |
 | PATCH | `/items/{item_id}` | 更新记录 | 可写 |
 | DELETE | `/items/{item_id}` | 软删除（进回收站） | 可写 |
@@ -178,8 +178,6 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | GET / POST | `/ai/providers` | 模型配置列表 / 新增 | 菜单 / `ai:provider:add` |
 | PATCH / DELETE | `/ai/providers/{id}` | 修改 / 删除模型配置 | `ai:provider:edit` / `ai:provider:remove` |
 | GET | `/ai/providers/{id}/models` | 拉取并缓存 `/models` 模型列表 | `ai:provider:test` |
-| POST | `/ai/providers/{id}/test-connection` | 测试地址、密钥与响应结构 | `ai:provider:test` |
-| POST | `/ai/providers/{id}/test-chat` | 发送一条短对话验证生成链路 | `ai:provider:test` |
 | POST | `/ai/providers/{id}/default` / `fallback` | 设置全局唯一的默认 / 备用模型 | `ai:provider:edit` |
 | GET | `/ai/call-logs` | 调用记录，默认只查业务调用 | 调用记录菜单 |
 | GET | `/ai/call-logs/summary` | 调用次数、成功率、Token、耗时与备用切换统计 | 调用记录菜单 |
@@ -252,6 +250,8 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | `AI_TIMEOUT_SECONDS` | `60` | 单个模型配置未单独设超时时的默认值 |
 | `AI_TOTAL_TIMEOUT_SECONDS` | `25` | 一次业务调用（默认→备用→环境变量整条降级链）的总时间预算；比单个超时更严格，保证后端先于前端请求超时返回 |
 | `AI_MAX_TOKENS` | `2048` | 单次对话最大输出 token；留空交给服务端默认 |
+| `AI_LOG_CAPTURE_BODIES` | `true` | 是否在调用详情中保存完整 Prompt 与上游响应正文 |
+| `AI_LOG_BODY_MAX_CHARS` | `100000` | 单条请求 / 响应正文最多保留的字符数，超出部分会标记截断 |
 | `INGEST_TOKEN` | `dev-ingest-token` | 外部写入共享令牌，放在 `X-TraceHub-Token` 头里 |
 | `CALENDAR_TOKEN` | 空 | 日历订阅令牌签名密钥；留空则 `/calendar/items.ics` 关闭 |
 | `TICKET_SYNC_URL` / `TICKET_SYNC_TOKEN` | 空 | 外部工单同步地址与令牌；不配则只接收、不推送 |

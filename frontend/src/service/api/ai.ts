@@ -76,23 +76,6 @@ export function fetchAiProviderModels(id: number) {
   return request<Api.Ai.ProviderModels>({ url: `/ai/providers/${id}/models`, method: 'get' });
 }
 
-/** 测试模型服务连接 */
-export function testAiProviderConnection(id: number) {
-  return request<Api.Ai.ProviderTestResult>({
-    url: `/ai/providers/${id}/test-connection`,
-    method: 'post'
-  });
-}
-
-/** 发送测试对话 */
-export function testAiProviderChat(id: number, model?: string | null) {
-  return request<Api.Ai.ProviderTestResult>({
-    url: `/ai/providers/${id}/test-chat`,
-    method: 'post',
-    data: { model: model || null, prompt: '请只回复 OK。' }
-  });
-}
-
 /** 设为默认模型 */
 export function setAiProviderDefault(id: number) {
   return request<Api.Ai.Provider>({ url: `/ai/providers/${id}/default`, method: 'post' });
@@ -110,6 +93,11 @@ export function fetchAiCallLogs(filters: Api.Ai.CallLogFilters = {}) {
     method: 'get',
     params: toQueryParams(filters)
   });
+}
+
+/** 调用记录详情，含请求与响应正文 */
+export function fetchAiCallLogDetail(id: number) {
+  return request<Api.Ai.CallLogDetail>({ url: `/ai/call-logs/${id}`, method: 'get' });
 }
 
 /** 模型调用统计 */

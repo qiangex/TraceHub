@@ -77,10 +77,6 @@ declare namespace Api {
       role?: 'default' | 'fallback' | null;
       timeout_seconds: number;
       is_active: boolean;
-      last_test_at?: string | null;
-      last_test_ok?: boolean | null;
-      last_test_latency_ms?: number | null;
-      last_test_message?: string | null;
       created_at: string;
       updated_at: string;
     }
@@ -103,18 +99,6 @@ declare namespace Api {
       fetched_at: string;
     }
 
-    interface ProviderTestResult {
-      success: boolean;
-      message: string;
-      model: string;
-      latency_ms: number;
-      reply?: string | null;
-      input_tokens: number;
-      output_tokens: number;
-      total_tokens: number;
-      tested_at: string;
-    }
-
     interface CallLog {
       id: number;
       request_id: string;
@@ -124,7 +108,16 @@ declare namespace Api {
       usage_scene: string;
       provider_id?: number | null;
       provider_name: string;
+      requested_model?: string | null;
       model: string;
+      request_url?: string | null;
+      request_method?: string | null;
+      http_status?: number | null;
+      upstream_request_id?: string | null;
+      is_stream: boolean;
+      finish_reason?: string | null;
+      cost_amount?: string | number | null;
+      cost_currency?: string | null;
       call_type: 'business' | 'test' | 'model_refresh';
       success: boolean;
       latency_ms: number;
@@ -135,6 +128,11 @@ declare namespace Api {
       error_type?: string | null;
       error_message?: string | null;
       created_at: string;
+    }
+
+    interface CallLogDetail extends CallLog {
+      request_body?: string | null;
+      response_body?: string | null;
     }
 
     interface CallLogFilters {

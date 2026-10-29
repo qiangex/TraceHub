@@ -1,4 +1,4 @@
-"""AI 模型服务配置、连通性测试与调用记录查询。"""
+"""AI 模型服务配置与调用记录查询。"""
 
 from datetime import datetime
 from uuid import uuid4
@@ -8,22 +8,18 @@ from sqlalchemy import case, distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.core.ai_security import decrypt_api_key, encrypt_api_key
-from app.db.base import utcnow
 from app.models import AiCallLog, AiProvider
 from app.schemas.ai_provider import (
     CallLogOption,
     CallLogOptions,
     CallLogSummary,
     ProviderCreate,
-    ProviderTestChatRequest,
-    ProviderTestOut,
     ProviderUpdate,
 )
 from app.services.ai.gateway import (
     AiRequestError,
     effective_timeout,
     list_provider_models,
-    perform_chat,
     write_call_log,
 )
 
@@ -122,8 +118,9 @@ def refresh_provider_models(db: Session, provider: AiProvider, *, user_id: int |
     """拉取并缓存服务端模型列表，同时记一条模型刷新审计。"""
     request_id = uuid4().hex
     api_key = _provider_api_key(provider)
+    request_url = f"{provider.base_url.rstrip('/')}/models"
     try:
-        models, latency_ms = list_provider_models(
+        result = list_provider_models(
             provider.base_url,
             api_key,
             effective_timeout(provider.timeout_seconds),
@@ -142,6 +139,11 @@ def refresh_provider_models(db: Session, provider: AiProvider, *, user_id: int |
             success=False,
             latency_ms=exc.latency_ms,
             fallback_used=False,
+            request_url=request_url,
+            request_method="GET",
+            http_status=exc.http_status,
+            upstream_request_id=exc.upstream_request_id,
+            response_body=exc.response_body,
             error_type=exc.error_type,
             error_message=exc.message,
         )
@@ -158,159 +160,20 @@ def refresh_provider_models(db: Session, provider: AiProvider, *, user_id: int |
         user_id=user_id,
         call_type="model_refresh",
         success=True,
-        latency_ms=latency_ms,
-        fallback_used=False,
-    )
-    provider.available_models = models
-    if not provider.current_model and models:
-        provider.current_model = models[0]
-    db.commit()
-    db.refresh(provider)
-    return models
-
-
-def test_connection(db: Session, provider: AiProvider, *, user_id: int | None = None) -> ProviderTestOut:
-    """通过模型列表接口验证地址、密钥和响应结构。"""
-    request_id = uuid4().hex
-    started = utcnow()
-    api_key = _provider_api_key(provider)
-    try:
-        models, latency_ms = list_provider_models(
-            provider.base_url,
-            api_key,
-            effective_timeout(provider.timeout_seconds),
-        )
-    except AiRequestError as exc:
-        message = _http_error(exc).detail
-        _mark_test_failed(db, provider, exc.latency_ms, message)
-        write_call_log(
-            db,
-            request_id=request_id,
-            attempt=1,
-            provider_id=provider.id,
-            provider_name=provider.name,
-            model=provider.current_model or "",
-            usage_scene="provider.test_connection",
-            user_id=user_id,
-            call_type="test",
-            success=False,
-            latency_ms=exc.latency_ms,
-            fallback_used=False,
-            error_type=exc.error_type,
-            error_message=exc.message,
-        )
-        raise _http_error(exc) from exc
-
-    provider.available_models = models
-    if not provider.current_model and models:
-        provider.current_model = models[0]
-    provider.last_test_at = utcnow()
-    provider.last_test_ok = True
-    provider.last_test_latency_ms = latency_ms
-    provider.last_test_message = f"连接成功，发现 {len(models)} 个模型"
-    db.commit()
-    db.refresh(provider)
-    write_call_log(
-        db,
-        request_id=request_id,
-        attempt=1,
-        provider_id=provider.id,
-        provider_name=provider.name,
-        model=provider.current_model or "",
-        usage_scene="provider.test_connection",
-        user_id=user_id,
-        call_type="test",
-        success=True,
-        latency_ms=latency_ms,
-        fallback_used=False,
-    )
-    return ProviderTestOut(
-        success=True,
-        message=provider.last_test_message,
-        model=provider.current_model or "",
-        latency_ms=latency_ms,
-        tested_at=started,
-    )
-
-
-def test_chat(
-    db: Session,
-    provider: AiProvider,
-    payload: ProviderTestChatRequest,
-    *,
-    user_id: int | None = None,
-) -> ProviderTestOut:
-    """向当前配置发送一条短对话，验证完整生成链路。"""
-    model = (payload.model or provider.current_model or "").strip()
-    if not model:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先选择或填写模型")
-    api_key = _provider_api_key(provider)
-    request_id = uuid4().hex
-    tested_at = utcnow()
-    try:
-        result = perform_chat(
-            provider.base_url,
-            api_key,
-            model,
-            [{"role": "user", "content": payload.prompt}],
-            temperature=0,
-            timeout_seconds=effective_timeout(provider.timeout_seconds),
-        )
-    except AiRequestError as exc:
-        message = _http_error(exc).detail
-        _mark_test_failed(db, provider, exc.latency_ms, message)
-        write_call_log(
-            db,
-            request_id=request_id,
-            attempt=1,
-            provider_id=provider.id,
-            provider_name=provider.name,
-            model=model,
-            usage_scene="provider.test_chat",
-            user_id=user_id,
-            call_type="test",
-            success=False,
-            latency_ms=exc.latency_ms,
-            fallback_used=False,
-            error_type=exc.error_type,
-            error_message=exc.message,
-        )
-        raise _http_error(exc) from exc
-
-    provider.last_test_at = utcnow()
-    provider.last_test_ok = True
-    provider.last_test_latency_ms = result.latency_ms
-    provider.last_test_message = "测试对话成功"
-    db.commit()
-    db.refresh(provider)
-    write_call_log(
-        db,
-        request_id=request_id,
-        attempt=1,
-        provider_id=provider.id,
-        provider_name=provider.name,
-        model=result.model,
-        usage_scene="provider.test_chat",
-        user_id=user_id,
-        call_type="test",
-        success=True,
         latency_ms=result.latency_ms,
         fallback_used=False,
-        input_tokens=result.input_tokens,
-        output_tokens=result.output_tokens,
-        total_tokens=result.total_tokens,
+        request_url=result.request_url,
+        request_method="GET",
+        http_status=result.http_status,
+        upstream_request_id=result.upstream_request_id,
+        response_body=result.response_body,
     )
-    return ProviderTestOut(
-        success=True,
-        message="测试对话成功",
-        model=result.model,
-        latency_ms=result.latency_ms,
-        reply=result.content[:2000],
-        input_tokens=result.input_tokens,
-        output_tokens=result.output_tokens,
-        total_tokens=result.total_tokens,
-        tested_at=tested_at,
-    )
+    provider.available_models = result.models
+    if not provider.current_model and result.models:
+        provider.current_model = result.models[0]
+    db.commit()
+    db.refresh(provider)
+    return result.models
 
 
 def list_call_logs(
@@ -338,6 +201,14 @@ def list_call_logs(
     )
     total = db.execute(select(func.count(AiCallLog.id)).where(*conditions)).scalar_one()
     return rows, total
+
+
+def get_call_log(db: Session, log_id: int) -> AiCallLog:
+    """读取一条调用详情；正文只在详情接口返回，避免列表响应过大。"""
+    log = db.get(AiCallLog, log_id)
+    if log is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="调用记录不存在")
+    return log
 
 
 def summarize_call_logs(
@@ -392,10 +263,10 @@ def call_log_options(db: Session) -> CallLogOptions:
     ).all()
     models = list(
         db.execute(
-            select(AiCallLog.model)
-            .where(AiCallLog.model != "")
+            select(AiCallLog.requested_model)
+            .where(AiCallLog.requested_model != "")
             .distinct()
-            .order_by(AiCallLog.model)
+            .order_by(AiCallLog.requested_model)
         ).scalars()
     )
     scenes = list(
@@ -429,7 +300,7 @@ def _log_conditions(
     if provider_id is not None:
         conditions.append(AiCallLog.provider_id == provider_id)
     if model:
-        conditions.append(AiCallLog.model == model.strip())
+        conditions.append(AiCallLog.requested_model == model.strip())
     if success is not None:
         conditions.append(AiCallLog.success.is_(success))
     if call_type:
@@ -457,15 +328,6 @@ def _provider_api_key(provider: AiProvider) -> str | None:
             detail="API Key 无法解密，请重新保存密钥",
         )
     return api_key
-
-
-def _mark_test_failed(db: Session, provider: AiProvider, latency_ms: int, message: str) -> None:
-    provider.last_test_at = utcnow()
-    provider.last_test_ok = False
-    provider.last_test_latency_ms = latency_ms
-    provider.last_test_message = message[:500]
-    db.commit()
-    db.refresh(provider)
 
 
 def _http_error(exc: AiRequestError) -> HTTPException:

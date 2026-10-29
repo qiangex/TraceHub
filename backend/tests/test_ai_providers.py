@@ -1,5 +1,7 @@
 """AI 模型配置、加密存储、备用切换与调用审计。"""
 
+from decimal import Decimal
+
 from sqlalchemy import select
 
 from app.models import AiCallLog, AiProvider
@@ -103,7 +105,13 @@ def test_provider_models_are_cached_and_audited(client, auth_headers, monkeypatc
     created = _create_provider(client, auth_headers)
     monkeypatch.setattr(
         "app.services.ai_provider_service.list_provider_models",
-        lambda base_url, api_key, timeout: (["qwen2.5:7b", "llama3.2:3b"], 42),
+        lambda base_url, api_key, timeout: gateway.ModelListResult(
+            models=["qwen2.5:7b", "llama3.2:3b"],
+            latency_ms=42,
+            request_url=f"{base_url}/models",
+            response_body='{"data":[]}',
+            http_status=200,
+        ),
     )
 
     response = client.get(f"/api/v1/ai/providers/{created['id']}/models", headers=auth_headers)
@@ -119,6 +127,26 @@ def test_provider_models_are_cached_and_audited(client, auth_headers, monkeypatc
     ).scalar_one()
     assert log.success is True
     assert log.latency_ms == 42
+    assert log.request_url.endswith("/models")
+    assert log.request_method == "GET"
+    assert log.http_status == 200
+    assert log.response_body == '{"data":[]}'
+
+
+def test_provider_test_endpoints_and_fields_are_removed(client, auth_headers):
+    created = _create_provider(client, auth_headers)
+
+    for endpoint in ("test-connection", "test-chat"):
+        response = client.post(
+            f"/api/v1/ai/providers/{created['id']}/{endpoint}",
+            json={"prompt": "请只回复 OK。"},
+            headers=auth_headers,
+        )
+        assert response.status_code == 404
+
+    providers = client.get("/api/v1/ai/providers", headers=auth_headers)
+    assert providers.status_code == 200
+    assert all(not key.startswith("last_test_") for key in providers.json()[0])
 
 
 def test_default_failure_falls_back_and_records_tokens(
@@ -174,6 +202,206 @@ def test_default_failure_falls_back_and_records_tokens(
     assert logs[1].fallback_used is True
     assert logs[1].total_tokens == 17
     assert logs[0].request_id == logs[1].request_id
+
+
+def test_success_log_keeps_requested_and_upstream_models(
+    client,
+    auth_headers,
+    admin_user,
+    monkeypatch,
+    db_session,
+):
+    provider = _create_provider(client, auth_headers, current_model="requested-model")
+    client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
+
+    monkeypatch.setattr(
+        gateway,
+        "perform_chat",
+        lambda *args, **kwargs: gateway.ChatResult(
+            content="ok",
+            model="upstream-model",
+            latency_ms=12,
+            input_tokens=1,
+            output_tokens=1,
+            total_tokens=2,
+        ),
+    )
+
+    content = provider_service.chat(
+        [{"role": "user", "content": "hello"}],
+        db=db_session,
+        scene="ai.alias",
+        user_id=admin_user.id,
+    )
+    assert content == "ok"
+
+    db_session.expire_all()
+    log = db_session.execute(select(AiCallLog).where(AiCallLog.usage_scene == "ai.alias")).scalar_one()
+    assert log.requested_model == "requested-model"
+    assert log.model == "upstream-model"
+    assert log.cost_amount is None
+    assert log.cost_currency is None
+
+    response = client.get("/api/v1/ai/call-logs?model=requested-model", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["requested_model"] == "requested-model"
+    assert response.json()["items"][0]["model"] == "upstream-model"
+
+
+def test_call_log_detail_keeps_request_and_response_bodies(
+    client,
+    auth_headers,
+    admin_user,
+    monkeypatch,
+    db_session,
+):
+    provider = _create_provider(client, auth_headers)
+    client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
+
+    monkeypatch.setattr(
+        gateway,
+        "perform_chat",
+        lambda *args, **kwargs: gateway.ChatResult(
+            content="完整回复",
+            model="qwen2.5:7b",
+            latency_ms=25,
+            input_tokens=3,
+            output_tokens=4,
+            total_tokens=7,
+            finish_reason="stop",
+            response_body='{"id":"chatcmpl-upstream","choices":[{"message":{"content":"完整回复"}}]}',
+            http_status=200,
+            upstream_request_id="chatcmpl-upstream",
+            cost_amount=Decimal("0.00123456"),
+            cost_currency="USD",
+        ),
+    )
+
+    content = provider_service.chat(
+        [
+            {"role": "system", "content": "请完整记录提示词"},
+            {"role": "user", "content": "查看详情"},
+        ],
+        db=db_session,
+        scene="ai.audit",
+        user_id=admin_user.id,
+    )
+    assert content == "完整回复"
+
+    db_session.expire_all()
+    log = db_session.execute(select(AiCallLog).where(AiCallLog.usage_scene == "ai.audit")).scalar_one()
+    assert log.request_url.endswith("/chat/completions")
+    assert log.request_method == "POST"
+    assert log.http_status == 200
+    assert log.upstream_request_id == "chatcmpl-upstream"
+    assert log.finish_reason == "stop"
+    assert log.cost_amount == Decimal("0.00123456")
+    assert log.cost_currency == "USD"
+    assert "请完整记录提示词" in (log.request_body or "")
+    assert "完整回复" in (log.response_body or "")
+
+    listing = client.get("/api/v1/ai/call-logs", headers=auth_headers)
+    assert listing.status_code == 200
+    item = listing.json()["items"][0]
+    assert item["http_status"] == 200
+    assert item["cost_amount"] == "0.00123456"
+    assert item["cost_currency"] == "USD"
+    assert "request_body" not in item
+    assert "response_body" not in item
+
+    detail = client.get(f"/api/v1/ai/call-logs/{log.id}", headers=auth_headers)
+    assert detail.status_code == 200, detail.text
+    assert "请完整记录提示词" in detail.json()["request_body"]
+    assert "完整回复" in detail.json()["response_body"]
+
+
+def test_failed_call_detail_keeps_upstream_error_body(
+    client,
+    auth_headers,
+    monkeypatch,
+    db_session,
+):
+    provider = _create_provider(client, auth_headers)
+    client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
+
+    def fail_chat(*args, **kwargs):
+        raise gateway.AiRequestError(
+            "HTTP 429: rate limited",
+            error_type="rate_limit",
+            latency_ms=120,
+            http_status=429,
+            response_body='{"error":{"message":"rate limited"},"request_id":"req-error-1"}',
+            upstream_request_id="req-error-1",
+        )
+
+    monkeypatch.setattr(gateway, "perform_chat", fail_chat)
+    assert (
+        provider_service.chat(
+            [{"role": "user", "content": "触发限流"}],
+            db=db_session,
+            scene="ai.audit_error",
+        )
+        is None
+    )
+
+    db_session.expire_all()
+    log = db_session.execute(
+        select(AiCallLog).where(AiCallLog.usage_scene == "ai.audit_error")
+    ).scalar_one()
+    detail = client.get(f"/api/v1/ai/call-logs/{log.id}", headers=auth_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["http_status"] == 429
+    assert detail.json()["upstream_request_id"] == "req-error-1"
+    assert "rate limited" in detail.json()["response_body"]
+    assert "触发限流" in detail.json()["request_body"]
+
+
+def test_call_log_body_capture_is_bounded_and_can_be_disabled(
+    client,
+    auth_headers,
+    monkeypatch,
+    db_session,
+):
+    provider = _create_provider(client, auth_headers)
+    client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
+    monkeypatch.setattr(gateway.settings, "ai_log_body_max_chars", 80, raising=False)
+    monkeypatch.setattr(
+        gateway,
+        "perform_chat",
+        lambda *args, **kwargs: gateway.ChatResult(
+            content="x" * 200,
+            model="qwen2.5:7b",
+            latency_ms=1,
+            response_body="y" * 200,
+            http_status=200,
+        ),
+    )
+
+    provider_service.chat(
+        [{"role": "user", "content": "长内容" * 50}],
+        db=db_session,
+        scene="ai.audit_truncate",
+    )
+    db_session.expire_all()
+    log = db_session.execute(
+        select(AiCallLog).where(AiCallLog.usage_scene == "ai.audit_truncate")
+    ).scalar_one()
+    assert "内容已截断" in (log.request_body or "")
+    assert "内容已截断" in (log.response_body or "")
+
+    monkeypatch.setattr(gateway.settings, "ai_log_capture_bodies", False, raising=False)
+    provider_service.chat(
+        [{"role": "user", "content": "不再记录正文"}],
+        db=db_session,
+        scene="ai.audit_disabled",
+    )
+    db_session.expire_all()
+    disabled = db_session.execute(
+        select(AiCallLog).where(AiCallLog.usage_scene == "ai.audit_disabled")
+    ).scalar_one()
+    assert disabled.request_body is None
+    assert disabled.response_body is None
 
 
 def test_environment_configuration_remains_compatible(client, auth_headers, monkeypatch, db_session):
@@ -263,6 +491,14 @@ def test_attempt_timeout_bounds_each_try_by_remaining_budget():
     assert gateway.attempt_timeout(60, 0.5) is None
 
 
+def test_upstream_cost_is_optional_and_keeps_reported_currency():
+    assert gateway._usage_cost({"prompt_tokens": 10}) == (None, None)
+    assert gateway._usage_cost({"cost": "0.00123456", "currency": "CNY"}) == (
+        Decimal("0.00123456"),
+        "CNY",
+    )
+
+
 def test_effective_timeout_never_exceeds_total_budget(monkeypatch):
     monkeypatch.setattr(gateway.settings, "ai_total_timeout_seconds", 10.0, raising=False)
     assert gateway.effective_timeout(60) == 10.0
@@ -276,7 +512,7 @@ def test_provider_single_calls_use_total_budget(client, auth_headers, monkeypatc
 
     def fake_list(base_url, api_key, timeout):
         captured["timeout"] = timeout
-        return ["qwen2.5:7b"], 1
+        return gateway.ModelListResult(models=["qwen2.5:7b"], latency_ms=1, request_url=f"{base_url}/models")
 
     monkeypatch.setattr("app.services.ai_provider_service.list_provider_models", fake_list)
     response = client.get(f"/api/v1/ai/providers/{created['id']}/models", headers=auth_headers)

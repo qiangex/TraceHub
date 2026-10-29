@@ -1,6 +1,7 @@
-"""AI 模型服务配置、测试与调用审计结构。"""
+"""AI 模型服务配置与调用审计结构。"""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -86,10 +87,6 @@ class ProviderOut(BaseModel):
     role: str | None = None
     timeout_seconds: float
     is_active: bool
-    last_test_at: datetime | None = None
-    last_test_ok: bool | None = None
-    last_test_latency_ms: int | None = None
-    last_test_message: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -99,23 +96,6 @@ class ProviderModelsOut(BaseModel):
     models: list[str] = Field(default_factory=list)
     current_model: str | None = None
     fetched_at: datetime
-
-
-class ProviderTestChatRequest(BaseModel):
-    model: str | None = Field(default=None, max_length=200, description="不传则使用当前模型")
-    prompt: str = Field(default="请只回复 OK。", min_length=1, max_length=2000)
-
-
-class ProviderTestOut(BaseModel):
-    success: bool
-    message: str
-    model: str
-    latency_ms: int
-    reply: str | None = None
-    input_tokens: int = 0
-    output_tokens: int = 0
-    total_tokens: int = 0
-    tested_at: datetime
 
 
 class CallLogOut(BaseModel):
@@ -129,7 +109,16 @@ class CallLogOut(BaseModel):
     usage_scene: str
     provider_id: int | None = None
     provider_name: str
+    requested_model: str | None = None
     model: str
+    request_url: str | None = None
+    request_method: str | None = None
+    http_status: int | None = None
+    upstream_request_id: str | None = None
+    is_stream: bool = False
+    finish_reason: str | None = None
+    cost_amount: Decimal | None = None
+    cost_currency: str | None = None
     call_type: str
     success: bool
     latency_ms: int
@@ -140,6 +129,11 @@ class CallLogOut(BaseModel):
     error_type: str | None = None
     error_message: str | None = None
     created_at: datetime
+
+
+class CallLogDetail(CallLogOut):
+    request_body: str | None = None
+    response_body: str | None = None
 
 
 class CallLogSummary(BaseModel):

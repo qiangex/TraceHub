@@ -15,11 +15,115 @@ from app.services.documents.days import extract_days, strip_days
 HEADING_RE = re.compile(r"^(#{1,6})\s*(.+?)\s*$")
 BULLET_RE = re.compile(r"^(\s*)[-*+]\s+(?:\[([ xX])\]\s*)?(.*)$")
 DATE_RE = re.compile(r"(20\d{2})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})")
-IMAGE_MD_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+IMAGE_MD_RE = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)")
 IMAGE_HTML_RE = re.compile(r"<img[^>]*>", re.IGNORECASE)
+HTML_IMG_SRC_RE = re.compile(r'\bsrc\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+HTML_IMG_ALT_RE = re.compile(r'\balt\s*=\s*["\']([^"\']*)["\']', re.IGNORECASE)
+IMAGE_MARKER_RE = re.compile(r"\[图片：[^\]]*\]")
 HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 DECORATION_RE = re.compile(r"\*{1,3}|~~|__")
 META_BLOCK_RE = re.compile(r"【[^】]*】")
+MAX_TITLE_LENGTH = 60
+MIN_TITLE_LENGTH = 8
+TITLE_TARGET_LENGTH = 48
+
+LEADING_MARKER_RE = re.compile(
+    r"^\s*(?:问题\s*\d+\s*[：:、.]?\s*|\d{1,2}\s*[、.．)]\s*|[①-⑳]\s*|[（(]\d{1,2}[）)]\s*)"
+)
+SENTENCE_SPLIT_RE = re.compile(r"[。！？!?\n]+")
+TRAILING_EXPLANATION_RE = re.compile(
+    r"(?:，|,|；|;)?\s*(?:详细需求见|详细见|详见|具体见|参见|可以看文档|可看文档)[^。！？!?\n]*$"
+)
+LONG_PARENTHETICAL_RE = re.compile(r"[（(][^（）()]{12,}[）)]")
+
+ACTION_WORDS = (
+    "增加",
+    "新增",
+    "修改",
+    "调整",
+    "支持",
+    "实现",
+    "优化",
+    "修复",
+    "解决",
+    "删除",
+    "去掉",
+    "统一",
+    "改为",
+    "允许",
+    "禁止",
+    "校验",
+    "检测",
+    "展示",
+    "显示",
+    "导出",
+    "导入",
+    "配置",
+    "关联",
+    "合并",
+    "生成",
+    "归档",
+    "同步",
+    "保留",
+    "限制",
+    "提示",
+    "记录",
+    "填写",
+    "提交",
+    "审批",
+    "发布",
+    "查询",
+    "统计",
+    "排序",
+)
+BUSINESS_WORDS = (
+    "档案",
+    "借阅",
+    "审批",
+    "流程",
+    "文件",
+    "目录",
+    "数据",
+    "系统",
+    "接口",
+    "模块",
+    "页面",
+    "字段",
+    "用户",
+    "权限",
+    "密级",
+    "功能",
+    "按钮",
+    "配置",
+    "状态",
+    "版本",
+    "项目",
+    "记录",
+)
+EXPLANATORY_PREFIXES = (
+    "例如",
+    "比如",
+    "目前",
+    "现在",
+    "之前",
+    "原来",
+    "然后",
+    "如果",
+    "你看",
+    "可以看",
+    "详细见",
+    "具体见",
+    "下图",
+    "操作方式",
+)
+NOISE_FRAGMENTS = (
+    "说一下",
+    "再测测",
+    "报给张姐",
+    "这个功能修改",
+    "可以的",
+    "你看能不能",
+)
 
 META_HINTS = (
     "提出人",
@@ -38,10 +142,36 @@ META_HINTS = (
 SOURCES = ("微信", "现场", "腾讯会议", "电话", "邮件", "会议", "文档")
 
 
+def _image_name(src: str) -> str:
+    """从图片路径里取一个可读文件名。"""
+    clean = src.split("?", 1)[0].split("#", 1)[0].rstrip("/\\")
+    return re.split(r"[/\\]", clean)[-1] or "未命名图片"
+
+
+def image_marker(src: str, alt: str = "") -> str:
+    """把图片引用换成原话里的可见占位，避免规则解析静默丢图。"""
+    label = re.sub(r"\s+", " ", alt).strip() or _image_name(src)
+    return f"[图片：{label[:80]}]"
+
+
+def _html_image_marker(match: re.Match) -> str:
+    tag = match.group(0)
+    src_match = HTML_IMG_SRC_RE.search(tag)
+    alt_match = HTML_IMG_ALT_RE.search(tag)
+    if not src_match:
+        return "[图片]"
+    return image_marker(src_match.group(1), alt_match.group(1) if alt_match else "")
+
+
+def count_image_refs(text: str) -> int:
+    """统计 Markdown / HTML 图片引用数量。"""
+    return len(IMAGE_MD_RE.findall(text)) + len(IMAGE_HTML_RE.findall(text))
+
+
 def clean_inline(text: str) -> str:
-    """去掉图片、HTML 标签和 Markdown 装饰，压掉多余空白。"""
-    text = IMAGE_MD_RE.sub("", text)
-    text = IMAGE_HTML_RE.sub("", text)
+    """保留图片占位，去掉 HTML 标签和 Markdown 装饰，压掉多余空白。"""
+    text = IMAGE_MD_RE.sub(lambda match: image_marker(match.group(2), match.group(1)), text)
+    text = IMAGE_HTML_RE.sub(_html_image_marker, text)
     text = HTML_TAG_RE.sub("", text)
     text = DECORATION_RE.sub("", text)
     return re.sub(r"[ \t\u3000]+", " ", text).strip()
@@ -94,30 +224,222 @@ def parse_meta(text: str) -> dict:
     return meta
 
 
+def _strip_title_noise(text: str) -> str:
+    """去掉元信息、工时、图片和文档引用，只留下可做标题的正文。"""
+    text = META_BLOCK_RE.sub(
+        lambda match: "" if any(hint in match.group(0) for hint in META_HINTS) else match.group(0),
+        text,
+    )
+    text = IMAGE_MARKER_RE.sub("", text)
+    text = strip_days(text)
+    text = re.sub(r"《[^》]{0,100}\.(?:docx?|xlsx?|xls|pdf|txt)》\s*$", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[（(]?\s*\d+(?:\.\d+)?\s*天\s*[)）]?\s*[。；;]?\s*$", "", text)
+    return text.strip()
+
+
+def _clean_fragment(fragment: str) -> str:
+    """清理一个分句里的序号、套话和不成句的残片。"""
+    fragment = LEADING_MARKER_RE.sub("", fragment)
+    fragment = re.sub(r"^(?:另外|此外|同时|并且|而且)[，,]?\s*", "", fragment)
+    fragment = re.sub(r"^(?:目前发现|目前|现在)\s*", "", fragment)
+    fragment = TRAILING_EXPLANATION_RE.sub("", fragment)
+    fragment = fragment.strip(" \t，,、:：；;。.!！?？")
+    return re.sub(r"\s+", " ", fragment)
+
+
+def _looks_explanatory(fragment: str) -> bool:
+    return fragment.startswith(EXPLANATORY_PREFIXES) or any(noise in fragment for noise in NOISE_FRAGMENTS)
+
+
+def _score_fragment(fragment: str, index: int) -> float:
+    """给分句打分：优先动作、业务对象和靠前的核心描述。"""
+    score = 0.0
+    has_action = any(word in fragment for word in ACTION_WORDS)
+    if has_action:
+        score += 4
+
+    business_hits = sum(1 for word in BUSINESS_WORDS if word in fragment)
+    score += min(business_hits, 4) * 0.75
+
+    if 8 <= len(fragment) <= 36:
+        score += 2
+    elif len(fragment) > 52:
+        score -= 2
+    elif len(fragment) < 6:
+        score += 0.5 if has_action else -3
+
+    if index == 0:
+        score += 1.5
+    if _looks_explanatory(fragment):
+        score -= 6
+    if fragment in {"相关功能", "详细需求", "具体见文档"}:
+        score -= 6
+    return score
+
+
+def _heading_title(text: str) -> str | None:
+    """把「借阅申请单版式调整：」这种引导句直接作为标题。"""
+    head, separator, tail = text.partition("：")
+    if not separator:
+        head, separator, tail = text.partition(":")
+    if not separator:
+        return None
+
+    head = _clean_fragment(head)
+    if any(mark in head for mark in "。！？!?"):
+        return None
+    if len(head) > MAX_TITLE_LENGTH:
+        head = _compact_long_title(head)
+    tail = tail.lstrip()
+    if len(head) < MIN_TITLE_LENGTH or _looks_explanatory(head):
+        return None
+    if tail.startswith(("①", "②", "③", "④", "⑤", "1、", "2、", "3、")):
+        return head
+    if any(word in head for word in ACTION_WORDS) and len(head) <= TITLE_TARGET_LENGTH:
+        return head
+    return None
+
+
+def _split_clauses(text: str) -> list[str]:
+    """按逗号 / 分号拆句，但不切括号、书名号和引号里的内容。"""
+    clauses: list[str] = []
+    current: list[str] = []
+    stack: list[str] = []
+    quote: str | None = None
+    pairs = {"）": "（", ")": "(", "】": "【", "》": "《", "]": "["}
+    quotes = {"“": "”", "‘": "’"}
+
+    for char in text:
+        if quote:
+            current.append(char)
+            if char == quote:
+                quote = None
+            continue
+        if char in quotes:
+            quote = quotes[char]
+            current.append(char)
+            continue
+        if char in "（(【[《":
+            stack.append(char)
+            current.append(char)
+            continue
+        if char in pairs and stack and stack[-1] == pairs[char]:
+            stack.pop()
+            current.append(char)
+            continue
+        if char in "，,；;" and not stack:
+            clause = "".join(current).strip()
+            if clause:
+                clauses.append(clause)
+            current = []
+            continue
+        current.append(char)
+
+    clause = "".join(current).strip()
+    if clause:
+        clauses.append(clause)
+    return clauses
+
+
+def _candidate_fragments(text: str) -> list[str]:
+    """按句号和逗号拆成候选分句；只取前几段，避免把备注和工时说明带进来。"""
+    fragments: list[str] = []
+    for sentence in SENTENCE_SPLIT_RE.split(text):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        for fragment in _split_clauses(sentence):
+            fragment = _clean_fragment(fragment)
+            if len(fragment) >= 4:
+                fragments.append(fragment)
+        if len(fragments) >= 10:
+            break
+    return fragments
+
+
+def _compact_long_title(text: str) -> str:
+    """长标题优先保留核心分句，并去掉冗长的补充说明。"""
+    text = LONG_PARENTHETICAL_RE.sub("", text)
+    text = re.sub(r"[，,；;]+", "，", text).strip(" ，,；;：:")
+    return text
+
+
 def make_title(text: str) -> str:
-    """从条目的整段正文里取一句能当标题的话。"""
-    # 先去元信息块，再去（N天）这类工时标注，最后去编号前缀
-    stripped = META_BLOCK_RE.sub(lambda m: "" if any(hint in m.group(0) for hint in META_HINTS) else m.group(0), text)
-    stripped = strip_days(stripped)
-    stripped = re.sub(r"^\s*\d+\s*[、.．)]\s*", "", stripped).strip()
+    """用确定性规则汇总标题：提取「动作 + 对象 + 关键约束」。
 
-    # 结尾的书名号引用（《某某需求文档.docx》）不进标题；但只在摘掉之后还剩得下东西时才摘。
-    # 注意这里只处理《》，【】里可能是正文（"①【分类编码等于…】"），摘掉就只剩个序号了。
-    without_reference = re.sub(r"《[^》]{0,80}》\s*$", "", stripped).strip()
-    if len(without_reference) >= 6:
-        stripped = without_reference
+    这里不做生成式改写，也不依赖分词模型。规则先找引导句，再从分句里挑
+    含业务动作和高价值对象的片段；这样即使原文很长，标题也会落在核心语义上，
+    而不是机械截断。完整原话仍保存在 description / raw_text 中。
+    """
+    stripped = _strip_title_noise(clean_inline(text))
+    if not stripped:
+        return "未命名记录"
 
-    head = re.split(r"[。！？!?\n]", stripped, maxsplit=1)[0].strip()
-    head = head.strip(" ，,、:：;；")
-    if len(head) > 100:
-        head = head[:97] + "…"
-    return head or clean_inline(text)[:100] or "未命名记录"
+    if heading := _heading_title(stripped):
+        if len(heading) <= MAX_TITLE_LENGTH:
+            return heading
+
+    fragments = _candidate_fragments(stripped)
+    if not fragments:
+        fallback = _compact_long_title(stripped)
+        return fallback[:MAX_TITLE_LENGTH].rstrip() or "未命名记录"
+
+    # 短句本身已经足够表达一件事时，保留完整语义，只去掉末尾的“详见文档”等说明。
+    first_sentence = SENTENCE_SPLIT_RE.split(stripped, maxsplit=1)[0].strip()
+    first_sentence = _clean_fragment(first_sentence)
+    if MIN_TITLE_LENGTH <= len(first_sentence) <= MAX_TITLE_LENGTH and not _looks_explanatory(first_sentence):
+        return first_sentence
+
+    selected: list[tuple[int, str]] = []
+    used_length = 0
+
+    # 先保住正文里的第一个有效分句，避免标题只剩后半句而丢掉主语。
+    lead_index = next(
+        (
+            index
+            for index, fragment in enumerate(fragments)
+            if len(fragment) >= 4 and not _looks_explanatory(fragment)
+        ),
+        None,
+    )
+    if lead_index is not None:
+        lead = fragments[lead_index]
+        if len(lead) > MAX_TITLE_LENGTH:
+            lead = _compact_long_title(lead)
+        selected.append((lead_index, lead))
+        used_length = len(lead)
+
+    # 后续按原文顺序补分句：标题要读得连贯，不能为了关键词分高就跨句拼接。
+    for index, fragment in enumerate(fragments):
+        if any(index == selected_index for selected_index, _ in selected):
+            continue
+        if _score_fragment(fragment, index) < 2.5 or _looks_explanatory(fragment):
+            continue
+        if len(fragment) > MAX_TITLE_LENGTH:
+            fragment = _compact_long_title(fragment)
+        separator_length = 1 if selected else 0
+        if used_length + separator_length + len(fragment) > MAX_TITLE_LENGTH:
+            continue
+        selected.append((index, fragment))
+        used_length += separator_length + len(fragment)
+        if len(selected) == 4 or used_length >= TITLE_TARGET_LENGTH:
+            break
+
+    selected.sort(key=lambda item: item[0])
+    title = "，".join(fragment for _, fragment in selected).strip(" ，,；;：:")
+    if not title:
+        title = _compact_long_title(first_sentence)
+
+    if len(title) > MAX_TITLE_LENGTH:
+        title = title[: MAX_TITLE_LENGTH - 1].rstrip(" ，,；;：:") + "…"
+    return title or "未命名记录"
 
 
 def parse_markdown(text: str, filename: str = "") -> tuple[list[ParsedEntry], list[str]]:
     """解析 Markdown / 纯文本。返回 (条目, 整份文件级别的提示)。"""
     entries: list[ParsedEntry] = []
     warnings: list[str] = []
+    image_count = count_image_refs(text)
 
     group: dict | None = None
     section: str | None = None
@@ -178,6 +500,9 @@ def parse_markdown(text: str, filename: str = "") -> tuple[list[ParsedEntry], li
         if not line.strip():
             continue
         if IMAGE_HTML_RE.search(line) or IMAGE_MD_RE.search(line):
+            marker = clean_inline(line.strip())
+            if marker:
+                current["body"].append(marker)
             current["raw"].append(line.strip())
             continue
         current["body"].append(line.strip())
@@ -187,6 +512,11 @@ def parse_markdown(text: str, filename: str = "") -> tuple[list[ParsedEntry], li
 
     if not entries:
         warnings.append("没有解析出条目：请确认文件里有 `## 日期` 分组和 `- [x] 条目` 这样的结构。")
+    if image_count:
+        warnings.append(
+            f"文档引用了 {image_count} 张图片。Markdown 只保存图片路径，图片文件没有随文档一起上传；"
+            "导入后请在记录详情里补充附件。"
+        )
     return entries, warnings
 
 
@@ -221,7 +551,8 @@ def _to_entry(data: dict, body: str, group: dict | None, section: str | None) ->
         warning = f"分组标题上写的是「报{group_days}天工时」，确认这笔挂到这条还是组内分摊"
 
     return ParsedEntry(
-        title=make_title(cleaned),
+        # 标题要看到换行和代码块边界；description 才压成一段完整原话。
+        title=make_title(body),
         description=cleaned or None,
         source=meta.get("source") or section,
         raw_text="\n".join(data["raw"]) or cleaned,

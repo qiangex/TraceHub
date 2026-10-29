@@ -60,13 +60,13 @@ async function summarize() {
 </script>
 
 <template>
-  <section class="card-pad">
+  <section class="record-panel__section">
     <div class="mb-12px flex items-center justify-between gap-12px">
       <div class="flex items-baseline gap-8px">
         <h3 class="m-0 text-14px font-600 text-ink">跟进记录</h3>
         <span class="text-12px tabular-nums text-muted">{{ safeLogs.length }} 条</span>
       </div>
-      <NButton size="small" secondary :loading="summarizing" @click="summarize">
+      <NButton size="small" type="primary" secondary :loading="summarizing" @click="summarize">
         <template #icon><SvgIcon icon="mdi:creation-outline" /></template>
         AI 总结
       </NButton>

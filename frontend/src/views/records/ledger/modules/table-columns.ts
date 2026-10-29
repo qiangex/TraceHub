@@ -62,19 +62,16 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       sorter: true,
       sortOrder: actions.sortOrderOf('title'),
       render: row =>
-        h('div', { class: 'flex flex-wrap items-baseline gap-8px' }, [
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'cursor-pointer bg-transparent p-0 text-left text-14px text-ink hover:text-primary',
-              title: '查看详情',
-              onClick: () => actions.onOpen(row)
-            },
-            row.title
-          ),
-          ...row.tags.map(tag => h('span', { class: 'text-12px', style: { color: tag.color } }, `#${tag.name}`))
-        ])
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'cursor-pointer bg-transparent p-0 text-left text-14px text-ink hover:text-primary',
+            title: '查看详情',
+            onClick: () => actions.onOpen(row)
+          },
+          row.title
+        )
     },
     {
       title: '类型',

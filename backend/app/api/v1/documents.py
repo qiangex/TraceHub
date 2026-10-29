@@ -12,11 +12,20 @@ from app.models import User
 from app.schemas.document import (
     DocumentCommitRequest,
     DocumentCommitResult,
+    DocumentOptions,
     DocumentParseResult,
 )
-from app.services.documents import commit_entries, parse_document
+from app.services.documents import commit_entries, get_document_options, parse_document
 
 router = APIRouter(prefix="/documents", tags=["文档导入"])
+
+
+@router.get("/options", response_model=DocumentOptions, summary="文档导入能力与限制")
+def document_options(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("records_ledger"))],
+) -> DocumentOptions:
+    return get_document_options(db)
 
 
 @router.post("/parse", response_model=DocumentParseResult, summary="上传文档并解析成记录草稿")

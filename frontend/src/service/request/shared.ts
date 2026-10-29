@@ -63,7 +63,7 @@ export function getBackendMessage(data: unknown): string {
 }
 
 /**
- * 把筛选对象转成查询参数：空值丢掉，数组交给 request 的序列化器展开成重复参数。
+ * 把筛选对象转成查询参数：空值丢掉，保留 false，数组交给 request 的序列化器展开成重复参数。
  *
  * 台账的筛选条件基本都走这里，避免手写一堆 `if`。
  */
@@ -80,10 +80,6 @@ export function toQueryParams(input: object): Record<string, unknown> {
         params[key] = value;
       }
 
-      return;
-    }
-
-    if (value === false) {
       return;
     }
 

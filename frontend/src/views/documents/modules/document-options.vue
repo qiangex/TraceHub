@@ -1,13 +1,22 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useMetaStore } from '@/store/modules/meta';
 
 defineOptions({
   name: 'DocumentOptions'
 });
 
-defineProps<{
-  llmAvailable: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    phase?: 'parse' | 'commit';
+    llmAvailable: boolean | null;
+    optionsLoading?: boolean;
+  }>(),
+  {
+    phase: 'parse',
+    optionsLoading: false
+  }
+);
 
 const metaStore = useMetaStore();
 
@@ -16,21 +25,60 @@ const projectId = defineModel<number | null>('projectId', { required: true });
 const assigneeId = defineModel<number | null>('assigneeId', { required: true });
 const createWorklogs = defineModel<boolean>('createWorklogs', { required: true });
 
-const modeOptions = [
-  { label: '自动（先规则，切不动用大模型）', value: 'auto' as const },
+const modeOptions = computed(() => [
+  {
+    label: props.llmAvailable === false ? '自动（仅内置规则）' : '自动（规则 + 大模型）',
+    value: 'auto' as const
+  },
   { label: '只用内置规则', value: 'rule' as const },
-  { label: '直接用大模型', value: 'ai' as const }
-];
+  {
+    label: props.llmAvailable === false ? '大模型（当前未配置）' : '直接用大模型',
+    value: 'ai' as const,
+    disabled: props.llmAvailable === false
+  }
+]);
+
+const llmState = computed<{ label: string; type: 'default' | 'success' | 'warning' }>(() => {
+  if (props.optionsLoading && props.llmAvailable === null) return { label: '检测中', type: 'default' };
+  if (props.llmAvailable === false) return { label: '仅规则可用', type: 'warning' };
+  if (props.llmAvailable === true) return { label: '大模型已就绪', type: 'success' };
+
+  return { label: '能力未知', type: 'default' };
+});
+
+const llmHint = computed(() => {
+  if (props.optionsLoading && props.llmAvailable === null) {
+    return '正在读取服务端解析能力，内置规则始终可用。';
+  }
+  if (props.llmAvailable === false) {
+    return '当前只启用内置规则。结构清晰的 Markdown、Word 和 Excel 解析最稳。';
+  }
+  if (props.llmAvailable === true) {
+    return '自动模式先用规则，切不出条目时才调用大模型，避免不必要的调用成本。';
+  }
+
+  return '解析能力会在上传前自动检测，不影响先选择文件。';
+});
 </script>
 
 <template>
-  <aside class="card-pad w-full shrink-0 lg:w-260px">
+  <aside v-if="phase === 'parse'" class="card-pad w-full shrink-0 lg:w-260px">
+    <header class="mb-16px flex items-start gap-10px">
+      <span class="grid h-30px w-30px shrink-0 place-items-center rd-8px bg-primary-soft text-16px text-primary">
+        <SvgIcon icon="mdi:tune-variant" />
+      </span>
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-6px">
+          <h2 class="m-0 text-13px font-600 text-ink">解析设置</h2>
+          <NTag size="small" :bordered="false" :type="llmState.type">{{ llmState.label }}</NTag>
+        </div>
+        <p class="mt-3px mb-0 text-11px leading-relaxed text-muted">设置只影响本次导入，之后仍能在台账修改。</p>
+      </div>
+    </header>
+
     <label class="field-label">解析方式</label>
     <NSelect v-model:value="mode" class="w-full" :options="modeOptions" />
-    <p class="mt-8px mb-0 text-11px leading-relaxed text-muted">
-      需求文档不一定有固定格式。内置规则先上，切不动再交给大模型；
-      <span class="font-600">{{ llmAvailable ? '当前已接入大模型。' : '当前未配置大模型，只有规则可用。' }}</span>
-    </p>
+    <p class="mt-8px mb-0 text-11px leading-relaxed text-muted">{{ llmHint }}</p>
 
     <div class="my-16px h-1px bg-line" />
 
@@ -39,24 +87,71 @@ const modeOptions = [
       v-model:value="projectId"
       class="w-full"
       :options="metaStore.projectOptions"
-      placeholder="条目自己带项目时以条目为准"
+      placeholder="条目自带项目时以条目为准"
+      filterable
       clearable
     />
 
     <div class="my-16px h-1px bg-line" />
 
     <label class="field-label">默认负责人</label>
-    <NSelect v-model:value="assigneeId" class="w-full" :options="metaStore.userOptions" placeholder="不指定" clearable />
+    <NSelect
+      v-model:value="assigneeId"
+      class="w-full"
+      :options="metaStore.userOptions"
+      placeholder="不指定"
+      filterable
+      clearable
+    />
 
     <div class="my-16px h-1px bg-line" />
 
-    <label class="flex cursor-pointer items-center gap-8px text-13px text-ink">
+    <div class="flex items-center justify-between gap-12px">
+      <div>
+        <p class="m-0 text-13px font-500 text-ink">按人天同时记工时</p>
+        <p class="mt-4px mb-0 text-11px leading-relaxed text-muted">识别到「N天」时顺带生成报工。</p>
+      </div>
       <NSwitch v-model:value="createWorklogs" size="small" />
-      按人天同时记工时
-    </label>
-    <p class="mt-8px mb-0 text-11px leading-relaxed text-muted">
-      文档里写了「N天」的条目会顺手记一笔报工，方便后面直接做工时上报。
-    </p>
+    </div>
+  </aside>
+
+  <aside v-else class="card px-16px py-14px">
+    <div class="flex flex-wrap items-end gap-x-16px gap-y-12px">
+      <div class="min-w-180px flex-1">
+        <div class="mb-6px flex items-center gap-7px">
+          <SvgIcon icon="mdi:archive-arrow-down-outline" class="text-15px text-primary" />
+          <span class="text-13px font-600 text-ink">本次入库设置</span>
+        </div>
+        <p class="m-0 text-11px leading-relaxed text-muted">条目自己带项目的优先；这里只做兜底。</p>
+      </div>
+
+      <div class="w-220px max-sm:w-full">
+        <label class="field-label">默认项目</label>
+        <NSelect
+          v-model:value="projectId"
+          :options="metaStore.projectOptions"
+          placeholder="未归类"
+          filterable
+          clearable
+        />
+      </div>
+
+      <div class="w-180px max-sm:w-full">
+        <label class="field-label">默认负责人</label>
+        <NSelect
+          v-model:value="assigneeId"
+          :options="metaStore.userOptions"
+          placeholder="不指定"
+          filterable
+          clearable
+        />
+      </div>
+
+      <label class="flex h-34px cursor-pointer items-center gap-8px text-12px text-ink">
+        <NSwitch v-model:value="createWorklogs" size="small" />
+        同时记工时
+      </label>
+    </div>
   </aside>
 </template>
 

@@ -17,6 +17,25 @@ MISSING_DEP_HINT = "服务端没有安装 {package}，暂时无法解析 {ext} �
 
 # 只有序号、没有正文的段落（①②、3、）——是排版残留，不该变成一条记录
 MARKER_ONLY_RE = re.compile(r"^\s*(?:[①-⑳]|\d{1,2})\s*[、.．,)）]?\s*$")
+ENUMERATOR_RE = re.compile(r"^\s*(?:[①-⑳]|\d{1,2}\s*[、.．)）])\s*")
+EXAMPLE_RE = re.compile(r"^\s*(?:例如|比如)[：:]?")
+NEW_ITEM_PREFIXES = (
+    "修改",
+    "新增",
+    "增加",
+    "删除",
+    "去掉",
+    "调整",
+    "优化",
+    "修复",
+    "解决",
+    "支持",
+    "实现",
+    "提供",
+    "统一",
+    "记录",
+    "根据",
+)
 
 
 def docx_lines(source: bytes) -> list[str]:
@@ -34,7 +53,11 @@ def docx_lines(source: bytes) -> list[str]:
 
 
 def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
-    """解析 .docx：段落即候选条目，短的、没有人天的段落当分组标题。"""
+    """解析 .docx，并把「例如 / ①② / 冒号后的说明」并回所属条目。
+
+    Word 里的一个需求经常被拆成多个段落：标题行、例如、枚举子项、补充说明。
+    如果逐段建记录，就会把一个需求拆成五六条；这里先做结构归并，再生成草稿。
+    """
     try:
         lines = docx_lines(source)
     except ImportError:
@@ -44,37 +67,90 @@ def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
 
     entries: list[ParsedEntry] = []
     group: str | None = None
-    for raw in lines:
-        text = clean_inline(raw)
-        if not text:
-            continue
-        if MARKER_ONLY_RE.match(text):
+    current: dict | None = None
+    cleaned_lines = [clean_inline(raw) for raw in lines]
+
+    def flush() -> None:
+        nonlocal current
+        if current is None:
+            return
+        content = "\n".join(current["lines"]).strip()
+        if content:
+            days = current["days"]
+            entries.append(
+                ParsedEntry(
+                    title=make_title(content),
+                    description=content,
+                    raw_text=content,
+                    status=ItemStatus.PENDING,
+                    estimated_days=days,
+                    days=days,
+                    group=group,
+                    matched=["docx", "days"] if days is not None else ["docx"],
+                    confidence=0.6 if days is not None else 0.4,
+                    warning=None if days is not None else "没识别到人天，需要手工补估点",
+                )
+            )
+        current = None
+
+    for index, text in enumerate(cleaned_lines):
+        if not text or MARKER_ONLY_RE.match(text):
             continue
 
+        next_text = next((line for line in cleaned_lines[index + 1 :] if line), "")
         days = extract_days(text)
-        if days is None and len(text) <= 20 and _looks_like_heading(text.strip()):
+        if _looks_like_group_heading(text, next_text, days):
+            flush()
             group = text.strip("：: ")
             continue
 
-        entries.append(
-            ParsedEntry(
-                title=make_title(text),
-                description=text,
-                raw_text=text,
-                status=ItemStatus.PENDING,
-                estimated_days=days,
-                days=days,
-                group=group,
-                matched=["docx", "days"] if days is not None else ["docx"],
-                confidence=0.6 if days is not None else 0.4,
-                warning=None if days is not None else "没识别到人天，需要手工补估点",
-            )
-        )
+        is_example = bool(EXAMPLE_RE.match(text))
+        is_enumerator = bool(ENUMERATOR_RE.match(text))
+        starts_new_item = any(text.startswith(prefix) for prefix in NEW_ITEM_PREFIXES)
+        intro_open = current is not None and current["intro_open"]
+        enumerating = current is not None and current["enumerating"]
+
+        attach = False
+        if current is not None:
+            if is_example:
+                attach = True
+            elif intro_open and not text.endswith(("：", ":")):
+                attach = True
+            elif days is None and enumerating and (is_enumerator or not starts_new_item):
+                attach = True
+
+        if not attach:
+            flush()
+            current = {"lines": [text], "days": days, "intro_open": False, "enumerating": False}
+        else:
+            current["lines"].append(text)
+            if days is not None and current["days"] is None:
+                current["days"] = days
+
+        if current is not None:
+            current["intro_open"] = text.endswith(("：", ":"))
+            current["enumerating"] = current["enumerating"] or is_enumerator or is_example
+
+    flush()
 
     warnings: list[str] = []
     if not entries:
         warnings.append("这个 Word 里没读到可识别的条目，确认一下正文是不是放在了文本框或图片里。")
     return entries, warnings
+
+
+def _looks_like_group_heading(text: str, next_text: str, days: float | None) -> bool:
+    """识别「新增需求」这类分组，而不是把冒号引导的需求标题当成分组。"""
+    if days is not None or len(text) > 24 or not _looks_like_heading(text.strip()):
+        return False
+    plain = text.strip("：: ")
+    if EXAMPLE_RE.match(plain) or ENUMERATOR_RE.match(plain):
+        return False
+    if len(plain) > 6 and any(plain.startswith(prefix) for prefix in NEW_ITEM_PREFIXES):
+        return False
+    if text.endswith(("：", ":")) and ENUMERATOR_RE.match(next_text):
+        return False
+    return True
 
 
 def _looks_like_heading(text: str) -> bool:

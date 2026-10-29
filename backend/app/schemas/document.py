@@ -39,6 +39,15 @@ class ParsedEntry(BaseModel):
     selected: bool = Field(default=True, description="前端默认是否勾选")
 
 
+class DocumentOptions(BaseModel):
+    """上传前需要知道的解析能力和文件限制。"""
+
+    llm_available: bool
+    max_upload_mb: int
+    supported_extensions: list[str]
+    legacy_extensions: dict[str, str]
+
+
 class DocumentParseResult(BaseModel):
     filename: str
     file_type: str = Field(description="md / txt / docx / xlsx")

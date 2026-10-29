@@ -56,12 +56,13 @@ class StatusChangeRequest(BaseModel):
 class ItemBatchRequest(BaseModel):
     """批量操作请求。
 
-    只支持台账里真正会批量做的三件事：改状态、改负责人、加减标签。
+    只支持台账里真正会批量做的四件事：改状态、改项目、改负责人、加减标签。
     不做通用批处理——那会变成另一个产品。
     """
 
     ids: list[int] = Field(min_length=1, max_length=200, description="要操作的记录 ID")
     status: ItemStatus | None = Field(default=None, description="批量改状态")
+    project_id: int | None = Field(default=None, description="批量调整到某个项目")
     assignee_id: int | None = Field(default=None, description="批量指派给某人")
     clear_assignee: bool = Field(default=False, description="清空负责人，和 assignee_id 互斥")
     add_tag_ids: list[int] = Field(default_factory=list, description="批量加标签")
@@ -72,6 +73,7 @@ class ItemBatchRequest(BaseModel):
         if not any(
             [
                 self.status,
+                self.project_id,
                 self.assignee_id,
                 self.clear_assignee,
                 self.add_tag_ids,
@@ -87,6 +89,17 @@ class ItemBatchRequest(BaseModel):
 class ItemBatchResult(BaseModel):
     updated: int = Field(description="实际改动的记录数")
     missing: list[int] = Field(default_factory=list, description="不存在的记录 ID")
+
+
+class ItemBatchDeleteRequest(BaseModel):
+    """批量软删除请求。"""
+
+    ids: list[int] = Field(min_length=1, max_length=200, description="要删除的记录 ID")
+
+
+class ItemBatchDeleteResult(BaseModel):
+    deleted: int = Field(description="实际移入回收站的记录数")
+    missing: list[int] = Field(default_factory=list, description="不存在或无权访问的记录 ID")
 
 
 class ItemBrief(BaseModel):

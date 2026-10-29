@@ -154,11 +154,12 @@ async function copyReport() {
   window.$message?.error('复制失败，浏览器没有授予剪贴板权限');
 }
 
-watch([days, projectId], load);
+watch([days, projectId], () => {
+  report.value = null;
+});
 
 onMounted(() => {
   metaStore.load();
-  load();
 });
 </script>
 
@@ -194,8 +195,10 @@ onMounted(() => {
                   :aria-busy="loading"
                   @click="load"
                 >
-                  <SvgIcon :icon="loading ? 'mdi:loading' : 'mdi:refresh'" />
-                  {{ loading ? '生成中' : '重新生成' }}
+                  <SvgIcon
+                    :icon="loading ? 'mdi:loading' : report ? 'mdi:refresh' : 'mdi:play-circle-outline'"
+                  />
+                  {{ loading ? '生成中' : report ? '重新生成' : '生成周报' }}
                 </button>
               </div>
             </div>
@@ -224,6 +227,7 @@ onMounted(() => {
                 class="report-range"
                 :class="{ 'report-range--active': days === range.days }"
                 :aria-selected="days === range.days"
+                :disabled="loading"
                 @click="days = range.days"
               >
                 <strong>{{ range.days }}</strong>
@@ -242,6 +246,7 @@ onMounted(() => {
               size="small"
               :options="metaStore.projectOptions"
               placeholder="全部项目"
+              :disabled="loading"
               clearable
             />
           </div>
@@ -267,8 +272,14 @@ onMounted(() => {
               <MarkdownBlock :source="report.text" />
             </div>
             <div v-else class="report-empty">
-              <span>正在整理本期简报</span>
-              <p>汇总台账、工时和代码活动后，正文会出现在这里。</p>
+              <span>{{ loading ? '正在整理本期简报' : '本期简报尚未生成' }}</span>
+              <p>
+                {{
+                  loading
+                    ? '正在汇总台账、工时和代码活动，请稍候。'
+                    : '选择报告周期和项目范围后，点击“生成周报”开始汇总。'
+                }}
+              </p>
             </div>
 
             <footer class="report-lead__note">

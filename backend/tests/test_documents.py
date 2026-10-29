@@ -4,6 +4,7 @@ import io
 
 PARSE_API = "/api/v1/documents/parse"
 COMMIT_API = "/api/v1/documents/commit"
+OPTIONS_API = "/api/v1/documents/options"
 
 # 结构和真实的 0001_CDAS记录反馈的问题.md 一致：日期分组 + 勾选条目 + 尾巴上的元信息
 SAMPLE_MD = """# 1、问题记录
@@ -35,6 +36,17 @@ def _upload(client, headers, content: bytes, filename: str, **params):
         params=params,
         headers=headers,
     )
+
+
+def test_document_options(client, auth_headers):
+    response = client.get(OPTIONS_API, headers=auth_headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["max_upload_mb"] > 0
+    assert ".docx" in body["supported_extensions"]
+    assert body["legacy_extensions"][".doc"] == ".docx"
+    assert isinstance(body["llm_available"], bool)
 
 
 def test_parse_markdown_structure(client, auth_headers):
@@ -72,6 +84,53 @@ def test_parse_markdown_structure(client, auth_headers):
     assert third["warning"]
 
 
+def test_markdown_title_uses_semantic_excerpt_not_truncation(client, auth_headers):
+    rename = (
+        "修改档案利用方式的中文名称（系统所有位置，包括但不限于两类借阅申请单、借阅台账、"
+        "借阅办理、待归还台账、流程条件配置等所有出现过利用方式的地方）：浏览改为【在线浏览】，"
+        "下载改为【文件下载】，原件改为【实体借出】。"
+    )
+    detect = (
+        "在普通用户发起借阅申请单时，以及档案管理员将文件目录挂接到无文件目录借阅申请单中时，"
+        "用户点击“提交”或“有资源，提交审批”时，系统自动进行借阅密级检测，"
+        "检测单据密级和所有使用人密级情况。"
+    )
+    content = f"""# 问题记录
+
+## 2026-10-15 周四
+
+- [x] {rename}
+- [ ] {detect}
+"""
+    response = _upload(client, auth_headers, content.encode("utf-8"), "借阅需求.md")
+    assert response.status_code == 200, response.text
+    titles = [entry["title"] for entry in response.json()["entries"]]
+
+    assert titles == [
+        "修改档案利用方式的中文名称",
+        (
+            "在普通用户发起借阅申请单时，以及档案管理员将文件目录挂接到无文件目录借阅申请单中时，"
+            "系统自动进行借阅密级检测"
+        ),
+    ]
+    assert all(len(title) <= 60 for title in titles)
+
+
+def test_markdown_image_is_kept_as_visible_placeholder(client, auth_headers):
+    content = """## 2026-10-15 周四
+
+- [x] 归档审核，数据移动，详细需求见图片描述
+
+  ![归档审核数据移动](/Users/demo/typora/归档审核.jpg)
+"""
+    response = _upload(client, auth_headers, content.encode("utf-8"), "带图片.md")
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["entries"][0]["description"].endswith("[图片：归档审核数据移动]")
+    assert any("1 张图片" in warning for warning in body["warnings"])
+
+
 def test_parse_rejects_old_and_unknown_formats(client, auth_headers):
     legacy = _upload(client, auth_headers, b"\xd0\xcf\x11\xe0", "接口规范.doc")
     assert legacy.status_code == 400
@@ -90,6 +149,9 @@ def test_parse_docx(client, auth_headers):
     document.add_paragraph("借阅台账模块增加“查阅时间”、“查阅人”字段 【3天】")
     document.add_paragraph("借阅申请单版式调整：")
     document.add_paragraph("①无文件目录借阅申请单不显示并且不用填写“档案门类”。")
+    document.add_paragraph("②借阅申请单在“使用人”旁边增加密级提示。")
+    document.add_paragraph("借阅申请单使用人下方增加默认使用人说明。")
+    document.add_paragraph("修改院本部档案系统首页表述。")
     buffer = io.BytesIO()
     document.save(buffer)
 
@@ -103,6 +165,12 @@ def test_parse_docx(client, auth_headers):
     # 短标题当分组，不生成条目
     assert "新增需求" not in titles
     assert any(entry["group"] == "新增需求" for entry in body["entries"])
+    # ① / ② / 无序号说明并进同一个版式调整需求，不拆成多条
+    style_entry = next(entry for entry in body["entries"] if entry["title"] == "借阅申请单版式调整")
+    assert "①" in style_entry["description"]
+    assert "②" in style_entry["description"]
+    assert "默认使用人说明" in style_entry["description"]
+    assert "修改院本部档案系统首页表述" in titles
 
 
 def test_parse_xlsx(client, auth_headers):

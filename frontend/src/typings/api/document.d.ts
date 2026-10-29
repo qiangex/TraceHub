@@ -37,6 +37,13 @@ declare namespace Api {
       selected: boolean;
     }
 
+    interface Options {
+      llm_available: boolean;
+      max_upload_mb: number;
+      supported_extensions: string[];
+      legacy_extensions: Record<string, string>;
+    }
+
     interface ParseResult {
       filename: string;
       file_type: string;

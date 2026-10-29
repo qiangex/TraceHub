@@ -107,6 +107,7 @@ declare namespace Api {
     interface BatchPayload {
       ids: number[];
       status?: Status;
+      project_id?: number;
       assignee_id?: number;
       clear_assignee?: boolean;
       add_tag_ids?: number[];
@@ -115,6 +116,15 @@ declare namespace Api {
 
     interface BatchResult {
       updated: number;
+      missing: number[];
+    }
+
+    interface BatchDeletePayload {
+      ids: number[];
+    }
+
+    interface BatchDeleteResult {
+      deleted: number;
       missing: number[];
     }
 

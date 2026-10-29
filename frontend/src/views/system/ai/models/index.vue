@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import type { FlatResponseData } from '@sa/axios';
-import {
-  deleteAiProvider,
-  fetchAiProviders,
-  fetchAiProviderModels,
-  setAiProviderDefault,
-  setAiProviderFallback
-} from '@/service/api';
+import { deleteAiProvider, fetchAiProviders } from '@/service/api';
 import { useAuth } from '@/hooks/business/auth';
 import { useNaiveTable } from '@/hooks/common/table';
+import { useAppStore } from '@/store/modules/app';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { createProviderColumns } from '../modules/table-columns';
 import ProviderFormDialog from '../modules/provider-form-dialog.vue';
-import ProviderTestDialog from '../modules/provider-test-dialog.vue';
 
 /**
  * AI 能力 → 模型配置。
@@ -21,18 +15,16 @@ import ProviderTestDialog from '../modules/provider-test-dialog.vue';
  * 全局只维护一个默认和一个备用模型；业务调用由后端按"默认 → 备用 → 环境变量"降级。
  */
 const { hasAuth } = useAuth();
+const appStore = useAppStore();
 const refreshing = ref(false);
 const formVisible = ref(false);
 const editing = ref<Api.Ai.Provider | null>(null);
-const testVisible = ref(false);
-const testProvider = ref<Api.Ai.Provider | null>(null);
-const testMode = ref<'connection' | 'chat'>('connection');
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 
 const canAdd = computed(() => hasAuth('ai:provider:add'));
 const canEdit = computed(() => hasAuth('ai:provider:edit'));
 const canRemove = computed(() => hasAuth('ai:provider:remove'));
-const canTest = computed(() => hasAuth('ai:provider:test'));
+const canPullModels = computed(() => hasAuth('ai:provider:test'));
 
 const { columns, data, loading, getData } = useNaiveTable<
   FlatResponseData<unknown, Api.Ai.Provider[]>,
@@ -46,14 +38,9 @@ const { columns, data, loading, getData } = useNaiveTable<
       rowNumberOf: index => index + 1,
       canEdit: canEdit.value,
       canRemove: canRemove.value,
-      canTest: canTest.value,
+      fixedActions: !appStore.isMobile,
       onEdit: openEdit,
-      onRemove: remove,
-      onSetDefault: setDefault,
-      onSetFallback: setFallback,
-      onPullModels: pullModels,
-      onTestConnection: provider => openTest(provider, 'connection'),
-      onTestChat: provider => openTest(provider, 'chat')
+      onRemove: remove
     })
 });
 
@@ -82,52 +69,6 @@ function openCreate() {
 function openEdit(provider: Api.Ai.Provider) {
   editing.value = provider;
   formVisible.value = true;
-}
-
-function openTest(provider: Api.Ai.Provider, mode: 'connection' | 'chat') {
-  testProvider.value = provider;
-  testMode.value = mode;
-  testVisible.value = true;
-}
-
-function setDefault(provider: Api.Ai.Provider) {
-  confirmRoleChange(provider, 'default');
-}
-
-function setFallback(provider: Api.Ai.Provider) {
-  confirmRoleChange(provider, 'fallback');
-}
-
-function confirmRoleChange(provider: Api.Ai.Provider, role: 'default' | 'fallback') {
-  const label = role === 'default' ? '默认模型' : '备用模型';
-  window.$dialog?.warning({
-    title: `设为${label}`,
-    content: `确认把「${provider.name}」设为${label}？同一角色只会保留这一个配置。`,
-    positiveText: '确认设置',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      const { error } =
-        role === 'default' ? await setAiProviderDefault(provider.id) : await setAiProviderFallback(provider.id);
-      if (error) return;
-      window.$message?.success(`已设为${label}`);
-      await refresh();
-    }
-  });
-}
-
-function pullModels(provider: Api.Ai.Provider) {
-  window.$dialog?.warning({
-    title: '拉取模型列表',
-    content: `确认从「${provider.name}」的 /models 接口同步模型列表？`,
-    positiveText: '开始拉取',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      const { data: result, error } = await fetchAiProviderModels(provider.id);
-      if (error) return;
-      window.$message?.success(`已同步 ${result?.models.length ?? 0} 个模型`);
-      await refresh();
-    }
-  });
 }
 
 function remove(provider: Api.Ai.Provider) {
@@ -228,12 +169,11 @@ onMounted(refresh);
       </div>
     </section>
 
-    <ProviderFormDialog v-model:visible="formVisible" :provider="editing" @saved="refresh" />
-    <ProviderTestDialog
-      v-model:visible="testVisible"
-      :provider="testProvider"
-      :mode="testMode"
-      @completed="refresh"
+    <ProviderFormDialog
+      v-model:visible="formVisible"
+      :provider="editing"
+      :allow-pull-models="canPullModels"
+      @saved="refresh"
     />
   </div>
 </template>

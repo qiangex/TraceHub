@@ -20,10 +20,12 @@ from pathlib import Path
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.data_scope import DataScope
 from app.models import ItemStatus, ItemType, Priority, User, Worklog, WorklogKind
 from app.schemas.document import (
     DocumentCommitRequest,
+    DocumentOptions,
     DocumentParseResult,
     ParsedEntry,
 )
@@ -45,6 +47,17 @@ from app.services.documents.office import (
 MARKDOWN_EXTENSIONS = {".md", ".markdown", ".txt"}
 OLD_EXTENSIONS = {".doc": ".docx", ".xls": ".xlsx"}
 MODES = {"auto", "rule", "ai"}
+SUPPORTED_EXTENSIONS = [".md", ".markdown", ".txt", ".docx", ".xlsx"]
+
+
+def get_document_options(db: Session) -> DocumentOptions:
+    """返回上传页需要的解析能力与格式限制。"""
+    return DocumentOptions(
+        llm_available=llm_available(db),
+        max_upload_mb=settings.max_upload_mb,
+        supported_extensions=SUPPORTED_EXTENSIONS,
+        legacy_extensions=OLD_EXTENSIONS,
+    )
 
 
 def _decode(source: bytes) -> str:
@@ -324,4 +337,4 @@ def commit_entries(
     }
 
 
-__all__ = ["commit_entries", "parse_document"]
+__all__ = ["commit_entries", "get_document_options", "parse_document"]

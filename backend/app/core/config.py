@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     # 单次对话的最大输出 token。设上限是防止生成长文（周报 / 总结）时把同步接口一直挂住，
     # 也避免模型无限输出拖垮超时；留空交给服务端默认。
     ai_max_tokens: int | None = 2048
+    # 调用详情会保存 Prompt 与上游响应，便于像 new-api 一样排查；敏感环境可通过环境变量关闭。
+    ai_log_capture_bodies: bool = True
+    ai_log_body_max_chars: int = 100_000
     # 模型配置里保存的 API Key 用它加密；留空时从 SECRET_KEY 派生，轮换 SECRET_KEY 前请先迁移密钥。
     ai_config_encryption_key: str = ""
 

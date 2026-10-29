@@ -1,7 +1,7 @@
 import { h } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
-import { formatDateTime } from '@/utils/common';
+import { formatCostAmount, formatDateTime, formatLatencySeconds } from '@/utils/common';
 
 const PROVIDER_TYPE_LABELS: Record<Api.Ai.Provider['provider_type'], string> = {
   external: '外部模型',
@@ -39,24 +39,42 @@ export function callTypeLabel(type: Api.Ai.CallLog['call_type']) {
   return CALL_TYPE_LABELS[type] ?? type;
 }
 
+function httpStatusType(status?: number | null): 'success' | 'warning' | 'error' | 'default' {
+  if (status == null) return 'default';
+  if (status >= 500) return 'error';
+  if (status >= 400) return 'warning';
+  return 'success';
+}
+
 interface ProviderActions {
   rowNumberOf: (index: number) => number;
   canEdit: boolean;
   canRemove: boolean;
-  canTest: boolean;
+  fixedActions: boolean;
   onEdit: (row: Api.Ai.Provider) => void;
   onRemove: (row: Api.Ai.Provider) => void;
-  onSetDefault: (row: Api.Ai.Provider) => void;
-  onSetFallback: (row: Api.Ai.Provider) => void;
-  onPullModels: (row: Api.Ai.Provider) => void;
-  onTestConnection: (row: Api.Ai.Provider) => void;
-  onTestChat: (row: Api.Ai.Provider) => void;
 }
 
 function roleLabel(role: Api.Ai.Provider['role']) {
   if (role === 'default') return '默认';
   if (role === 'fallback') return '备用';
   return '未分配';
+}
+
+function actionButton(
+  label: string,
+  icon: string,
+  onClick: () => void,
+  type: 'primary' | 'error' = 'primary'
+) {
+  return h(
+    NButton,
+    { size: 'small', quaternary: true, type, title: label, onClick },
+    {
+      icon: () => h(SvgIcon, { icon }),
+      default: () => label
+    }
+  );
 }
 
 /** 模型配置列表。 */
@@ -139,116 +157,20 @@ export function createProviderColumns(actions: ProviderActions): NaiveUI.TableCo
         )
     },
     {
-      title: '最近测试',
-      key: 'last_test_at',
-      minWidth: 160,
-      align: 'center',
-      titleAlign: 'center',
-      render: row => {
-        if (!row.last_test_at) return h('span', { class: 'text-muted' }, '未测试');
-        return h('div', { class: 'flex flex-col items-center text-11px' }, [
-          h(
-            'span',
-            { class: row.last_test_ok ? 'text-ok' : 'text-danger' },
-            row.last_test_ok ? '连接正常' : '连接失败'
-          ),
-          h('span', { class: 'mt-2px tabular-nums text-muted' }, formatDateTime(row.last_test_at))
-        ]);
-      }
-    },
-    {
       title: '操作',
       key: 'actions',
-      width: 260,
+      width: 180,
       align: 'center',
       titleAlign: 'center',
-      fixed: 'right',
+      fixed: actions.fixedActions ? 'right' : undefined,
       render: row => {
         const actionsList = [];
         if (actions.canEdit) {
-          actionsList.push(
-            h(
-              NButton,
-              { size: 'small', quaternary: true, title: '编辑', onClick: () => actions.onEdit(row) },
-              { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-            )
-          );
-          if (row.role !== 'default') {
-            actionsList.push(
-              h(
-                NButton,
-                {
-                  size: 'small',
-                  quaternary: true,
-                  title: '设为默认',
-                  onClick: () => actions.onSetDefault(row)
-                },
-                { icon: () => h(SvgIcon, { icon: 'mdi:star-outline' }) }
-              )
-            );
-          }
-          if (row.role !== 'fallback') {
-            actionsList.push(
-              h(
-                NButton,
-                {
-                  size: 'small',
-                  quaternary: true,
-                  title: '设为备用',
-                  onClick: () => actions.onSetFallback(row)
-                },
-                { icon: () => h(SvgIcon, { icon: 'mdi:shield-sync-outline' }) }
-              )
-            );
-          }
-        }
-        if (actions.canTest) {
-          actionsList.push(
-            h(
-              NButton,
-              {
-                size: 'small',
-                quaternary: true,
-                title: '拉取模型',
-                onClick: () => actions.onPullModels(row)
-              },
-              { icon: () => h(SvgIcon, { icon: 'mdi:cloud-download-outline' }) }
-            ),
-            h(
-              NButton,
-              {
-                size: 'small',
-                quaternary: true,
-                title: '测试连接',
-                onClick: () => actions.onTestConnection(row)
-              },
-              { icon: () => h(SvgIcon, { icon: 'mdi:lan-connect' }) }
-            ),
-            h(
-              NButton,
-              {
-                size: 'small',
-                quaternary: true,
-                title: '测试对话',
-                onClick: () => actions.onTestChat(row)
-              },
-              { icon: () => h(SvgIcon, { icon: 'mdi:message-text-outline' }) }
-            )
-          );
+          actionsList.push(actionButton('编辑', 'mdi:pencil-outline', () => actions.onEdit(row)));
         }
         if (actions.canRemove) {
           actionsList.push(
-            h(
-              NButton,
-              {
-                size: 'small',
-                quaternary: true,
-                type: 'error',
-                title: '删除',
-                onClick: () => actions.onRemove(row)
-              },
-              { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-            )
+            actionButton('删除', 'mdi:trash-can-outline', () => actions.onRemove(row), 'error')
           );
         }
         return h('div', { class: 'flex justify-center gap-2px' }, actionsList);
@@ -257,9 +179,16 @@ export function createProviderColumns(actions: ProviderActions): NaiveUI.TableCo
   ];
 }
 
+interface CallLogActions {
+  rowNumberOf: (index: number) => number;
+  fixedActions: boolean;
+  showCost: boolean;
+  onView: (row: Api.Ai.CallLog) => void;
+}
+
 /** 调用记录明细。 */
-export function createCallLogColumns(rowNumberOf: (index: number) => number): NaiveUI.TableColumn<Api.Ai.CallLog>[] {
-  return [
+export function createCallLogColumns(actions: CallLogActions): NaiveUI.TableColumn<Api.Ai.CallLog>[] {
+  const columns: NaiveUI.TableColumn<Api.Ai.CallLog>[] = [
     {
       title: '序号',
       key: 'index',
@@ -268,7 +197,7 @@ export function createCallLogColumns(rowNumberOf: (index: number) => number): Na
       titleAlign: 'center',
       fixed: 'left',
       render: (_row, index) =>
-        h('span', { class: 'text-12px tabular-nums text-muted' }, rowNumberOf(index))
+        h('span', { class: 'text-12px tabular-nums text-muted' }, actions.rowNumberOf(index))
     },
     {
       title: '调用时间',
@@ -279,18 +208,21 @@ export function createCallLogColumns(rowNumberOf: (index: number) => number): Na
       render: row => h('span', { class: 'tabular-nums text-12px' }, formatDateTime(row.created_at))
     },
     {
-      title: '场景',
-      key: 'usage_scene',
-      minWidth: 140,
-      align: 'left',
+      title: '调用用户',
+      key: 'user_name',
+      width: 100,
+      align: 'center',
       titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex min-w-0 flex-col' }, [
-          h('span', { class: 'truncate text-12px text-ink' }, sceneLabel(row.usage_scene)),
-          row.user_name
-            ? h('span', { class: 'mt-2px truncate text-11px text-muted' }, row.user_name)
-            : null
-        ])
+        h('span', { class: 'truncate text-12px text-ink' }, row.user_name || '系统调用')
+    },
+    {
+      title: '场景',
+      key: 'usage_scene',
+      minWidth: 130,
+      align: 'left',
+      titleAlign: 'center',
+      render: row => h('span', { class: 'truncate text-12px text-ink' }, sceneLabel(row.usage_scene))
     },
     {
       title: '模型服务',
@@ -316,7 +248,18 @@ export function createCallLogColumns(rowNumberOf: (index: number) => number): Na
       minWidth: 160,
       align: 'center',
       titleAlign: 'center',
-      render: row => h('span', { class: 'font-mono text-12px' }, row.model || '-')
+      render: row => {
+        const requestedModel = row.requested_model || row.model || '-';
+        const responseModel = row.model && row.model !== requestedModel ? `上游响应模型：${row.model}` : undefined;
+        return h(
+          'span',
+          {
+            class: 'font-mono text-12px',
+            title: responseModel
+          },
+          requestedModel
+        );
+      }
     },
     {
       title: '类型',
@@ -324,7 +267,32 @@ export function createCallLogColumns(rowNumberOf: (index: number) => number): Na
       width: 96,
       align: 'center',
       titleAlign: 'center',
-      render: row => callTypeLabel(row.call_type)
+      render: row =>
+        h('div', { class: 'flex flex-col items-center gap-2px' }, [
+          h('span', { class: 'text-12px' }, callTypeLabel(row.call_type)),
+          row.is_stream
+            ? h(NTag, { size: 'tiny', type: 'info', bordered: false }, { default: () => '流式' })
+            : null
+        ])
+    },
+    {
+      title: 'HTTP',
+      key: 'http_status',
+      width: 78,
+      align: 'center',
+      titleAlign: 'center',
+      render: row =>
+        row.http_status == null
+          ? h('span', { class: 'text-muted' }, '-')
+          : h(
+              NTag,
+              {
+                size: 'small',
+                type: httpStatusType(row.http_status),
+                bordered: false
+              },
+              { default: () => String(row.http_status) }
+            )
     },
     {
       title: '状态',
@@ -345,16 +313,20 @@ export function createCallLogColumns(rowNumberOf: (index: number) => number): Na
       width: 90,
       align: 'center',
       titleAlign: 'center',
-      render: row => h('span', { class: 'tabular-nums text-12px' }, `${row.latency_ms} ms`)
+      render: row => h('span', { class: 'tabular-nums text-12px' }, formatLatencySeconds(row.latency_ms))
     },
     {
-      title: '输入 / 输出 Token',
+      title: '输入 / 输出 / 总 Token',
       key: 'tokens',
-      width: 150,
+      width: 190,
       align: 'center',
       titleAlign: 'center',
       render: row =>
-        h('span', { class: 'tabular-nums text-12px' }, `${row.input_tokens} / ${row.output_tokens}`)
+        h(
+          'span',
+          { class: 'tabular-nums text-12px' },
+          `${row.input_tokens} / ${row.output_tokens} / ${row.total_tokens}`
+        )
     },
     {
       title: '错误摘要',
@@ -367,6 +339,41 @@ export function createCallLogColumns(rowNumberOf: (index: number) => number): Na
         row.error_message
           ? h('span', { class: 'text-12px text-danger', title: row.error_message }, row.error_message)
           : h('span', { class: 'text-muted' }, '-')
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 96,
+      align: 'center',
+      titleAlign: 'center',
+      fixed: actions.fixedActions ? 'right' : undefined,
+      render: row =>
+        h(
+          'div',
+          { class: 'flex justify-center' },
+          actionButton('详情', 'mdi:file-search-outline', () => actions.onView(row))
+        )
     }
   ];
+
+  if (actions.showCost) {
+    columns.splice(columns.length - 1, 0, {
+      title: '费用',
+      key: 'cost_amount',
+      width: 110,
+      align: 'center',
+      titleAlign: 'center',
+      render: row =>
+        h(
+          'span',
+          {
+            class: 'tabular-nums text-12px',
+            title: row.cost_currency ? `上游返回币种：${row.cost_currency}` : '上游返回费用'
+          },
+          formatCostAmount(row.cost_amount, row.cost_currency)
+        )
+    });
+  }
+
+  return columns;
 }

@@ -206,22 +206,47 @@ itemChangedBus.on(reload);
         </NRadioGroup>
         <span class="hidden text-12px text-muted lg:inline">{{ ledger.activeViewHint.value }}</span>
 
-        <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
-          <NButton size="small" quaternary @click="router.push({ name: 'documents' })">
-            <template #icon><SvgIcon icon="mdi:file-document-import-outline" /></template>
-            导入文档
-          </NButton>
-          <NButton size="small" quaternary @click="ledger.subscribeCalendar">
-            <template #icon><SvgIcon icon="mdi:calendar-check-outline" /></template>
-            日历订阅
-          </NButton>
-          <NButton size="small" :disabled="!pagination.itemCount" @click="ledger.exportCsv">
-            <template #icon><SvgIcon icon="mdi:download-outline" /></template>
-            导出 CSV
-          </NButton>
-          <NButton size="small" type="primary" @click="openCreate">
+        <div class="grid w-full grid-cols-2 gap-8px sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <NButton
+            size="small"
+            type="primary"
+            class="max-sm:w-full sm:min-w-92px"
+            @click="openCreate"
+          >
             <template #icon><SvgIcon icon="mdi:plus" /></template>
             新建记录
+          </NButton>
+          <NButton
+            size="small"
+            type="error"
+            class="max-sm:w-full sm:min-w-92px"
+            :disabled="!checkedIds.length || ledger.quickView.value === LedgerView.Trash"
+            :loading="ledger.batchDeleting.value"
+            :title="checkedIds.length ? `删除已勾选的 ${checkedIds.length} 条记录` : '先勾选要删除的记录'"
+            @click="ledger.removeSelected(checkedIds)"
+          >
+            <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
+            删除{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
+          </NButton>
+          <NButton
+            size="small"
+            type="primary"
+            class="max-sm:w-full sm:min-w-92px"
+            :disabled="!pagination.itemCount"
+            title="导出当前筛选结果为 Excel"
+            @click="ledger.exportExcel"
+          >
+            <template #icon><SvgIcon icon="mdi:file-excel-outline" /></template>
+            导出表格
+          </NButton>
+          <NButton
+            size="small"
+            type="primary"
+            class="max-sm:w-full sm:min-w-92px"
+            @click="router.push({ name: 'documents' })"
+          >
+            <template #icon><SvgIcon icon="mdi:file-import-outline" /></template>
+            导入文档
           </NButton>
         </div>
       </div>

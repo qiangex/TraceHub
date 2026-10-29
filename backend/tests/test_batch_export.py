@@ -1,8 +1,10 @@
-"""批量操作与 CSV 导出。"""
+"""批量操作与 Excel 导出。"""
 
 from datetime import date, timedelta
+from io import BytesIO
 
 import pytest
+from openpyxl import load_workbook
 
 
 def create_item(client, headers, **overrides):
@@ -15,6 +17,12 @@ def create_item(client, headers, **overrides):
 
 def make_tag(client, headers, name="性能", color="#2563eb"):
     response = client.post("/api/v1/tags", json={"name": name, "color": color}, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def make_project(client, headers, name="批量项目"):
+    response = client.post("/api/v1/projects", json={"name": name}, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -59,6 +67,34 @@ class TestBatchUpdate:
         assert cleared.status_code == 200
         detail = client.get(f"/api/v1/items/{first['id']}", headers=auth_headers).json()
         assert detail["assignee"] is None
+
+    def test_batch_change_project(self, client, auth_headers):
+        first = create_item(client, auth_headers, title="A")
+        second = create_item(client, auth_headers, title="B")
+        project = make_project(client, auth_headers)
+
+        response = client.post(
+            "/api/v1/items/batch",
+            json={"ids": [first["id"], second["id"]], "project_id": project["id"]},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {"updated": 2, "missing": []}
+
+        for item_id in (first["id"], second["id"]):
+            detail = client.get(f"/api/v1/items/{item_id}", headers=auth_headers).json()
+            assert detail["project_id"] == project["id"]
+            assert detail["dept_id"] == project["dept_id"]
+            assert "project_id" in detail["logs"][0]["meta"]["fields"]
+
+    def test_batch_rejects_unknown_project(self, client, auth_headers):
+        item = create_item(client, auth_headers)
+        response = client.post(
+            "/api/v1/items/batch",
+            json={"ids": [item["id"]], "project_id": 9999},
+            headers=auth_headers,
+        )
+        assert response.status_code == 400
 
     def test_batch_add_and_remove_tags(self, client, auth_headers):
         item = create_item(client, auth_headers)
@@ -128,20 +164,58 @@ class TestBatchUpdate:
         assert response.status_code == 400
 
 
+class TestBatchDelete:
+    def test_batch_delete_moves_items_to_trash(self, client, auth_headers):
+        first = create_item(client, auth_headers, title="批量删除 A")
+        second = create_item(client, auth_headers, title="批量删除 B")
+
+        response = client.post(
+            "/api/v1/items/batch-delete",
+            json={"ids": [first["id"], second["id"]]},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {"deleted": 2, "missing": []}
+
+        ledger = client.get("/api/v1/items", headers=auth_headers).json()
+        assert ledger["total"] == 0
+
+        trash = client.get("/api/v1/items?deleted=true", headers=auth_headers).json()
+        assert {item["id"] for item in trash["items"]} == {first["id"], second["id"]}
+
+    def test_batch_delete_reports_missing_ids(self, client, auth_headers):
+        item = create_item(client, auth_headers, title="只删除这一条")
+
+        response = client.post(
+            "/api/v1/items/batch-delete",
+            json={"ids": [item["id"], 9999]},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        assert response.json() == {"deleted": 1, "missing": [9999]}
+
+
 class TestExport:
-    def test_export_returns_csv_with_bom(self, client, auth_headers, project):
-        create_item(client, auth_headers, title="导出测试", project_id=project.id)
+    def test_export_returns_xlsx_workbook(self, client, auth_headers, project):
+        create_item(client, auth_headers, title="导出测试", project_id=project.id, due_date="2025-03-25")
         response = client.get("/api/v1/items/export", headers=auth_headers)
         assert response.status_code == 200, response.text
-        assert response.headers["content-type"].startswith("text/csv")
+        assert response.headers["content-type"].startswith(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
         assert "filename*=UTF-8''" in response.headers["content-disposition"]
-        assert response.content.startswith(b"\xef\xbb\xbf")
+        assert ".xlsx" in response.headers["content-disposition"]
 
-        text = response.content.decode("utf-8-sig")
-        lines = text.splitlines()
-        assert lines[0].startswith("编号,类型,标题")
-        assert "导出测试" in lines[1]
-        assert project.name in lines[1]
+        workbook = load_workbook(BytesIO(response.content))
+        worksheet = workbook.active
+        rows = list(worksheet.iter_rows(values_only=True))
+        assert worksheet.title == "记录台账"
+        assert rows[0][:3] == ("编号", "类型", "标题")
+        assert rows[1][2] == "导出测试"
+        assert rows[1][4] == project.name
+        assert rows[1][9].date() == date(2025, 3, 25)
+        assert worksheet.freeze_panes == "A2"
+        workbook.close()
 
     def test_export_respects_filters(self, client, auth_headers):
         create_item(client, auth_headers, title="要导出的", type="issue")
@@ -149,21 +223,26 @@ class TestExport:
 
         response = client.get("/api/v1/items/export?type=issue", headers=auth_headers)
         assert response.status_code == 200
-        text = response.content.decode("utf-8-sig")
-        assert "要导出的" in text
-        assert "不该出现的" not in text
+        workbook = load_workbook(BytesIO(response.content))
+        titles = [row[2] for row in workbook.active.iter_rows(min_row=2, values_only=True)]
+        assert titles == ["要导出的"]
+        workbook.close()
 
     def test_export_excludes_deleted(self, client, auth_headers):
         item = create_item(client, auth_headers, title="将被删除")
         client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers)
         response = client.get("/api/v1/items/export", headers=auth_headers)
-        assert "将被删除" not in response.content.decode("utf-8-sig")
+        workbook = load_workbook(BytesIO(response.content))
+        titles = [row[2] for row in workbook.active.iter_rows(min_row=2, values_only=True)]
+        assert "将被删除" not in titles
+        workbook.close()
 
-    def test_export_quotes_commas(self, client, auth_headers):
+    def test_export_keeps_commas_in_cells(self, client, auth_headers):
         create_item(client, auth_headers, title="标题里有,逗号")
         response = client.get("/api/v1/items/export", headers=auth_headers)
-        text = response.content.decode("utf-8-sig")
-        assert '"标题里有,逗号"' in text
+        workbook = load_workbook(BytesIO(response.content))
+        assert workbook.active.cell(row=2, column=3).value == "标题里有,逗号"
+        workbook.close()
 
 
 class TestCreatedRangeFilter:

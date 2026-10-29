@@ -354,11 +354,13 @@ def batch_update(
     actor: User,
     data_scope: DataScope | None = None,
 ) -> tuple[int, list[int]]:
-    """批量改状态 / 改负责人 / 加减标签。
+    """批量改状态 / 改项目 / 改负责人 / 加减标签。
 
     每条记录各写一条字段变更日志，保证批量操作也能在时间线上追溯。
     返回 (改动条数, 不存在的 ID)。
     """
+    project = ensure_project(db, payload.project_id, data_scope=data_scope)
+    project_dept_id = _validate_dept_id(db, project.dept_id, actor, data_scope) if project else None
     ensure_assignee(db, payload.assignee_id, data_scope=data_scope)
     add_tags = _resolve_tags(db, payload.add_tag_ids)
     remove_tag_ids = set(payload.remove_tag_ids)
@@ -389,6 +391,14 @@ def batch_update(
             status_changed = True
         else:
             status_changed = False
+
+        if project is not None:
+            if item.project_id != payload.project_id:
+                item.project_id = payload.project_id
+                changes.append("project_id")
+            if project_dept_id is not None and item.dept_id != project_dept_id:
+                item.dept_id = project_dept_id
+                changes.append("dept_id")
 
         if payload.clear_assignee and item.assignee_id is not None:
             item.assignee_id = None
@@ -433,6 +443,27 @@ def batch_update(
     for item in touched:
         _notify_external(db, item, "status_changed")
     return updated, missing
+
+
+def batch_soft_delete(
+    db: Session,
+    item_ids: list[int],
+    data_scope: DataScope | None = None,
+) -> tuple[int, list[int]]:
+    """批量移入回收站，返回 (删除条数, 不存在或无权访问的 ID)。"""
+    unique_ids = list(dict.fromkeys(item_ids))
+    stmt = apply_item_scope(
+        select(Item).where(Item.id.in_(unique_ids), Item.deleted_at.is_(None)),
+        data_scope,
+    )
+    found = list(db.execute(stmt).unique().scalars())
+    missing = sorted(set(unique_ids) - {item.id for item in found})
+
+    now = utcnow()
+    for item in found:
+        item.deleted_at = now
+    db.commit()
+    return len(found), missing
 
 
 def change_status(

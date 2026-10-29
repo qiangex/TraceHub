@@ -1,13 +1,13 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CLOSED_STATUSES, ITEM_STATUSES, OPEN_STATUSES, labelOf } from '@/constants/business';
-import { copyText, downloadBlob } from '@/utils/common';
+import { downloadBlob } from '@/utils/common';
 import {
+  batchDeleteItems,
   batchUpdateItems,
   changeItemStatus,
   deleteItem,
   exportItems,
-  fetchCalendarStatus,
   restoreItem
 } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
@@ -33,7 +33,7 @@ const VIEW_LABELS: Record<LedgerView, { label: string; hint: string }> = {
 const QUICK_VIEWS = Object.entries(VIEW_LABELS).map(([key, meta]) => ({ key: key as LedgerView, ...meta }));
 
 /**
- * 记录台账的业务逻辑：筛选条件、查询参数、导出、批量、日历订阅。
+ * 记录台账的业务逻辑：筛选条件、查询参数、导出、批量修改与批量删除。
  *
  * 页面只负责画表格，状态和副作用都收在这里，
  * 这样"链接带参数进来"和"用户在面板上改条件"两条路径共用同一份查询构造逻辑。
@@ -46,6 +46,7 @@ export function useLedger(reload: () => Promise<void>) {
   const authStore = useAuthStore();
 
   const quickView = ref<LedgerView>(LedgerView.All);
+  const batchDeleting = ref(false);
   /** 由外部链接带进来、但不在面板上展示的时间条件（台账检索、周报、待办中心） */
   const extraRange = ref<Api.Item.Filters>({});
 
@@ -163,32 +164,13 @@ export function useLedger(reload: () => Promise<void>) {
     void router.replace({ name: 'records_ledger', query: {} });
   }
 
-  async function exportCsv() {
+  async function exportExcel() {
     const { blob, filename } = await exportItems(buildParams());
 
     if (!blob) return;
 
-    downloadBlob(blob, filename ?? 'tracehub.csv');
-    window.$message?.success('已导出 CSV');
-  }
-
-  /** 日历订阅：地址里带只读令牌，加到系统日历就能看到每条记录的截止日期。 */
-  async function subscribeCalendar() {
-    const { data: status } = await fetchCalendarStatus();
-
-    if (!status?.enabled || !status.url) {
-      window.$message?.warning('后端未配置 CALENDAR_TOKEN，日历订阅未开启');
-      return;
-    }
-
-    const url = `${window.location.origin}${status.url}`;
-
-    if (await copyText(url)) {
-      window.$message?.success('订阅地址已复制（全部未闭环记录）');
-      return;
-    }
-
-    window.prompt('复制这个地址，加到日历应用里：', url);
+    downloadBlob(blob, filename ?? 'tracehub.xlsx');
+    window.$message?.success('已导出 Excel');
   }
 
   async function applyStatus(item: Api.Item.ListItem, status: Api.Item.Status) {
@@ -240,6 +222,41 @@ export function useLedger(reload: () => Promise<void>) {
 
         window.$message?.success('已移入回收站');
         await reload();
+      }
+    });
+  }
+
+  function removeSelected(ids: number[]) {
+    if (!ids.length || batchDeleting.value) return;
+
+    const targetIds = [...ids];
+
+    window.$dialog?.warning({
+      title: '批量删除记录',
+      content: `确认将选中的 ${targetIds.length} 条记录移入回收站？之后仍可从回收站恢复。`,
+      positiveText: '删除',
+      negativeText: '取消',
+      onPositiveClick: async () => {
+        batchDeleting.value = true;
+        try {
+          const { data, error } = await batchDeleteItems({ ids: targetIds });
+
+          if (error || !data) return;
+
+          if (data.deleted) {
+            window.$message?.success(`已删除 ${data.deleted} 条记录`);
+          } else {
+            window.$message?.warning('选中的记录已不在可删除范围');
+          }
+
+          if (data.missing.length) {
+            window.$message?.warning(`${data.missing.length} 条记录已不存在或无权访问，已跳过`);
+          }
+
+          await reload();
+        } finally {
+          batchDeleting.value = false;
+        }
       }
     });
   }
@@ -333,10 +350,11 @@ export function useLedger(reload: () => Promise<void>) {
     enableAutoReload,
     switchView,
     resetFilters,
-    exportCsv,
-    subscribeCalendar,
+    exportExcel,
+    batchDeleting,
     changeStatus,
     removeItem,
+    removeSelected,
     restoreItemToLedger,
     runBatch
   };

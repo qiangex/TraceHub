@@ -15,6 +15,8 @@ from app.models import User
 from app.schemas.common import Page
 from app.schemas.item import (
     BoardColumn,
+    ItemBatchDeleteRequest,
+    ItemBatchDeleteResult,
     ItemBatchRequest,
     ItemBatchResult,
     ItemBrief,
@@ -143,7 +145,7 @@ def create_item(
 
 
 # 注意：必须声明在 /{item_id} 之前，否则 "export" 会被当成 item_id 去解析。
-@router.get("/export", summary="导出 CSV（按当前筛选条件）")
+@router.get("/export", summary="导出 Excel（按当前筛选条件）")
 def export_items(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
@@ -152,17 +154,17 @@ def export_items(
     items = export_service.fetch_items(db, filters, data_scope=resolve_data_scope(db, user))
     name = export_service.filename()
     return Response(
-        content=export_service.to_csv(items),
-        media_type="text/csv; charset=utf-8",
+        content=export_service.to_xlsx(items),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
             # 中文文件名用 RFC 5987 的 filename*，同时给 ASCII 兜底
-            "Content-Disposition": f"attachment; filename=\"tracehub.csv\"; filename*=UTF-8''{quote(name)}",
+            "Content-Disposition": f"attachment; filename=\"tracehub.xlsx\"; filename*=UTF-8''{quote(name)}",
             "X-Total-Count": str(len(items)),
         },
     )
 
 
-@router.post("/batch", response_model=ItemBatchResult, summary="批量改状态 / 改负责人 / 加减标签")
+@router.post("/batch", response_model=ItemBatchResult, summary="批量改状态 / 改项目 / 改负责人 / 加减标签")
 def batch_update(
     payload: ItemBatchRequest,
     db: DbSession,
@@ -176,6 +178,20 @@ def batch_update(
         data_scope=resolve_data_scope(db, actor),
     )
     return ItemBatchResult(updated=updated, missing=missing)
+
+
+@router.post("/batch-delete", response_model=ItemBatchDeleteResult, summary="批量删除记录（进回收站）")
+def batch_delete(
+    payload: ItemBatchDeleteRequest,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    deleted, missing = item_service.batch_soft_delete(
+        db,
+        payload.ids,
+        data_scope=resolve_data_scope(db, actor),
+    )
+    return ItemBatchDeleteResult(deleted=deleted, missing=missing)
 
 
 @router.get("/{item_id}", response_model=ItemDetail, summary="记录详情")

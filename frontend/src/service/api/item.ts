@@ -55,9 +55,14 @@ export function fetchBoard(filters: Api.Item.Filters = {}) {
   return request<Api.Item.BoardColumn[]>({ url: '/items/board', method: 'get', params: toQueryParams(filters) });
 }
 
-/** 批量改状态 / 改负责人 / 加减标签 */
+/** 批量改状态 / 改项目 / 改负责人 / 加减标签 */
 export function batchUpdateItems(payload: Api.Item.BatchPayload) {
   return request<Api.Item.BatchResult>({ url: '/items/batch', method: 'post', data: payload });
+}
+
+/** 批量移入回收站 */
+export function batchDeleteItems(payload: Api.Item.BatchDeletePayload) {
+  return request<Api.Item.BatchDeleteResult>({ url: '/items/batch-delete', method: 'post', data: payload });
 }
 
 /** 导出当前筛选结果，文件名用后端 Content-Disposition 里给的那个 */
@@ -75,6 +80,6 @@ export async function exportItems(filters: Api.Item.Filters = {}) {
 
   return {
     blob: data,
-    filename: parseFilename(response?.headers?.['content-disposition']) ?? 'tracehub.csv'
+    filename: parseFilename(response?.headers?.['content-disposition']) ?? 'tracehub.xlsx'
   };
 }

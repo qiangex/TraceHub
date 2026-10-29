@@ -35,6 +35,11 @@ const changes = computed(() => {
     lines.push(`状态改为「${labelOf(ITEM_STATUSES, props.draft.status)}」`);
   }
 
+  if (props.draft.project_id !== null) {
+    const name = metaStore.projectOptions.find(option => option.value === props.draft.project_id)?.label;
+    if (name) lines.push(`项目改为「${name}」并同步归属部门`);
+  }
+
   if (props.draft.clear_assignee) {
     lines.push('清空负责人');
   } else if (props.draft.assignee_id !== null) {
@@ -83,6 +88,17 @@ function submit() {
         placeholder="状态（不变）"
         clearable
         @update:value="value => emit('patch', { status: value })"
+      />
+      <NSelect
+        :value="props.draft.project_id"
+        class="w-160px"
+        size="small"
+        :options="metaStore.projectOptions"
+        :disabled="pending"
+        placeholder="项目（不变）"
+        clearable
+        filterable
+        @update:value="value => emit('patch', { project_id: value })"
       />
       <NSelect
         :value="assigneeValue"

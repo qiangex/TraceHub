@@ -21,14 +21,13 @@ from app.schemas.ai import (
     WeeklyReportOut,
 )
 from app.schemas.ai_provider import (
+    CallLogDetail,
     CallLogOptions,
     CallLogOut,
     CallLogSummary,
     ProviderCreate,
     ProviderModelsOut,
     ProviderOut,
-    ProviderTestChatRequest,
-    ProviderTestOut,
     ProviderUpdate,
 )
 from app.schemas.common import Page
@@ -103,35 +102,6 @@ def fetch_provider_models(
         current_model=provider.current_model,
         fetched_at=utcnow(),
     )
-
-
-@router.post(
-    "/providers/{provider_id}/test-connection",
-    response_model=ProviderTestOut,
-    summary="测试模型服务连接",
-)
-def test_provider_connection(
-    provider_id: int,
-    db: DbSession,
-    actor: Annotated[User, Depends(require_permission("ai:provider:test"))],
-) -> ProviderTestOut:
-    provider = ai_provider_service.get_provider(db, provider_id)
-    return ai_provider_service.test_connection(db, provider, user_id=actor.id)
-
-
-@router.post(
-    "/providers/{provider_id}/test-chat",
-    response_model=ProviderTestOut,
-    summary="测试模型对话",
-)
-def test_provider_chat(
-    provider_id: int,
-    payload: ProviderTestChatRequest,
-    db: DbSession,
-    actor: Annotated[User, Depends(require_permission("ai:provider:test"))],
-) -> ProviderTestOut:
-    provider = ai_provider_service.get_provider(db, provider_id)
-    return ai_provider_service.test_chat(db, provider, payload, user_id=actor.id)
 
 
 @router.post("/providers/{provider_id}/default", response_model=ProviderOut, summary="设为默认模型")
@@ -224,6 +194,15 @@ def call_log_options(
     _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
 ) -> CallLogOptions:
     return ai_provider_service.call_log_options(db)
+
+
+@router.get("/call-logs/{log_id}", response_model=CallLogDetail, summary="调用记录详情")
+def call_log_detail(
+    log_id: int,
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+) -> CallLogDetail:
+    return CallLogDetail.model_validate(ai_provider_service.get_call_log(db, log_id))
 
 
 @router.post("/parse", response_model=ParseResultOut, summary="解析自然语言为草稿")
