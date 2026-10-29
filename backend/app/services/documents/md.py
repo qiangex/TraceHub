@@ -1,15 +1,18 @@
 """Markdown / 纯文本问题记录解析。
 
-这一路是**确定性规则**，不调大模型：素材（如 0001_CDAS记录反馈的问题.md）本身就很有结构 ——
+这一路是**确定性规则**，不调大模型：日期勾选清单这类素材本身就很有结构 ——
 `## 日期 + 时段【报N天工时】` 下面跟 `- [x] 条目`，条目尾巴挂着提出人 / 来源 / 处理时间。
 规则能覆盖的东西就不猜，猜的部分（类型 / 优先级）交给上层统一的分类器。
 """
 
 import re
+from base64 import b64decode
 from datetime import date
+from urllib.parse import unquote_to_bytes
 
 from app.models.enums import ItemStatus
-from app.schemas.document import ParsedEntry
+from app.schemas.document import ParsedEntry, ParsedImage
+from app.services.documents.assets import DocumentImportBatch, ExtractedImage, image_token
 from app.services.documents.days import extract_days, strip_days
 
 HEADING_RE = re.compile(r"^(#{1,6})\s*(.+?)\s*$")
@@ -20,12 +23,16 @@ IMAGE_HTML_RE = re.compile(r"<img[^>]*>", re.IGNORECASE)
 HTML_IMG_SRC_RE = re.compile(r'\bsrc\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 HTML_IMG_ALT_RE = re.compile(r'\balt\s*=\s*["\']([^"\']*)["\']', re.IGNORECASE)
 IMAGE_MARKER_RE = re.compile(r"\[图片：[^\]]*\]")
+DATA_URI_RE = re.compile(r"^data:(image/[^;,]+)(;base64)?,(.*)$", re.IGNORECASE | re.DOTALL)
 HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 DECORATION_RE = re.compile(r"\*{1,3}|~~|__")
 META_BLOCK_RE = re.compile(r"【[^】]*】")
 MAX_TITLE_LENGTH = 60
 MIN_TITLE_LENGTH = 8
 TITLE_TARGET_LENGTH = 48
+DESCRIPTION_BOUNDARIES = " \t\r\n，,、:：；;。.!！?？-—（(【["
+DESCRIPTION_PREFIX_TRIM = " \t\r\n，,、:：；;。.!！?？-—"
+DESCRIPTION_DELIMITERS = frozenset("，,；;。.!！?？")
 
 LEADING_MARKER_RE = re.compile(
     r"^\s*(?:问题\s*\d+\s*[：:、.]?\s*|\d{1,2}\s*[、.．)]\s*|[①-⑳]\s*|[（(]\d{1,2}[）)]\s*)"
@@ -144,6 +151,8 @@ SOURCES = ("微信", "现场", "腾讯会议", "电话", "邮件", "会议", "�
 
 def _image_name(src: str) -> str:
     """从图片路径里取一个可读文件名。"""
+    if src.lower().startswith("data:image/"):
+        return "内嵌图片"
     clean = src.split("?", 1)[0].split("#", 1)[0].rstrip("/\\")
     return re.split(r"[/\\]", clean)[-1] or "未命名图片"
 
@@ -166,6 +175,70 @@ def _html_image_marker(match: re.Match) -> str:
 def count_image_refs(text: str) -> int:
     """统计 Markdown / HTML 图片引用数量。"""
     return len(IMAGE_MD_RE.findall(text)) + len(IMAGE_HTML_RE.findall(text))
+
+
+def extract_inline_images(text: str) -> list[ExtractedImage]:
+    """读取 Markdown / HTML 里的 data URI 图片；普通本地路径无法由浏览器一并上传。"""
+    images: list[ExtractedImage] = []
+    for alt, src in IMAGE_MD_RE.findall(text):
+        if image := _data_uri_image(src, alt):
+            images.append(image)
+    for tag in IMAGE_HTML_RE.findall(text):
+        src_match = HTML_IMG_SRC_RE.search(tag)
+        alt_match = HTML_IMG_ALT_RE.search(tag)
+        if src_match and (image := _data_uri_image(src_match.group(1), alt_match.group(1) if alt_match else "")):
+            images.append(image)
+    return images
+
+
+def render_markdown_with_images(text: str) -> tuple[str, dict[str, ExtractedImage]]:
+    """把可读取的内嵌图片换成占位标记，供大模型按语义归到对应条目。"""
+    media: dict[str, ExtractedImage] = {}
+
+    def replace(image: ExtractedImage | None, src: str, alt: str) -> str:
+        if image is None:
+            return image_marker(src, alt)
+        token = image_token(len(media) + 1)
+        media[token] = image
+        return token
+
+    def markdown_replace(match: re.Match) -> str:
+        alt, src = match.group(1), match.group(2)
+        return replace(_data_uri_image(src, alt), src, alt)
+
+    def html_replace(match: re.Match) -> str:
+        tag = match.group(0)
+        src_match = HTML_IMG_SRC_RE.search(tag)
+        if not src_match:
+            return "[图片]"
+        alt_match = HTML_IMG_ALT_RE.search(tag)
+        alt = alt_match.group(1) if alt_match else ""
+        return replace(_data_uri_image(src_match.group(1), alt), src_match.group(1), alt)
+
+    return IMAGE_MD_RE.sub(markdown_replace, IMAGE_HTML_RE.sub(html_replace, text)), media
+
+
+def _data_uri_image(src: str, alt: str = "") -> ExtractedImage | None:
+    match = DATA_URI_RE.match(src.strip())
+    if not match:
+        return None
+    content_type, encoding, payload = match.groups()
+    try:
+        content = b64decode(payload, validate=True) if encoding else unquote_to_bytes(payload)
+    except (ValueError, TypeError):
+        return None
+    if not content:
+        return None
+    suffix = {
+        "image/png": ".png",
+        "image/jpeg": ".jpg",
+        "image/gif": ".gif",
+        "image/webp": ".webp",
+        "image/bmp": ".bmp",
+        "image/svg+xml": ".svg",
+    }.get(content_type.lower(), ".bin")
+    filename = f"{clean_inline(alt) or '内嵌图片'}{suffix}"
+    return ExtractedImage(filename=filename, content=content, content_type=content_type)
 
 
 def clean_inline(text: str) -> str:
@@ -197,6 +270,22 @@ def parse_group_heading(text: str) -> dict | None:
     }
 
 
+def looks_like_structured_markdown(text: str) -> bool:
+    """只有明确的日期分组 + 勾选清单才直接走规则，其余交给语义拆分。"""
+    has_date_group = False
+    has_checklist = False
+    for line in text.splitlines():
+        heading = HEADING_RE.match(line)
+        if heading and parse_group_heading(heading.group(2)):
+            has_date_group = True
+        bullet = BULLET_RE.match(line)
+        if bullet and bullet.group(2) is not None:
+            has_checklist = True
+        if has_date_group and has_checklist:
+            return True
+    return False
+
+
 def parse_meta(text: str) -> dict:
     """抠出「提出人 / 来源 / 完成时间」这类尾巴信息。"""
     cleaned = clean_inline(text)
@@ -226,15 +315,72 @@ def parse_meta(text: str) -> dict:
 
 def _strip_title_noise(text: str) -> str:
     """去掉元信息、工时、图片和文档引用，只留下可做标题的正文。"""
+    text = _strip_description_noise(text)
+    text = IMAGE_MARKER_RE.sub("", text)
+    text = re.sub(r"《[^》]{0,100}\.(?:docx?|xlsx?|xls|pdf|txt)》\s*$", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[（(]?\s*\d+(?:\.\d+)?\s*天\s*[)）]?\s*[。；;]?\s*$", "", text)
+    return text.strip()
+
+
+def _strip_description_noise(text: str) -> str:
+    """描述只去掉元信息和工时，保留图片占位等正文细节。"""
     text = META_BLOCK_RE.sub(
         lambda match: "" if any(hint in match.group(0) for hint in META_HINTS) else match.group(0),
         text,
     )
-    text = IMAGE_MARKER_RE.sub("", text)
     text = strip_days(text)
-    text = re.sub(r"《[^》]{0,100}\.(?:docx?|xlsx?|xls|pdf|txt)》\s*$", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"[（(]?\s*\d+(?:\.\d+)?\s*天\s*[)）]?\s*[。；;]?\s*$", "", text)
     return text.strip()
+
+
+def _description_key(text: str) -> str:
+    """比较标题和描述时忽略空白与标点差异。"""
+    return re.sub(r"[\s，,、:：；;。.!！?？…—\--]+", "", text).lower()
+
+
+def make_description(text: str, title: str) -> str | None:
+    """生成标题之外的补充描述，避免把同一句话再塞进内容。"""
+    detail = _strip_description_noise(clean_inline(text or ""))
+    clean_title = _strip_description_noise(clean_inline(title or ""))
+    if not detail:
+        return None
+    if not clean_title or _description_key(detail) == _description_key(clean_title):
+        return None
+
+    # 标题通常是原文开头的一句话；只剥离完整标题，不能误伤同前缀的更长词语。
+    if detail.lower().startswith(clean_title.lower()):
+        remainder = detail[len(clean_title) :]
+        if not remainder or remainder[0] in DESCRIPTION_BOUNDARIES:
+            detail = remainder.lstrip(DESCRIPTION_PREFIX_TRIM)
+
+    detail = _remove_title_clauses(detail, clean_title)
+
+    if _description_key(detail) == _description_key(clean_title):
+        return None
+    return detail if any(char.isalnum() or "\u4e00" <= char <= "\u9fff" for char in detail) else None
+
+
+def _remove_title_clauses(detail: str, title: str) -> str:
+    """标题是摘要时，正文里重复的分句仍要剔除，只留下真正的补充信息。"""
+    title_keys = {
+        _description_key(clause)
+        for clause in re.split(r"[，,；;。.!！?？]+", title)
+        if len(_description_key(clause)) >= 4
+    }
+    if not title_keys:
+        return detail
+
+    parts = re.split(r"([，,；;。.!！?？])", detail)
+    kept: list[str] = []
+    for part in parts:
+        if part in DESCRIPTION_DELIMITERS:
+            kept.append(part)
+        elif _description_key(part) not in title_keys:
+            kept.append(part)
+
+    detail = "".join(kept)
+    detail = re.sub(r"[，,；;](?:\s*[，,；;])+", "，", detail)
+    detail = re.sub(r"[，,；;]\s*([。.!！?？])", r"\1", detail)
+    return detail.lstrip(DESCRIPTION_PREFIX_TRIM + "\u3000").rstrip(" \t\r\n\u3000，,；;")
 
 
 def _clean_fragment(fragment: str) -> str:
@@ -435,24 +581,39 @@ def make_title(text: str) -> str:
     return title or "未命名记录"
 
 
-def parse_markdown(text: str, filename: str = "") -> tuple[list[ParsedEntry], list[str]]:
+def parse_markdown(
+    text: str,
+    filename: str = "",
+    import_batch: DocumentImportBatch | None = None,
+) -> tuple[list[ParsedEntry], list[str]]:
     """解析 Markdown / 纯文本。返回 (条目, 整份文件级别的提示)。"""
     entries: list[ParsedEntry] = []
     warnings: list[str] = []
     image_count = count_image_refs(text)
+    inline_image_count = len(extract_inline_images(text))
 
     group: dict | None = None
     section: str | None = None
     current: dict | None = None
+    pending_images: list[ExtractedImage] = []
     in_code_block = False
 
     def flush() -> None:
-        nonlocal current
+        nonlocal current, pending_images
         if current is None:
             return
         body = "\n".join(current["body"]).strip()
         if body:
-            entries.append(_to_entry(current, body, group, section))
+            entries.append(
+                _to_entry(
+                    current,
+                    body,
+                    group,
+                    section,
+                    _store_images(import_batch, [*pending_images, *current["images"]]),
+                )
+            )
+            pending_images = []
         current = None
 
     for raw_line in text.splitlines():
@@ -490,15 +651,19 @@ def parse_markdown(text: str, filename: str = "") -> tuple[list[ParsedEntry], li
                 "checked": bullet.group(2),
                 "body": [bullet.group(3).strip()],
                 "raw": [line.strip()],
+                "images": extract_inline_images(line),
             }
             continue
 
         if current is None:
+            if images := extract_inline_images(line):
+                pending_images.extend(images)
             continue
 
         # 续行：缩进的补充说明、图片、代码块内容都并入当前条目
         if not line.strip():
             continue
+        current["images"].extend(extract_inline_images(line))
         if IMAGE_HTML_RE.search(line) or IMAGE_MD_RE.search(line):
             marker = clean_inline(line.strip())
             if marker:
@@ -513,18 +678,28 @@ def parse_markdown(text: str, filename: str = "") -> tuple[list[ParsedEntry], li
     if not entries:
         warnings.append("没有解析出条目：请确认文件里有 `## 日期` 分组和 `- [x] 条目` 这样的结构。")
     if image_count:
-        warnings.append(
-            f"文档引用了 {image_count} 张图片。Markdown 只保存图片路径，图片文件没有随文档一起上传；"
-            "导入后请在记录详情里补充附件。"
-        )
+        unresolved = max(image_count - inline_image_count, 0)
+        if unresolved:
+            detail = "已读取内嵌图片；" if inline_image_count else ""
+            warnings.append(
+                f"文档引用了 {image_count} 张图片，{detail}{unresolved} 张是本地路径或外链，"
+                "文件本身没有随 Markdown 一起上传，请导入后在记录详情里补附件。"
+            )
     return entries, warnings
 
 
-def _to_entry(data: dict, body: str, group: dict | None, section: str | None) -> ParsedEntry:
+def _to_entry(
+    data: dict,
+    body: str,
+    group: dict | None,
+    section: str | None,
+    images: list[ParsedImage],
+) -> ParsedEntry:
     cleaned = clean_inline(body.replace("\n", " "))
     meta = parse_meta(body)
     days = extract_days(cleaned)
     group_days = (group or {}).get("group_days")
+    title = make_title(body)
 
     confidence = 0.45
     matched: list[str] = []
@@ -551,9 +726,9 @@ def _to_entry(data: dict, body: str, group: dict | None, section: str | None) ->
         warning = f"分组标题上写的是「报{group_days}天工时」，确认这笔挂到这条还是组内分摊"
 
     return ParsedEntry(
-        # 标题要看到换行和代码块边界；description 才压成一段完整原话。
-        title=make_title(body),
-        description=cleaned or None,
+        # 标题看换行和代码块边界；description 只保留标题之外的补充内容。
+        title=title,
+        description=make_description(cleaned, title),
         source=meta.get("source") or section,
         raw_text="\n".join(data["raw"]) or cleaned,
         status=ItemStatus.DONE if (data.get("checked") or "").lower() == "x" else ItemStatus.PENDING,
@@ -566,4 +741,12 @@ def _to_entry(data: dict, body: str, group: dict | None, section: str | None) ->
         matched=matched,
         confidence=min(0.95, confidence),
         warning=warning,
+        images=images,
     )
+
+
+def _store_images(
+    import_batch: DocumentImportBatch | None,
+    images: list[ExtractedImage],
+) -> list[ParsedImage]:
+    return import_batch.add_many(images) if import_batch is not None else []

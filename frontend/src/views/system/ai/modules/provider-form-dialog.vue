@@ -262,27 +262,22 @@ function submit() {
 
       <div class="grid gap-x-16px md:grid-cols-2">
         <NFormItem label="API Key">
-          <div class="w-full">
-            <NInput
-              v-model:value="form.api_key"
-              type="password"
-              show-password-on="click"
-              :disabled="clearApiKey"
-              :placeholder="apiKeyPlaceholder"
-            />
-            <NCheckbox
-              v-if="isEdit && provider?.has_api_key"
-              v-model:checked="clearApiKey"
-              class="mt-6px"
-              @update:checked="toggleClearApiKey"
-            >
-              清除已保存的 API Key
-            </NCheckbox>
-          </div>
+          <NInput
+            v-model:value="form.api_key"
+            type="password"
+            show-password-on="click"
+            :disabled="clearApiKey"
+            :placeholder="apiKeyPlaceholder"
+          />
         </NFormItem>
         <NFormItem label="超时秒数">
           <NInputNumber v-model:value="form.timeout_seconds" :min="1" :max="300" class="w-full" />
         </NFormItem>
+      </div>
+      <div v-if="isEdit && provider?.has_api_key" class="mb-16px -mt-4px">
+        <NCheckbox v-model:checked="clearApiKey" @update:checked="toggleClearApiKey">
+          清除已保存的 API Key
+        </NCheckbox>
       </div>
 
       <NFormItem label="当前模型">

@@ -11,6 +11,13 @@ declare namespace Api {
     type Mode = 'auto' | 'rule' | 'ai';
 
     /** 解析出来的一条草稿，字段和记录表单对齐，预览表格里可以直接改。 */
+    interface ParsedImage {
+      key: string;
+      filename: string;
+      content_type?: string | null;
+      size: number;
+    }
+
     interface ParsedEntry {
       title: string;
       type: Api.Item.Type;
@@ -35,6 +42,8 @@ declare namespace Api {
       /** 需要人工确认的地方 */
       warning?: string | null;
       selected: boolean;
+      /** 确认入库时一并写入附件的图片 */
+      images: ParsedImage[];
     }
 
     interface Options {
@@ -52,6 +61,8 @@ declare namespace Api {
       /** rule / llm，本次用了哪个引擎 */
       source: string;
       llm_available: boolean;
+      /** 含图片时的一次性导入批次 */
+      import_id?: string | null;
       entries: ParsedEntry[];
       warnings: string[];
     }
@@ -74,9 +85,12 @@ declare namespace Api {
       /** 顺手报一笔工时；不填就不报 */
       work_days?: number | null;
       work_date?: string | null;
+      /** 解析阶段分配给这条记录的图片 */
+      image_keys?: string[];
     }
 
     interface CommitPayload {
+      import_id?: string | null;
       /** 兜底项目：条目自己没带项目就用它 */
       project_id?: number | null;
       assignee_id?: number | null;
@@ -87,6 +101,7 @@ declare namespace Api {
     interface CommitResult {
       created: number;
       worklogs: number;
+      attachments: number;
       items: Api.Item.ListItem[];
     }
   }

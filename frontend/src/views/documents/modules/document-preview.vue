@@ -42,6 +42,7 @@ const selectedWarningCount = computed(() => checkedEntries.value.filter(entry =>
 const worklogPreview = computed(
   () => checkedEntries.value.filter(entry => entry.work_days && entry.work_days > 0).length
 );
+const imageCount = computed(() => props.entries.reduce((total, entry) => total + entry.images.length, 0));
 const engineLabel = computed(() => (props.result.source === 'llm' ? '大模型结构化' : '内置规则解析'));
 const allSelected = computed(() => Boolean(props.entries.length) && checkedKeys.value.length === props.entries.length);
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
@@ -100,6 +101,7 @@ function requestReset() {
             <span>解析 {{ result.entry_count }} 条</span>
             <span>已勾选 {{ checkedEntries.length }} 条</span>
             <span v-if="warningCount">需确认 {{ warningCount }} 条</span>
+            <span v-if="imageCount">附带 {{ imageCount }} 张图片</span>
             <span v-if="worklogPreview">将写 {{ worklogPreview }} 笔工时</span>
           </div>
         </div>

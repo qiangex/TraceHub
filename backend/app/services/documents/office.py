@@ -8,9 +8,11 @@ import io
 import re
 
 from app.models.enums import ItemStatus
-from app.schemas.document import ParsedEntry
+from app.schemas.document import ParsedEntry, ParsedImage
+from app.services.documents.assets import DocumentImportBatch, ExtractedImage, image_token
 from app.services.documents.days import extract_days
-from app.services.documents.md import clean_inline, make_title
+from app.services.documents.md import clean_inline, make_description, make_title
+from app.services.documents.ooxml import docx_lines_with_images, xlsx_images_by_row
 
 OLD_FORMAT_HINT = "老格式的 {ext} 是二进制文件，读不出内容。请在 Office / WPS 里另存为 {new} 再上传。"
 MISSING_DEP_HINT = "服务端没有安装 {package}，暂时无法解析 {ext} 文件。"
@@ -38,28 +40,17 @@ NEW_ITEM_PREFIXES = (
 )
 
 
-def docx_lines(source: bytes) -> list[str]:
-    """取出 Word 里的段落文本。表格也一并摊平 —— 需求文档常把条目放进表格。"""
-    from docx import Document
-
-    document = Document(io.BytesIO(source))
-    lines: list[str] = [paragraph.text for paragraph in document.paragraphs]
-    for table in document.tables:
-        for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
-            if cells:
-                lines.append("；".join(dict.fromkeys(cells)))
-    return lines
-
-
-def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
+def parse_docx(
+    source: bytes,
+    import_batch: DocumentImportBatch | None = None,
+) -> tuple[list[ParsedEntry], list[str]]:
     """解析 .docx，并把「例如 / ①② / 冒号后的说明」并回所属条目。
 
     Word 里的一个需求经常被拆成多个段落：标题行、例如、枚举子项、补充说明。
     如果逐段建记录，就会把一个需求拆成五六条；这里先做结构归并，再生成草稿。
     """
     try:
-        lines = docx_lines(source)
+        lines = docx_lines_with_images(source)
     except ImportError:
         return [], [MISSING_DEP_HINT.format(package="python-docx", ext="docx")]
     except Exception:  # noqa: BLE001 - 损坏 / 加密文档不该让整个导入 500
@@ -68,7 +59,8 @@ def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
     entries: list[ParsedEntry] = []
     group: str | None = None
     current: dict | None = None
-    cleaned_lines = [clean_inline(raw) for raw in lines]
+    pending_images: list[ExtractedImage] = []
+    cleaned_lines = [clean_inline(line.text) for line in lines]
 
     def flush() -> None:
         nonlocal current
@@ -77,10 +69,11 @@ def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
         content = "\n".join(current["lines"]).strip()
         if content:
             days = current["days"]
+            title = make_title(content)
             entries.append(
                 ParsedEntry(
-                    title=make_title(content),
-                    description=content,
+                    title=title,
+                    description=make_description(content, title),
                     raw_text=content,
                     status=ItemStatus.PENDING,
                     estimated_days=days,
@@ -89,11 +82,19 @@ def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
                     matched=["docx", "days"] if days is not None else ["docx"],
                     confidence=0.6 if days is not None else 0.4,
                     warning=None if days is not None else "没识别到人天，需要手工补估点",
+                    images=_store_images(import_batch, current["images"]),
                 )
             )
         current = None
 
-    for index, text in enumerate(cleaned_lines):
+    for index, (text, source_line) in enumerate(zip(cleaned_lines, lines, strict=True)):
+        images = source_line.images
+        if not text and images:
+            if current is not None:
+                current["images"].extend(images)
+            else:
+                pending_images.extend(images)
+            continue
         if not text or MARKER_ONLY_RE.match(text):
             continue
 
@@ -102,6 +103,7 @@ def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
         if _looks_like_group_heading(text, next_text, days):
             flush()
             group = text.strip("：: ")
+            pending_images.extend(images)
             continue
 
         is_example = bool(EXAMPLE_RE.match(text))
@@ -121,11 +123,19 @@ def parse_docx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
 
         if not attach:
             flush()
-            current = {"lines": [text], "days": days, "intro_open": False, "enumerating": False}
+            current = {
+                "lines": [text],
+                "days": days,
+                "intro_open": False,
+                "enumerating": False,
+                "images": [*pending_images, *images],
+            }
+            pending_images = []
         else:
             current["lines"].append(text)
             if days is not None and current["days"] is None:
                 current["days"] = days
+            current["images"].extend(images)
 
         if current is not None:
             current["intro_open"] = text.endswith(("：", ":"))
@@ -198,15 +208,39 @@ def xlsx_rows(source: bytes) -> list[list[str]]:
     return rows
 
 
-def parse_xlsx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
+def xlsx_text_with_images(source: bytes) -> tuple[str, dict[str, ExtractedImage]]:
+    """输出带行内图片占位的表格文本，供语义结构化时保留图片归属。"""
+    rows = xlsx_rows(source)
+    try:
+        images_by_row = xlsx_images_by_row(source)
+    except Exception:  # noqa: BLE001 - 图片读取失败不影响表格文字
+        images_by_row = {}
+
+    media: dict[str, ExtractedImage] = {}
+    blocks: list[str] = []
+    for row_index, row in enumerate(rows):
+        parts = [cell for cell in row if cell]
+        for image in images_by_row.get(row_index, []):
+            token = image_token(len(media) + 1)
+            media[token] = image
+            parts.append(token)
+        if parts:
+            blocks.append(" | ".join(parts))
+    return "\n\n".join(blocks), media
+
+
+def parse_xlsx(
+    source: bytes,
+    import_batch: DocumentImportBatch | None = None,
+) -> tuple[list[ParsedEntry], list[str]]:
     """解析 .xlsx：按「工作内容 / 子模块 / 工作量（人天）」这类表头逐行映射。
 
     一条记录对应一个**工作内容拆分**，它下面的子模块并进描述里；
     这是工作量评估表的常见排版（模块行写人天，子项行留空）。
 
     已知边界：段落式需求文档里，「一件事的描述被写成好几段」时会被切成多条。
-    这种文档本来就该走 `mode=ai` 让大模型先归并，规则层只负责把能确定的切出来，
-    切不准的会在预览里带上「需要确认」。
+    `auto` 会让模型按语义重新判断条目边界，规则结果只作为日期、人天等事实线索，
+    不会作为硬模板限制模型切条。
     """
     try:
         rows = xlsx_rows(source)
@@ -222,29 +256,42 @@ def parse_xlsx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
 
     entries: list[ParsedEntry] = []
     current: dict | None = None
+    pending_images: list[ExtractedImage] = []
+    try:
+        images_by_row = xlsx_images_by_row(source)
+    except Exception:  # noqa: BLE001 - 图片读取失败不影响表格文本解析
+        images_by_row = {}
 
     def flush() -> None:
         nonlocal current
         if current is None:
             return
-        description = "\n".join(current["details"]).strip() or current["title"]
+        title = current["title"]
+        details = "\n".join(current["details"]).strip()
         entries.append(
             ParsedEntry(
-                title=current["title"],
-                description=description,
+                title=title,
+                description=make_description(details, title),
                 raw_text="\n".join(current["raw"]),
                 status=ItemStatus.PENDING,
                 estimated_days=current["days"],
                 days=current["days"],
                 matched=["xlsx"],
                 confidence=0.7,
+                images=_store_images(import_batch, current["images"]),
             )
         )
         current = None
 
-    for row in rows[header_row + 1 :]:
+    for row_index, row in enumerate(rows[header_row + 1 :], start=header_row + 1):
         values = [_cell_text(cell) for cell in row]
+        row_images = images_by_row.get(row_index, [])
         if not any(values):
+            if row_images:
+                if current is not None:
+                    current["images"].extend(row_images)
+                else:
+                    pending_images.extend(row_images)
             continue
         if any("合计" in value for value in values):
             continue
@@ -261,21 +308,40 @@ def parse_xlsx(source: bytes) -> tuple[list[ParsedEntry], list[str]]:
                 "days": days,
                 "details": [sub] if sub else [],
                 "raw": [value for value in values if value],
+                "images": [*pending_images, *row_images],
             }
+            pending_images = []
             if note:
                 current["details"].append(f"备注：{note}")
         elif sub:
             if current is None:
-                current = {"title": sub, "days": None, "details": [], "raw": [value for value in values if value]}
+                current = {
+                    "title": sub,
+                    "days": None,
+                    "details": [],
+                    "raw": [value for value in values if value],
+                    "images": [*pending_images, *row_images],
+                }
+                pending_images = []
             else:
                 current["details"].append(sub)
+                current["images"].extend(row_images)
             if note:
                 current["details"].append(f"备注：{note}")
+        elif row_images and current is not None:
+            current["images"].extend(row_images)
 
     flush()
     if not entries:
         warnings.append("表里没有解析出条目。")
     return entries, warnings
+
+
+def _store_images(
+    import_batch: DocumentImportBatch | None,
+    images: list[ExtractedImage],
+) -> list[ParsedImage]:
+    return import_batch.add_many(images) if import_batch is not None else []
 
 
 def _pick(values: list[str], index: int | None, raw: bool = False):

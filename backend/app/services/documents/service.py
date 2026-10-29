@@ -3,18 +3,19 @@
 入口固定两步：`parse_document` 只出草稿，`commit_entries` 才落库。
 两步分开是因为文档排版没法保证切得准，入库前必须有人过一眼。
 
-解析是**两层**的，和现有 AI 能力一个套路：
+解析不是按固定文档模板硬切：
 
-1. 内置规则先上（Markdown 的 `## 日期 + - [x] 条目`、Excel 的表头映射都能吃得很准），
-   不调模型、不花钱、结果稳定；
-2. 规则切不动时才找大模型（段落散乱的需求文档、会议纪要、聊天记录），
-   没配模型就只出规则结果，功能不会因此不可用。
+1. 明确的日期勾选清单、带标准表头的 Excel 走内置规则，稳定且不花钱；
+2. Word、散乱文本以及其他版式走大模型按语义拆条；
+3. 大模型不可用或调用失败时再退回规则，功能不会因此不可用。
 
-`mode` 控制这条策略：`auto` 先用规则、切不出来才用模型；`rule` / `ai` 则强制走一侧。
+`mode=auto` 按文档结构自动选择，`rule` / `ai` 则强制走一侧。
 """
 
+import re
 from datetime import date, datetime, time
 from decimal import Decimal
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -30,19 +31,28 @@ from app.schemas.document import (
     ParsedEntry,
 )
 from app.schemas.item import ItemBrief, ItemCreate
-from app.services import item_service
+from app.services import attachment_service, item_service
 from app.services.ai import ingest
 from app.services.ai.parser import parse_text
+from app.services.documents import assets
+from app.services.documents.assets import ExtractedImage
+from app.services.documents.days import extract_days
 from app.services.documents.llm import available as llm_available
 from app.services.documents.llm import structure_text
-from app.services.documents.md import parse_markdown
+from app.services.documents.md import (
+    image_marker,
+    looks_like_structured_markdown,
+    make_description,
+    parse_markdown,
+    render_markdown_with_images,
+)
 from app.services.documents.office import (
     OLD_FORMAT_HINT,
-    docx_lines,
     parse_docx,
     parse_xlsx,
-    xlsx_rows,
+    xlsx_text_with_images,
 )
+from app.services.documents.ooxml import docx_text_with_images
 
 MARKDOWN_EXTENSIONS = {".md", ".markdown", ".txt"}
 OLD_EXTENSIONS = {".doc": ".docx", ".xls": ".xlsx"}
@@ -70,15 +80,24 @@ def _decode(source: bytes) -> str:
     return source.decode("utf-8", errors="replace")
 
 
-def _extract_text(suffix: str, source: bytes) -> str:
-    """把文档摊平成纯文本，喂给大模型用。规则解析失败时它就是唯一的原料。"""
+def _extract_text(suffix: str, source: bytes) -> tuple[str, dict[str, ExtractedImage]]:
+    """把文档摊平成带图片占位的语义文本，避免内嵌二进制直接进模型上下文。"""
     if suffix in MARKDOWN_EXTENSIONS:
-        return _decode(source)
+        return render_markdown_with_images(_decode(source))
     if suffix == ".docx":
-        return "\n".join(docx_lines(source))
+        return docx_text_with_images(source)
     if suffix == ".xlsx":
-        return "\n".join(" | ".join(cell for cell in row if cell) for row in xlsx_rows(source))
-    return ""
+        return xlsx_text_with_images(source)
+    return "", {}
+
+
+def _semantic_first(suffix: str, text: str) -> bool:
+    """文档版式不固定时优先语义拆分，不拿规则硬套模板。"""
+    if suffix == ".docx":
+        return True
+    if suffix in MARKDOWN_EXTENSIONS:
+        return not looks_like_structured_markdown(text)
+    return False
 
 
 def parse_document(
@@ -105,51 +124,93 @@ def parse_document(
             detail=f"暂不支持 {suffix or '这种'} 格式，请上传 md / txt / docx / xlsx。",
         )
 
-    text = _extract_text(suffix, source)
+    text, media = _extract_text(suffix, source)
     file_type = suffix.lstrip(".")
     warnings: list[str] = []
+    import_batch = assets.create_batch()
+    available = llm_available(db)
 
     entries: list[ParsedEntry] = []
-    if mode in {"auto", "rule"}:
-        entries, file_warnings = (
-            parse_markdown(text, filename) if suffix in MARKDOWN_EXTENSIONS
-            else parse_docx(source) if suffix == ".docx"
-            else parse_xlsx(source)
+    rules_stored = False
+
+    def parse_with_rules(*, store_images: bool = True) -> tuple[list[ParsedEntry], list[str]]:
+        nonlocal rules_stored
+        parsed, rule_warnings = (
+            parse_markdown(
+                _decode(source),
+                filename,
+                import_batch if store_images else None,
+            )
+            if suffix in MARKDOWN_EXTENSIONS
+            else parse_docx(source, import_batch if store_images else None)
+            if suffix == ".docx"
+            else parse_xlsx(source, import_batch if store_images else None)
         )
-        warnings.extend(file_warnings)
-        _classify(db, entries, project_id, data_scope)
+        _classify(db, parsed, project_id, data_scope)
+        rules_stored = rules_stored or store_images
+        return parsed, rule_warnings
 
-    engine = "rule" if entries else ""
-
-    # 规则切不出来（或者用户指定用模型）时，交给大模型兜底
-    use_llm = mode == "ai" or (mode == "auto" and not entries)
-    if use_llm:
-        llm_entries, llm_warnings = _structure_with_llm(
-            db,
-            text,
-            filename,
-            project_id,
-            data_scope,
-            user_id,
+    try:
+        prefer_llm = mode == "ai" or (
+            mode == "auto" and available and _semantic_first(suffix, text)
         )
-        warnings.extend(llm_warnings)
-        if llm_entries:
-            entries = llm_entries
-            engine = "llm"
+        rule_hints: list[ParsedEntry] = []
+        if mode == "rule" or (mode == "auto" and not prefer_llm):
+            entries, file_warnings = parse_with_rules()
+            warnings.extend(file_warnings)
+        elif mode == "auto":
+            # 规则只提供日期、人天、来源等事实线索，切条仍由模型按语义判断。
+            rule_hints, _ = parse_with_rules(store_images=False)
 
-    if not entries:
-        warnings.append("没能从这份文件里解析出条目，可以直接把正文贴进「记录台账」的快速记录。")
+        engine = "rule" if entries else ""
 
-    return DocumentParseResult(
-        filename=filename,
-        file_type=file_type,
-        char_count=len(text),
-        entry_count=len(entries),
-        source=engine or "rule",
-        llm_available=llm_available(db),
-        entries=entries,
-        warnings=warnings,
-    )
+        use_llm = prefer_llm or (mode == "auto" and not entries)
+        if use_llm:
+            llm_entries, llm_warnings = _structure_with_llm(
+                db,
+                text,
+                filename,
+                project_id,
+                data_scope,
+                user_id,
+                media,
+                import_batch,
+                rule_hints,
+            )
+            warnings.extend(llm_warnings)
+            if llm_entries:
+                entries = llm_entries
+                _merge_rule_facts(entries, rule_hints)
+                engine = "llm"
+            elif mode == "auto" and not entries and not rules_stored:
+                entries, rule_warnings = parse_with_rules()
+                warnings.extend(rule_warnings)
+                engine = "rule" if entries else ""
+
+        if not entries:
+            warnings.append("没能从这份文件里解析出条目，可以直接把正文贴进「记录台账」的快速记录。")
+
+        import_id = None
+        if import_batch.has_images and user_id is not None and entries:
+            import_batch.finalize(user_id)
+            import_id = import_batch.id
+        else:
+            import_batch.discard()
+
+        return DocumentParseResult(
+            filename=filename,
+            file_type=file_type,
+            char_count=len(assets.IMAGE_TOKEN_RE.sub("", text)),
+            entry_count=len(entries),
+            source=engine or "rule",
+            llm_available=available,
+            import_id=import_id,
+            entries=entries,
+            warnings=warnings,
+        )
+    except Exception:
+        import_batch.discard()
+        raise
 
 
 def _structure_with_llm(
@@ -159,6 +220,9 @@ def _structure_with_llm(
     project_id: int | None,
     data_scope: DataScope | None,
     user_id: int | None,
+    media: dict[str, ExtractedImage],
+    import_batch: assets.DocumentImportBatch,
+    rule_hints: list[ParsedEntry],
 ) -> tuple[list[ParsedEntry], list[str]]:
     if not text.strip():
         return [], []
@@ -171,9 +235,137 @@ def _structure_with_llm(
         filename=filename,
         db=db,
         user_id=user_id,
+        rule_hints=_rule_hints(rule_hints),
     )
     entries = [entry for entry in (_entry_from_llm(raw) for raw in raw_entries) if entry]
+    if entries:
+        unused = _attach_llm_images(entries, media, import_batch)
+        if unused:
+            warnings.append(
+                f"文档含 {unused} 张内嵌图片，大模型没有明确归属，本次未自动写入附件；"
+                "可在记录详情里手工补充。"
+            )
     return entries, warnings
+
+
+def _rule_hints(entries: list[ParsedEntry]) -> list[dict[str, object]]:
+    """给模型提供规则识别到的事实线索，明确它不是切条模板。"""
+    hints: list[dict[str, object]] = []
+    for entry in entries[:80]:
+        if not any(
+            (
+                entry.days,
+                entry.occurred_on,
+                entry.completed_on,
+                entry.source,
+                entry.group,
+            )
+        ):
+            continue
+        hints.append(
+            {
+                "原文片段": (entry.raw_text or entry.title)[:500],
+                "人天": entry.days,
+                "提出日期": entry.occurred_on.isoformat() if entry.occurred_on else None,
+                "完成日期": entry.completed_on.isoformat() if entry.completed_on else None,
+                "来源": entry.source,
+                "分组": entry.group,
+            }
+        )
+    return hints
+
+
+def _merge_rule_facts(entries: list[ParsedEntry], hints: list[ParsedEntry]) -> None:
+    """把模型漏掉的日期、人天、来源按原文重合度回填，避免规则候选反过来限制切条。"""
+    for entry in entries:
+        source_text = entry.raw_text or f"{entry.title}\n{entry.description or ''}"
+        matched = _best_rule_hint(source_text, hints)
+        if matched is not None:
+            if entry.days is None and matched.days is not None:
+                entry.days = matched.days
+                entry.estimated_days = matched.estimated_days
+            if entry.occurred_on is None:
+                entry.occurred_on = matched.occurred_on
+            if entry.completed_on is None:
+                entry.completed_on = matched.completed_on
+            if entry.source is None:
+                entry.source = matched.source
+            if entry.group is None:
+                entry.group = matched.group
+        if entry.days is None:
+            days = extract_days(source_text)
+            if days is not None:
+                entry.days = days
+                entry.estimated_days = days
+
+
+def _best_rule_hint(text: str, hints: list[ParsedEntry]) -> ParsedEntry | None:
+    probe = _overlap_key(text)
+    if not probe:
+        return None
+
+    best: ParsedEntry | None = None
+    best_score = 0.0
+    for hint in hints:
+        candidate = _overlap_key(hint.raw_text or hint.title)
+        if len(candidate) < 8:
+            continue
+        if probe in candidate or candidate in probe:
+            score = 0.55 + 0.45 * min(len(probe), len(candidate)) / max(len(probe), len(candidate))
+        else:
+            score = SequenceMatcher(None, probe, candidate).ratio()
+        if score > best_score:
+            best = hint
+            best_score = score
+    return best if best_score >= 0.55 else None
+
+
+def _overlap_key(text: str) -> str:
+    return re.sub(r"[\s，,、:：；;。.!！?？…—\--]+", "", text).lower()
+
+
+def _attach_llm_images(
+    entries: list[ParsedEntry],
+    media: dict[str, ExtractedImage],
+    import_batch: assets.DocumentImportBatch,
+) -> int:
+    """按模型保留的占位标记，把图片挂到对应条目并从展示文本里换成可读标签。"""
+    used: set[str] = set()
+    for entry in entries:
+        fields = [entry.title, entry.description or "", entry.raw_text or ""]
+        tokens = list(
+            dict.fromkeys(
+                match.group(0)
+                for field in fields
+                for match in assets.IMAGE_TOKEN_RE.finditer(field)
+                if match.group(0) not in used and match.group(0) in media
+            )
+        )
+        if tokens:
+            entry.images = import_batch.add_many([media[token] for token in tokens])
+            used.update(tokens)
+
+        entry.title = _replace_image_tokens(entry.title, media, used)
+        if entry.description:
+            entry.description = make_description(
+                _replace_image_tokens(entry.description, media, used),
+                entry.title,
+            )
+        if entry.raw_text:
+            entry.raw_text = _replace_image_tokens(entry.raw_text, media, used)
+    return len(media) - len(used)
+
+
+def _replace_image_tokens(text: str, media: dict[str, ExtractedImage], used: set[str]) -> str:
+    def replace(match: re.Match) -> str:
+        token = match.group(0)
+        image = media.get(token)
+        if image is None:
+            return ""
+        used.add(token)
+        return image_marker(image.filename)
+
+    return assets.IMAGE_TOKEN_RE.sub(replace, text)
 
 
 def _as_date(value: object) -> date | None:
@@ -211,7 +403,9 @@ def _entry_from_llm(raw: dict) -> ParsedEntry | None:
     title = str(raw.get("title") or "").strip()
     if not title:
         return None
-    description = str(raw.get("description") or "").strip() or None
+    raw_description = str(raw.get("description") or "").strip() or None
+    description = make_description(raw_description or "", title)
+    raw_text = str(raw.get("raw_text") or "").strip() or None
     days = _as_days(raw.get("days"))
 
     return ParsedEntry(
@@ -219,7 +413,7 @@ def _entry_from_llm(raw: dict) -> ParsedEntry | None:
         type=_as_enum(raw.get("type"), ItemType, ItemType.FOLLOWUP),
         description=description,
         source=(str(raw["source"]).strip() if raw.get("source") else None),
-        raw_text=description,
+        raw_text=raw_text or "\n".join(part for part in (title, raw_description) if part),
         status=_as_enum(raw.get("status"), ItemStatus, ItemStatus.PENDING),
         priority=Priority.MEDIUM,
         due_date=_as_date(raw.get("due_date")),
@@ -278,6 +472,23 @@ def commit_entries(
     """把确认过的草稿写成记录，可选顺手报一笔工时。"""
     created_items = []
     worklog_count = 0
+    attachment_count = 0
+    referenced_image_keys = {
+        key
+        for entry in payload.entries
+        for key in entry.image_keys
+    }
+    loaded_import = (
+        assets.load_batch(payload.import_id, actor.id)
+        if payload.import_id
+        else None
+    )
+    if referenced_image_keys and loaded_import is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="缺少图片导入批次，请重新解析文档")
+    if loaded_import is not None:
+        missing = referenced_image_keys - loaded_import.images.keys()
+        if missing:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="部分图片已失效，请重新解析文档")
 
     for entry in payload.entries:
         item = item_service.create_item(
@@ -325,14 +536,43 @@ def commit_entries(
             )
             worklog_count += 1
 
+        image_keys = list(dict.fromkeys(entry.image_keys))
+        entry_images = [
+            loaded_import.images[key]
+            for key in image_keys
+            if loaded_import is not None and key in loaded_import.images
+        ]
+        for image in entry_images:
+            path = loaded_import.root / image.key
+            attachment_service.create_attachment(
+                db,
+                item,
+                actor,
+                filename=image.filename,
+                content=path.read_bytes(),
+                content_type=image.content_type,
+            )
+            attachment_count += 1
+        if entry_images:
+            item_service.add_log(
+                db,
+                item,
+                f"从导入文档附带 {len(entry_images)} 张图片",
+                actor,
+                kind="system",
+            )
+
         created_items.append(item)
 
     if worklog_count:
         db.commit()
+    if loaded_import is not None:
+        assets.discard_batch(loaded_import.root)
 
     return {
         "created": len(created_items),
         "worklogs": worklog_count,
+        "attachments": attachment_count,
         "items": [ItemBrief.model_validate(item) for item in created_items],
     }
 

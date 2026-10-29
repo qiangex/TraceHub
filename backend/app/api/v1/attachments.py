@@ -1,31 +1,22 @@
 """附件上传、下载与删除。"""
 
-import uuid
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi import status as http_status
 from fastapi.responses import FileResponse
 
-from app.core.config import settings
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access
 from app.models import Attachment, User
 from app.schemas.common import Message
 from app.schemas.item import AttachmentOut
-from app.services import item_service
+from app.services import attachment_service, item_service
 
 router = APIRouter(tags=["附件"])
 
 RECORD_READ_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "summary_worklogs")
 RECORD_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
-
-
-def _storage_root() -> Path:
-    root = Path(settings.storage_dir)
-    root.mkdir(parents=True, exist_ok=True)
-    return root
 
 
 @router.get("/items/{item_id}/attachments", response_model=list[AttachmentOut], summary="附件列表")
@@ -59,33 +50,16 @@ def upload_attachment(
         item_id,
         data_scope=resolve_data_scope(db, actor),
     )
-    item_service.add_log(db, item, f"上传了附件「{file.filename}」", actor, kind="system")
-
     content = file.file.read()
-    size_mb = len(content) / 1024 / 1024
-    if size_mb > settings.max_upload_mb:
-        raise HTTPException(
-            status_code=http_status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"文件超过 {settings.max_upload_mb}MB 限制",
-        )
-
-    suffix = Path(file.filename or "").suffix
-    storage_key = f"{item.id}/{uuid.uuid4().hex}{suffix}"
-    target = _storage_root() / storage_key
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
-
-    attachment = Attachment(
-        item_id=item.id,
-        uploader_id=actor.id,
-        filename=file.filename or target.name,
-        storage_key=storage_key,
+    attachment = attachment_service.create_attachment(
+        db,
+        item,
+        actor,
+        filename=file.filename or "attachment",
         content_type=file.content_type,
-        size=len(content),
+        content=content,
     )
-    db.add(attachment)
-    db.commit()
-    db.refresh(attachment)
+    item_service.add_log(db, item, f"上传了附件「{attachment.filename}」", actor, kind="system")
     return AttachmentOut.model_validate(attachment)
 
 
@@ -104,7 +78,7 @@ def download_attachment(
         data_scope=resolve_data_scope(db, user),
     )
 
-    path = _storage_root() / attachment.storage_key
+    path = attachment_service.storage_root() / attachment.storage_key
     if not path.exists():
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
 
@@ -128,7 +102,7 @@ def delete_attachment(
         data_scope=resolve_data_scope(db, actor),
     )
 
-    path = _storage_root() / attachment.storage_key
+    path = attachment_service.storage_root() / attachment.storage_key
     path.unlink(missing_ok=True)
     db.delete(attachment)
     db.commit()

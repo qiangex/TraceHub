@@ -11,8 +11,8 @@ import type { EditableDocumentEntry, EditableDocumentEntryPatch } from './module
 /**
  * 文档导入：上传 Word / Markdown / Excel → 解析成记录草稿 → 人工确认 → 生成记录。
  *
- * 解析是两层的：内置规则先上，切不动才找大模型。预览这一步不能省，
- * 机器切分一定有偏差，入库前必须有人过一眼。
+ * 解析是混合的：规则提取日期、人天、来源和图片位置，大模型按语义拆条并合并线索。
+ * 预览这一步不能省，入库前必须有人过一眼。
  */
 const router = useRouter();
 const metaStore = useMetaStore();
@@ -34,6 +34,9 @@ const llmAvailable = computed<boolean | null>(
 const checkedEntries = computed(() => entries.value.filter(entry => checkedKeys.value.includes(entry.key)));
 const warningCount = computed(() => entries.value.filter(entry => entry.warning).length);
 const selectedWarningCount = computed(() => checkedEntries.value.filter(entry => entry.warning).length);
+const selectedImageCount = computed(() =>
+  checkedEntries.value.reduce((total, entry) => total + entry.images.length, 0)
+);
 const worklogPreview = computed(
   () => checkedEntries.value.filter(entry => entry.work_days && entry.work_days > 0).length
 );
@@ -60,6 +63,7 @@ async function save() {
   submitting.value = true;
   try {
     const { data, error } = await commitDocument({
+      import_id: result.value?.import_id,
       project_id: defaultProjectId.value,
       assignee_id: defaultAssigneeId.value,
       create_worklogs: createWorklogs.value,
@@ -77,14 +81,15 @@ async function save() {
         completed_on: entry.completed_on,
         // 后端的 work_days 必须大于 0，输入框清成 0 时按“不报工”处理
         work_days: createWorklogs.value && entry.work_days && entry.work_days > 0 ? entry.work_days : null,
-        work_date: entry.occurred_on
+        work_date: entry.occurred_on,
+        image_keys: entry.images.map(image => image.key)
       }))
     });
 
     if (error || !data) return;
 
     window.$message?.success(
-      `已生成 ${data.created} 条记录${data.worklogs ? `，同时报了 ${data.worklogs} 笔工时` : ''}`
+      `已生成 ${data.created} 条记录${data.attachments ? `，附带 ${data.attachments} 张图片` : ''}${data.worklogs ? `，同时报了 ${data.worklogs} 笔工时` : ''}`
     );
     router.push({ name: 'records_ledger' });
   } finally {
@@ -106,13 +111,14 @@ function submit() {
   }
 
   const worklogText = createWorklogs.value && worklogPreview.value ? `，并写入 ${worklogPreview.value} 笔工时` : '';
+  const imageText = selectedImageCount.value ? `，并写入 ${selectedImageCount.value} 张图片附件` : '';
   const warningText = selectedWarningCount.value
     ? `\n其中 ${selectedWarningCount.value} 条带有解析提示，请确认已经逐条核对。`
     : '';
 
   window.$dialog?.warning({
     title: '确认生成记录',
-    content: `文件：${result.value?.filename ?? '—'}\n将生成 ${checkedEntries.value.length} 条记录${worklogText}。${warningText}\n\n生成后仍可在记录台账里继续调整。`,
+    content: `文件：${result.value?.filename ?? '—'}\n将生成 ${checkedEntries.value.length} 条记录${imageText}${worklogText}。${warningText}\n\n生成后仍可在记录台账里继续调整。`,
     contentStyle: { whiteSpace: 'pre-line' },
     positiveText: '确认生成',
     negativeText: '取消',

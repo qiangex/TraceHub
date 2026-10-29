@@ -13,6 +13,15 @@ from app.models.enums import ItemStatus, ItemType, Priority
 from app.schemas.item import ItemBrief
 
 
+class ParsedImage(BaseModel):
+    """文档解析阶段暂存的图片；二进制文件不经过前端往返。"""
+
+    key: str
+    filename: str
+    content_type: str | None = None
+    size: int = 0
+
+
 class ParsedEntry(BaseModel):
     """解析出来的一条草稿。字段和记录表单对齐，前端可以直接填进预览表格改。"""
 
@@ -37,6 +46,7 @@ class ParsedEntry(BaseModel):
     confidence: float = 0.5
     warning: str | None = Field(default=None, description="这条需要人工确认的地方")
     selected: bool = Field(default=True, description="前端默认是否勾选")
+    images: list[ParsedImage] = Field(default_factory=list, description="确认入库时一并写入附件的图片")
 
 
 class DocumentOptions(BaseModel):
@@ -55,6 +65,7 @@ class DocumentParseResult(BaseModel):
     entry_count: int
     source: str = Field(default="rule", description="本次用的解析引擎：rule 内置规则 / llm 大模型")
     llm_available: bool = Field(default=False, description="服务端是否配好了大模型")
+    import_id: str | None = Field(default=None, description="含图片时的一次性导入批次，用于确认入库")
     entries: list[ParsedEntry] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list, description="整份文件级别的问题，如老格式、读不出内容")
 
@@ -76,12 +87,14 @@ class DocumentCommitEntry(BaseModel):
     project_id: int | None = None
     assignee_id: int | None = None
     tag_ids: list[int] = Field(default_factory=list)
+    image_keys: list[str] = Field(default_factory=list, description="解析阶段分配给这条记录的图片")
 
     work_days: float | None = Field(default=None, gt=0, le=365, description="顺手报一笔工时；不填就不报")
     work_date: date | None = Field(default=None, description="报工日期，不填用 occurred_on，再没有就用今天")
 
 
 class DocumentCommitRequest(BaseModel):
+    import_id: str | None = Field(default=None, description="含图片文档的解析批次")
     project_id: int | None = Field(default=None, description="兜底项目：条目自己没带项目就用它")
     assignee_id: int | None = Field(default=None, description="兜底负责人")
     create_worklogs: bool = Field(default=True, description="是否按 work_days 同时写入工时")
@@ -91,4 +104,5 @@ class DocumentCommitRequest(BaseModel):
 class DocumentCommitResult(BaseModel):
     created: int
     worklogs: int
+    attachments: int = 0
     items: list[ItemBrief] = Field(default_factory=list)

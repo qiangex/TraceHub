@@ -96,7 +96,7 @@ async function handleUpload(options: UploadCustomRequestOptions) {
         <div class="min-w-0">
           <h2 class="m-0 text-17px font-600 text-ink">把文档变成可核对的记录草稿</h2>
           <p class="mt-5px mb-0 max-w-620px text-12px leading-relaxed text-muted">
-            一次上传一份文件。系统先按标题、日期、勾选状态和人天切分，确认无误后才会写入记录台账。
+            一次上传一份文件。系统结合规则事实线索与语义理解判断记录边界，确认无误后才会写入记录台账。
           </p>
           <div class="mt-10px flex flex-wrap items-center gap-6px text-11px text-muted">
             <span class="rd-full border border-line bg-panel px-8px py-3px">{{ extensionLabel }}</span>
@@ -140,7 +140,7 @@ async function handleUpload(options: UploadCustomRequestOptions) {
         <div class="flex flex-col items-center gap-10px rd-12px border border-line bg-panel px-24px py-18px shadow-sm">
           <NSpin size="small" />
           <p class="m-0 max-w-360px truncate text-12px font-500 text-ink">{{ selectedName }}</p>
-          <p class="m-0 text-11px text-muted">正在识别结构并生成可编辑草稿</p>
+          <p class="m-0 text-11px text-muted">正在理解文档并生成可编辑草稿</p>
         </div>
       </div>
 

@@ -53,7 +53,23 @@ export function createDocumentColumns(actions: ColumnActions): NaiveUI.TableColu
               },
               row.raw_text || '—'
             )
-          ])
+          ]),
+          row.images?.length
+            ? h('div', { class: 'grid gap-4px' }, [
+                h('span', { class: 'text-11px text-muted' }, `内嵌图片（${row.images.length}）`),
+                h(
+                  'div',
+                  { class: 'flex flex-wrap gap-6px' },
+                  row.images.map(image =>
+                    h(
+                      NTag,
+                      { key: image.key, size: 'small', bordered: false, type: 'info' },
+                      { default: () => image.filename }
+                    )
+                  )
+                )
+              ])
+            : null
         ])
     },
     {
@@ -71,7 +87,10 @@ export function createDocumentColumns(actions: ColumnActions): NaiveUI.TableColu
             placeholder: '标题不能为空',
             'onUpdate:value': (value: string) => actions.onPatch(row, { title: value })
           }),
-          row.group ? h('span', { class: 'truncate text-11px text-muted' }, `分组：${row.group}`) : null
+          row.group ? h('span', { class: 'truncate text-11px text-muted' }, `分组：${row.group}`) : null,
+          row.images?.length
+            ? h('span', { class: 'text-11px text-info' }, `附带 ${row.images.length} 张图片`)
+            : null
         ])
     },
     {

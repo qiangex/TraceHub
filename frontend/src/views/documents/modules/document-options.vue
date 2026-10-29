@@ -27,7 +27,7 @@ const createWorklogs = defineModel<boolean>('createWorklogs', { required: true }
 
 const modeOptions = computed(() => [
   {
-    label: props.llmAvailable === false ? '自动（仅内置规则）' : '自动（规则 + 大模型）',
+    label: props.llmAvailable === false ? '自动（仅内置规则）' : '自动（规则线索 + 大模型）',
     value: 'auto' as const
   },
   { label: '只用内置规则', value: 'rule' as const },
@@ -54,7 +54,7 @@ const llmHint = computed(() => {
     return '当前只启用内置规则。结构清晰的 Markdown、Word 和 Excel 解析最稳。';
   }
   if (props.llmAvailable === true) {
-    return '自动模式先用规则，切不出条目时才调用大模型，避免不必要的调用成本。';
+    return '规则提取日期、人天、来源和图片位置，大模型按语义拆条并合并线索，不按固定文档模板硬切。';
   }
 
   return '解析能力会在上传前自动检测，不影响先选择文件。';

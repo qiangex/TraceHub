@@ -1,12 +1,17 @@
 """文档导入：Markdown / Word / Excel 解析成草稿，确认后入库。"""
 
+import base64
 import io
+import zipfile
 
 PARSE_API = "/api/v1/documents/parse"
 COMMIT_API = "/api/v1/documents/commit"
 OPTIONS_API = "/api/v1/documents/options"
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Wl6sAAAAASUVORK5CYII="
+)
 
-# 结构和真实的 0001_CDAS记录反馈的问题.md 一致：日期分组 + 勾选条目 + 尾巴上的元信息
+# 覆盖日期分组 + 勾选条目 + 尾巴上的元信息
 SAMPLE_MD = """# 1、问题记录
 
 ## 2026-04-03 周四 下午
@@ -61,6 +66,8 @@ def test_parse_markdown_structure(client, auth_headers):
 
     first = entries[0]
     assert first["title"] == "组件增加电子原文校验并记录失败原文的日志信息"
+    # 原文只有标题和元信息时，描述留空，避免标题与内容重复
+    assert first["description"] is None
     assert first["status"] == "done"
     assert first["estimated_days"] == 3.0
     assert first["occurred_on"] == "2026-04-03"
@@ -104,7 +111,8 @@ def test_markdown_title_uses_semantic_excerpt_not_truncation(client, auth_header
 """
     response = _upload(client, auth_headers, content.encode("utf-8"), "借阅需求.md")
     assert response.status_code == 200, response.text
-    titles = [entry["title"] for entry in response.json()["entries"]]
+    entries = response.json()["entries"]
+    titles = [entry["title"] for entry in entries]
 
     assert titles == [
         "修改档案利用方式的中文名称",
@@ -114,6 +122,24 @@ def test_markdown_title_uses_semantic_excerpt_not_truncation(client, auth_header
         ),
     ]
     assert all(len(title) <= 60 for title in titles)
+    assert entries[0]["description"].startswith("（系统所有位置")
+    assert not entries[0]["description"].startswith(entries[0]["title"])
+
+
+def test_description_drops_clauses_already_summarized_by_title(client, auth_headers):
+    content = (
+        "## 2026-10-15 周四\n\n"
+        "- [ ] 【利用管理】的案卷选项卡和数据定向发布的案卷窗口，有时会出现不稳定的情况，"
+        "只显示发布状态列或定向发布状态列，需排查问题并修复。\n"
+    )
+    response = _upload(client, auth_headers, content.encode("utf-8"), "重复描述.md")
+    assert response.status_code == 200, response.text
+    entry = response.json()["entries"][0]
+
+    assert entry["title"] == (
+        "【利用管理】的案卷选项卡和数据定向发布的案卷窗口，只显示发布状态列或定向发布状态列，需排查问题并修复"
+    )
+    assert entry["description"] == "有时会出现不稳定的情况。"
 
 
 def test_markdown_image_is_kept_as_visible_placeholder(client, auth_headers):
@@ -167,10 +193,211 @@ def test_parse_docx(client, auth_headers):
     assert any(entry["group"] == "新增需求" for entry in body["entries"])
     # ① / ② / 无序号说明并进同一个版式调整需求，不拆成多条
     style_entry = next(entry for entry in body["entries"] if entry["title"] == "借阅申请单版式调整")
+    assert style_entry["description"].startswith("①")
     assert "①" in style_entry["description"]
     assert "②" in style_entry["description"]
     assert "默认使用人说明" in style_entry["description"]
-    assert "修改院本部档案系统首页表述" in titles
+    home_entry = next(entry for entry in body["entries"] if entry["title"] == "修改院本部档案系统首页表述")
+    assert home_entry["description"] is None
+
+
+def test_docx_images_are_committed_as_attachments(client, auth_headers, tmp_path, monkeypatch):
+    from docx import Document
+    from docx.shared import Inches
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
+    document = Document()
+    document.add_paragraph("修改登录页报错提示文案并补充截图")
+    image_paragraph = document.add_paragraph()
+    image_paragraph.add_run().add_picture(io.BytesIO(TINY_PNG), width=Inches(0.2))
+    buffer = io.BytesIO()
+    document.save(buffer)
+
+    parsed = _upload(client, auth_headers, buffer.getvalue(), "带图片.docx").json()
+    assert parsed["import_id"]
+    assert parsed["entries"][0]["images"][0]["content_type"] == "image/png"
+    image_key = parsed["entries"][0]["images"][0]["key"]
+
+    commit = client.post(
+        COMMIT_API,
+        headers=auth_headers,
+        json={
+            "import_id": parsed["import_id"],
+            "entries": [
+                {
+                    "title": parsed["entries"][0]["title"],
+                    "description": parsed["entries"][0]["description"],
+                    "raw_text": parsed["entries"][0]["raw_text"],
+                    # 重复 key 只能落一份附件，避免客户端重复提交造成重复入库
+                    "image_keys": [image_key, image_key],
+                }
+            ],
+        },
+    )
+    assert commit.status_code == 200, commit.text
+    assert commit.json()["attachments"] == 1
+
+    item = client.get(f"/api/v1/items/{commit.json()['items'][0]['id']}", headers=auth_headers).json()
+    assert item["attachments"][0]["filename"].endswith(".png")
+    download = client.get(item["attachments"][0]["url"], headers=auth_headers)
+    assert download.status_code == 200
+    assert download.content == TINY_PNG
+    assert not (tmp_path / "uploads" / "_document_imports" / parsed["import_id"]).exists()
+
+
+def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_path, monkeypatch):
+    from docx import Document
+    from docx.shared import Inches
+
+    from app.core.config import settings
+    from app.services.documents import llm
+
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    prompts: list[str] = []
+
+    def fake_chat_json(system, user, **kwargs):
+        prompts.append(user)
+        return {
+            "entries": [
+                {
+                    "title": "登录失败时展示可读提示并保留错误码",
+                    "description": "截图用于说明当前错误提示位置",
+                    "raw_text": "登录页报错时界面没有说明。（2天）\n[[TRACEHUB_IMAGE_1]]",
+                    "type": "issue",
+                    "status": "pending",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    document = Document()
+    paragraph = document.add_paragraph("登录页报错时界面没有说明。（2天）")
+    paragraph.add_run().add_picture(io.BytesIO(TINY_PNG), width=Inches(0.2))
+    buffer = io.BytesIO()
+    document.save(buffer)
+
+    parsed = _upload(client, auth_headers, buffer.getvalue(), "不同版式.docx").json()
+
+    assert parsed["source"] == "llm"
+    assert parsed["entry_count"] == 1
+    assert parsed["entries"][0]["title"] == "登录失败时展示可读提示并保留错误码"
+    assert parsed["entries"][0]["description"] == "截图用于说明当前错误提示位置"
+    assert parsed["entries"][0]["days"] == 2.0
+    assert "[[TRACEHUB_IMAGE_1]]" in prompts[0]
+    assert "规则预扫描线索" in prompts[0]
+    assert '"人天": 2.0' in prompts[0]
+    assert "[[TRACEHUB_IMAGE_" not in parsed["entries"][0]["raw_text"]
+    assert "[图片：" in parsed["entries"][0]["raw_text"]
+    assert parsed["import_id"]
+
+    commit = client.post(
+        COMMIT_API,
+        headers=auth_headers,
+        json={
+            "import_id": parsed["import_id"],
+            "entries": [
+                {
+                    "title": parsed["entries"][0]["title"],
+                    "description": parsed["entries"][0]["description"],
+                    "raw_text": parsed["entries"][0]["raw_text"],
+                    "image_keys": [parsed["entries"][0]["images"][0]["key"]],
+                }
+            ],
+        },
+    )
+    assert commit.status_code == 200, commit.text
+    assert commit.json()["attachments"] == 1
+
+
+def test_long_docx_uses_small_chunks_and_scoped_rule_hints(
+    client,
+    auth_headers,
+    tmp_path,
+    monkeypatch,
+):
+    from docx import Document
+
+    from app.core.config import settings
+    from app.services.documents import llm
+
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    prompts: list[str] = []
+
+    def fake_chat_json(system, user, **kwargs):
+        prompts.append(user)
+        document_text = user.split("文档内容：\n", 1)[1]
+        return {
+            "entries": [
+                {
+                    "title": block[:40],
+                    "description": None,
+                    "raw_text": block,
+                    "type": "requirement",
+                    "status": "pending",
+                }
+                for block in document_text.split("\n\n")
+                if block.strip()
+            ]
+        }
+
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    document = Document()
+    document.add_paragraph(f"新增需求甲：{'甲' * 450}。【1天】")
+    document.add_paragraph(f"新增需求乙：{'乙' * 450}。【2天】")
+    document.add_paragraph(f"新增需求丙：{'丙' * 450}。【3天】")
+    buffer = io.BytesIO()
+    document.save(buffer)
+
+    body = _upload(client, auth_headers, buffer.getvalue(), "长需求.docx").json()
+
+    assert body["source"] == "llm"
+    assert body["entry_count"] == 3
+    assert [entry["estimated_days"] for entry in body["entries"]] == [1.0, 2.0, 3.0]
+    assert len(prompts) >= 3
+    for prompt in prompts:
+        document_text = prompt.split("文档内容：\n", 1)[1]
+        assert len(document_text) <= llm.CHUNK_SIZE
+    for index, prompt in enumerate(prompts, start=1):
+        for other in range(1, 4):
+            expected = f'"人天": {float(other)}'
+            assert (expected in prompt) is (other == index)
+
+
+def test_document_chunks_split_an_oversized_single_paragraph():
+    from app.services.documents import llm
+
+    text = "长" * (llm.CHUNK_SIZE * 2 + 10)
+    chunks = llm._chunks(text)
+
+    assert len(chunks) == 3
+    assert all(len(chunk) <= llm.CHUNK_SIZE for chunk in chunks)
+    assert "".join(chunks) == text
+
+
+def test_markdown_data_uri_images_are_imported(client, auth_headers, tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
+    encoded = base64.b64encode(TINY_PNG).decode()
+    content = f"""## 2026-10-15 周四
+
+- [ ] 归档审核，数据移动，详细需求见截图
+
+  ![归档审核截图](data:image/png;base64,{encoded})
+"""
+    body = _upload(client, auth_headers, content.encode("utf-8"), "内嵌图片.md").json()
+
+    assert body["import_id"]
+    assert len(body["entries"][0]["images"]) == 1
+    assert body["entries"][0]["images"][0]["content_type"] == "image/png"
+    assert body["entries"][0]["description"].endswith("[图片：归档审核截图]")
+    assert not body["warnings"]
 
 
 def test_parse_xlsx(client, auth_headers):
@@ -198,6 +425,82 @@ def test_parse_xlsx(client, auth_headers):
     # 子项并进描述里
     assert "权限细化调整" in first["description"]
     assert second["estimated_days"] == 6.0
+    assert second["description"] == "关联逻辑开发（年度+凭证号）"
+    assert second["description"] != second["title"]
+
+
+def test_xlsx_without_details_does_not_repeat_title(client, auth_headers):
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["工作内容", "工作量（人天）"])
+    sheet.append(["只写了工作内容", 1])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    body = _upload(client, auth_headers, buffer.getvalue(), "简表.xlsx").json()
+    assert body["entry_count"] == 1
+    assert body["entries"][0]["title"] == "只写了工作内容"
+    assert body["entries"][0]["description"] is None
+
+
+def test_xlsx_embedded_image_is_mapped_to_its_row(client, auth_headers, tmp_path, monkeypatch):
+    from openpyxl import Workbook
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["工作内容", "子模块", "工作量（人天）"])
+    sheet.append(["财务模块增加截图", "上传凭证时需要保留截图", 1])
+    original = io.BytesIO()
+    workbook.save(original)
+
+    with zipfile.ZipFile(io.BytesIO(original.getvalue())) as source_zip:
+        files = {name: source_zip.read(name) for name in source_zip.namelist()}
+    files["xl/media/image1.png"] = TINY_PNG
+    files["xl/drawings/drawing1.xml"] = b"""<?xml version="1.0" encoding="UTF-8"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+ xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+ <xdr:twoCellAnchor>
+  <xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+  <xdr:to><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+  <xdr:pic>
+   <xdr:nvPicPr><xdr:cNvPr id="1" name="Picture 1"/><xdr:cNvPicPr/></xdr:nvPicPr>
+   <xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>
+   <xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm>
+    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>
+  </xdr:pic>
+  <xdr:clientData/>
+ </xdr:twoCellAnchor>
+</xdr:wsDr>"""
+    files["xl/drawings/_rels/drawing1.xml.rels"] = b"""<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+  Target="../media/image1.png"/>
+</Relationships>"""
+    files["xl/worksheets/_rels/sheet1.xml.rels"] = b"""<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Id="rIdDrawing" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
+  Target="../drawings/drawing1.xml"/>
+</Relationships>"""
+    files["xl/worksheets/sheet1.xml"] = files["xl/worksheets/sheet1.xml"].replace(
+        b"</worksheet>",
+        b'<drawing xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        b'r:id="rIdDrawing"/></worksheet>',
+    )
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, "w", compression=zipfile.ZIP_DEFLATED) as target_zip:
+        for name, content in files.items():
+            target_zip.writestr(name, content)
+
+    body = _upload(client, auth_headers, result.getvalue(), "带图片.xlsx").json()
+    assert body["entry_count"] == 1
+    assert len(body["entries"][0]["images"]) == 1
+    assert body["entries"][0]["images"][0]["content_type"] == "image/png"
 
 
 def test_commit_creates_items_and_worklogs(client, auth_headers, project):
