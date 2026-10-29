@@ -241,7 +241,7 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 空 | 首次运行 `app.bootstrap` 时创建账号；只在账号不存在时生效 |
 | `BOOTSTRAP_ADMIN_DISPLAY_NAME` / `BOOTSTRAP_ADMIN_ROLE_NAME` | `管理员` / `系统管理员` | 初始账号昵称与初始角色名称，创建后均可动态修改 |
 | `TIMEZONE` | `Asia/Shanghai` | 决定"今天/本周"与超期判断按哪一天算（见第 6 节） |
-| `STORAGE_DIR` | `./data/uploads` | 附件落盘目录 |
+| `STORAGE_DIR` | 仓库根目录 `data/uploads` | 附件落盘目录；从 `backend/` 启动时相对写法为 `../data/uploads` |
 | `MAX_UPLOAD_MB` | `20` | 单个附件大小上限 |
 | `CORS_ORIGINS` | `http://localhost:5173,...` | 允许的前端来源，逗号分隔；开发期走 Vite 代理时用不到 |
 | `AI_PROVIDER` | `none` | 环境变量兜底模型；`none` 不启用，`openai` 走 OpenAI 兼容接口 |

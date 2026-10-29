@@ -1,5 +1,8 @@
 """AI 模型配置、加密存储、备用切换与调用审计。"""
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -560,3 +563,88 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
     assert logs[0].error_type == "timeout"
     assert logs[1].error_type == "timeout"
     assert "总预算" in (logs[1].error_message or "")
+
+
+def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    monkeypatch.setattr(settings, "ai_model", "serial-model", raising=False)
+    active = 0
+    max_active = 0
+    guard = threading.Lock()
+
+    def fake_perform_chat(
+        base_url,
+        api_key,
+        model,
+        messages,
+        *,
+        temperature,
+        timeout_seconds,
+        max_tokens=None,
+    ):
+        nonlocal active, max_active
+        with guard:
+            active += 1
+            max_active = max(max_active, active)
+        time.sleep(0.03)
+        with guard:
+            active -= 1
+        return gateway.ChatResult(content="ok", model=model, latency_ms=1)
+
+    monkeypatch.setattr(gateway, "perform_chat", fake_perform_chat)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(
+                lambda _: gateway.gateway_chat([{"role": "user", "content": "hi"}]),
+                range(2),
+            )
+        )
+
+    assert results == ["ok", "ok"]
+    assert max_active == 1
+
+
+def test_gateway_retries_rate_limit_and_honors_output_budget(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    monkeypatch.setattr(settings, "ai_model", "retry-model", raising=False)
+    calls: list[int | None] = []
+    sleeps: list[float] = []
+
+    def fake_perform_chat(
+        base_url,
+        api_key,
+        model,
+        messages,
+        *,
+        temperature,
+        timeout_seconds,
+        max_tokens=None,
+    ):
+        calls.append(max_tokens)
+        if len(calls) == 1:
+            raise gateway.AiRequestError(
+                "HTTP 429: rate limited",
+                error_type="rate_limit",
+                retry_after_seconds=0.25,
+            )
+        return gateway.ChatResult(content="重试成功", model=model, latency_ms=1)
+
+    monkeypatch.setattr(gateway, "perform_chat", fake_perform_chat)
+    monkeypatch.setattr(gateway, "_sleep", sleeps.append)
+
+    result = gateway.gateway_chat(
+        [{"role": "user", "content": "hi"}],
+        max_tokens=4096,
+        rate_limit_retries=1,
+    )
+
+    assert result == "重试成功"
+    assert calls == [4096, 4096]
+    assert sleeps == [0.25]

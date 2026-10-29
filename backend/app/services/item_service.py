@@ -20,7 +20,7 @@ from app.db.base import utcnow
 from app.models import Dept, Item, ItemStatus, LogKind, Priority, Project, Tag, UpdateLog, User
 from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, PRIORITY_LABELS
 from app.schemas.item import ItemBatchRequest, ItemCreate, ItemUpdate
-from app.services import ticket_sync
+from app.services import attachment_service, ticket_sync
 
 STALE_DAYS_DEFAULT = 14
 
@@ -464,6 +464,44 @@ def batch_soft_delete(
         item.deleted_at = now
     db.commit()
     return len(found), missing
+
+
+def purge_items(
+    db: Session,
+    item_ids: list[int],
+    purge_all: bool,
+    data_scope: DataScope | None = None,
+) -> tuple[int, list[int]]:
+    """只从回收站彻底删除记录，返回 (删除条数, 不存在或不在回收站的 ID)。"""
+    if not purge_all and not item_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="请选择要彻底删除的记录，或确认清空回收站",
+        )
+    if purge_all and item_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="不能同时指定记录和清空回收站",
+        )
+
+    unique_ids = list(dict.fromkeys(item_ids))
+    if purge_all:
+        stmt = apply_item_scope(select(Item).where(Item.deleted_at.is_not(None)), data_scope)
+    else:
+        stmt = apply_item_scope(
+            select(Item).where(Item.id.in_(unique_ids), Item.deleted_at.is_not(None)),
+            data_scope,
+        )
+
+    items = list(db.execute(stmt).unique().scalars())
+    deleted_ids = [item.id for item in items]
+    missing = sorted(set(unique_ids) - set(deleted_ids)) if not purge_all else []
+
+    for item in items:
+        db.delete(item)
+    db.commit()
+    attachment_service.delete_item_storage(deleted_ids)
+    return len(items), missing
 
 
 def change_status(

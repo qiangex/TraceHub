@@ -40,7 +40,11 @@ function isFixedTab(tab: App.Global.Tab) {
  * @param route
  */
 export function getTabIdByRoute(route: App.Global.TabRoute) {
-  const { path, query = {}, meta } = route;
+  const { name, path, query = {}, meta } = route;
+
+  if (meta.singleTab) {
+    return name ? getRoutePath(name as RouteKey) : path;
+  }
 
   let id = path;
 
@@ -52,6 +56,17 @@ export function getTabIdByRoute(route: App.Global.TabRoute) {
   }
 
   return id;
+}
+
+/**
+ * 页面实例 Key：单 Tab 动态路由随实际路径重建内容，避免沿用上一条记录的数据。
+ *
+ * query 和 hash 不参与 Key，它们变化时由页面响应，不重建整个页面实例。
+ */
+export function getTabContentKeyByRoute(route: App.Global.TabRoute) {
+  const { path, meta } = route;
+
+  return meta.singleTab ? path : getTabIdByRoute(route);
 }
 
 /**
@@ -259,5 +274,5 @@ export function findTabByRouteName(name: RouteKey, tabs: App.Global.Tab[]) {
   const tabId = routePath;
   const multiTabId = `${routePath}?`;
 
-  return tabs.find(tab => tab.id === tabId || tab.id.startsWith(multiTabId));
+  return tabs.find(tab => tab.id === tabId || tab.id.startsWith(multiTabId) || tab.routeKey === name);
 }

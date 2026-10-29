@@ -65,6 +65,11 @@ export function batchDeleteItems(payload: Api.Item.BatchDeletePayload) {
   return request<Api.Item.BatchDeleteResult>({ url: '/items/batch-delete', method: 'post', data: payload });
 }
 
+/** 从回收站彻底删除记录；不传 ids 时必须显式清空当前数据范围内的回收站 */
+export function purgeItems(payload: Api.Item.PurgePayload) {
+  return request<Api.Item.PurgeResult>({ url: '/items/purge', method: 'post', data: payload });
+}
+
 /** 导出当前筛选结果，文件名用后端 Content-Disposition 里给的那个 */
 export async function exportItems(filters: Api.Item.Filters = {}) {
   const { data, error, response } = await request<Blob, 'blob'>({

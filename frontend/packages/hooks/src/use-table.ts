@@ -77,6 +77,9 @@ export default function useTable<ResponseData, ApiData, Column, Pagination exten
 
   const $columns = computed(() => getColumns(columns(), columnChecks.value));
 
+  // 筛选条件连续变化时，较早的慢响应不能覆盖最后一次请求的结果。
+  let requestSequence = 0;
+
   function reloadColumns() {
     const checkMap = new Map(columnChecks.value.map(col => [col.key, col.checked]));
     const fixedMap = new Map(columnChecks.value.map(col => [col.key, col.fixed]));
@@ -91,10 +94,14 @@ export default function useTable<ResponseData, ApiData, Column, Pagination exten
   }
 
   async function getData() {
+    const sequence = ++requestSequence;
+
     try {
       startLoading();
 
       const response = await api();
+
+      if (sequence !== requestSequence) return;
 
       const transformed = transform(response);
 
@@ -104,7 +111,7 @@ export default function useTable<ResponseData, ApiData, Column, Pagination exten
 
       await onFetched?.(transformed);
     } finally {
-      endLoading();
+      if (sequence === requestSequence) endLoading();
     }
   }
 

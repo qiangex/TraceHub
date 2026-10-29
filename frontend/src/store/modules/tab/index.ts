@@ -16,6 +16,7 @@ import {
   getDefaultHomeTab,
   getFixedTabIds,
   getTabByRoute,
+  getTabContentKeyByRoute,
   getTabIdByRoute,
   isTabInTabs,
   reorderFixedTabs,
@@ -64,10 +65,75 @@ export const useTabStore = defineStore(SetupStoreId.Tab, () => {
 
     if (themeStore.tab.cache && storageTabs) {
       const extractedTabs = extractTabsByAllRoutes(router, storageTabs);
-      tabs.value = updateTabsByI18nKey(extractedTabs);
+      tabs.value = collapseSingleTabs(updateTabsByI18nKey(extractedTabs), currentRoute);
     }
 
     addTab(currentRoute);
+  }
+
+  /**
+   * 旧缓存里可能已有多条同类详情页，初始化时顺便收敛掉。
+   *
+   * 优先保留当前记录，否则保留最后打开的一条；置顶和自定义标题从同组 Tab 中继承。
+   */
+  function collapseSingleTabs(cachedTabs: App.Global.Tab[], currentRoute: App.Global.TabRoute) {
+    const singleTabRoutes = new Map(
+      router
+        .getRoutes()
+        .filter(route => route.meta.singleTab && route.name)
+        .map(route => [String(route.name), route])
+    );
+    const tabGroups = new Map<string, App.Global.Tab[]>();
+
+    cachedTabs.forEach(tab => {
+      const route = singleTabRoutes.get(tab.routeKey);
+
+      if (!route) return;
+
+      const group = tabGroups.get(tab.routeKey);
+
+      if (group) {
+        group.push(tab);
+      } else {
+        tabGroups.set(tab.routeKey, [tab]);
+      }
+    });
+
+    const collapsedTabs = new Map<string, App.Global.Tab>();
+
+    tabGroups.forEach((group, routeKey) => {
+      const route = singleTabRoutes.get(routeKey)!;
+      const lastTab = group[group.length - 1];
+      const preferredTab = currentRoute.meta.singleTab
+        ? group.find(tab => tab.fullPath === currentRoute.fullPath) ?? lastTab
+        : lastTab;
+      const fixedTab = group.find(tab => tab.fixedIndex !== undefined && tab.fixedIndex !== null);
+      const labeledTab = [...group].reverse().find(tab => tab.newLabel || tab.oldLabel);
+
+      collapsedTabs.set(routeKey, {
+        ...preferredTab,
+        id: getTabIdByRoute({
+          name: route.name,
+          path: route.path,
+          meta: route.meta
+        }),
+        fixedIndex: fixedTab?.fixedIndex ?? preferredTab.fixedIndex,
+        newLabel: preferredTab.newLabel ?? labeledTab?.newLabel,
+        oldLabel: preferredTab.oldLabel ?? labeledTab?.oldLabel
+      });
+    });
+
+    const emitted = new Set<string>();
+
+    return cachedTabs.flatMap(tab => {
+      const collapsedTab = collapsedTabs.get(tab.routeKey);
+
+      if (!collapsedTab) return [tab];
+      if (emitted.has(tab.routeKey)) return [];
+      emitted.add(tab.routeKey);
+
+      return [collapsedTab];
+    });
   }
 
   /**
@@ -80,6 +146,26 @@ export const useTabStore = defineStore(SetupStoreId.Tab, () => {
     const tab = getTabByRoute(route);
 
     const isHomeTab = tab.id === homeTab.value?.id;
+
+    if (route.meta.singleTab) {
+      const existingTab =
+        tabs.value.find(item => item.id === tab.id) ??
+        tabs.value.find(item => item.routeKey === tab.routeKey);
+
+      if (existingTab) {
+        const { fixedIndex, newLabel, oldLabel } = existingTab;
+
+        tabs.value = tabs.value.filter(
+          item => item.routeKey !== tab.routeKey || item.id === existingTab.id
+        );
+        Object.assign(existingTab, tab, { fixedIndex, newLabel, oldLabel });
+
+        if (active) {
+          setActiveTabId(tab.id);
+        }
+        return;
+      }
+    }
 
     if (!isHomeTab && !isTabInTabs(tab.id, tabs.value)) {
       tabs.value.push(tab);
@@ -380,6 +466,7 @@ export const useTabStore = defineStore(SetupStoreId.Tab, () => {
     isTabRetain,
     updateTabsByLocale,
     getTabIdByRoute,
+    getTabContentKeyByRoute,
     cacheTabs
   };
 });

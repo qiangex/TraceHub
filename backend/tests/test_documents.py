@@ -142,6 +142,21 @@ def test_description_drops_clauses_already_summarized_by_title(client, auth_head
     assert entry["description"] == "有时会出现不稳定的情况。"
 
 
+def test_description_omits_number_when_only_title_remains():
+    from app.services.documents.md import make_description
+
+    title = "产品结构树归档，6004影响结构树存在相同节点时xml的接收"
+    assert make_description(f"1.{title}（1天）", title) is None
+
+
+def test_description_does_not_start_with_leftover_punctuation():
+    from app.services.documents.md import make_description
+
+    title = "档案数据模块信息包上传时要调用四性检测，失败的跳过并记录原因"
+    raw = "5.档案数据模块信息包上传时要调用四性检测，成功的方可进行接收，失败的跳过并记录原因。"
+    assert make_description(raw, title) == "成功的方可进行接收。"
+
+
 def test_markdown_image_is_kept_as_visible_placeholder(client, auth_headers):
     content = """## 2026-10-15 周四
 
@@ -313,7 +328,7 @@ def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_pa
     assert commit.json()["attachments"] == 1
 
 
-def test_long_docx_uses_small_chunks_and_scoped_rule_hints(
+def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
     client,
     auth_headers,
     tmp_path,
@@ -348,9 +363,9 @@ def test_long_docx_uses_small_chunks_and_scoped_rule_hints(
 
     monkeypatch.setattr(llm, "chat_json", fake_chat_json)
     document = Document()
-    document.add_paragraph(f"新增需求甲：{'甲' * 450}。【1天】")
-    document.add_paragraph(f"新增需求乙：{'乙' * 450}。【2天】")
-    document.add_paragraph(f"新增需求丙：{'丙' * 450}。【3天】")
+    document.add_paragraph(f"新增需求甲：{'甲' * 8_000}。【1天】")
+    document.add_paragraph(f"新增需求乙：{'乙' * 8_000}。【2天】")
+    document.add_paragraph(f"新增需求丙：{'丙' * 8_000}。【3天】")
     buffer = io.BytesIO()
     document.save(buffer)
 
@@ -359,10 +374,11 @@ def test_long_docx_uses_small_chunks_and_scoped_rule_hints(
     assert body["source"] == "llm"
     assert body["entry_count"] == 3
     assert [entry["estimated_days"] for entry in body["entries"]] == [1.0, 2.0, 3.0]
-    assert len(prompts) >= 3
+    assert 2 <= len(prompts) <= llm.MAX_CHUNKS_PER_DOCUMENT
     for prompt in prompts:
         document_text = prompt.split("文档内容：\n", 1)[1]
-        assert len(document_text) <= llm.CHUNK_SIZE
+        assert "当前片段：整篇文档" not in prompt
+        assert len(document_text) <= llm.SINGLE_REQUEST_MAX_CHARS
     for index, prompt in enumerate(prompts, start=1):
         for other in range(1, 4):
             expected = f'"人天": {float(other)}'
@@ -378,6 +394,182 @@ def test_document_chunks_split_an_oversized_single_paragraph():
     assert len(chunks) == 3
     assert all(len(chunk) <= llm.CHUNK_SIZE for chunk in chunks)
     assert "".join(chunks) == text
+
+
+def test_fallback_chunks_stay_within_single_minute_request_budget():
+    from app.services.documents import llm
+
+    text = "\n\n".join(f"第 {index} 条：{'内容' * 240}" for index in range(13))
+    chunks = llm._fallback_chunks(text)
+
+    assert 1 <= len(chunks) <= llm.MAX_CHUNKS_PER_DOCUMENT
+    assert "".join("".join(chunks).split()) == "".join(text.split())
+
+
+def test_normal_document_uses_one_model_request(monkeypatch):
+    from app.services.documents import llm
+
+    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    calls: list[dict] = []
+
+    def fake_chat_json(system, user, **kwargs):
+        calls.append({"user": user, **kwargs})
+        return {
+            "entries": [
+                {
+                    "title": "一次请求解析完整文档",
+                    "description": "保留关键事实。",
+                    "raw_text": user.split("文档内容：\n", 1)[1],
+                }
+            ]
+        }
+
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    text = "第一件事需要处理。\n\n第二件事也要处理。"
+    entries, warnings = llm.structure_text(text, expected_entries=2)
+
+    assert len(calls) == 1
+    assert "当前片段：整篇文档" in calls[0]["user"]
+    assert calls[0]["max_tokens"] >= 2048
+    assert calls[0]["min_interval_seconds"] == llm.DOCUMENT_REQUEST_INTERVAL_SECONDS
+    assert calls[0]["rate_limit_retries"] == 1
+    assert entries[0]["title"] == "一次请求解析完整文档"
+    assert warnings == []
+
+
+def test_single_request_failure_retries_with_large_chunks(monkeypatch):
+    from app.services.documents import llm
+
+    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    prompts: list[str] = []
+
+    def fake_chat_json(system, user, **kwargs):
+        prompts.append(user)
+        if "当前片段：整篇文档" in user:
+            return None
+        block = user.split("文档内容：\n", 1)[1]
+        return {
+            "entries": [
+                {
+                    "title": block[:20],
+                    "description": "分块重试成功。",
+                    "raw_text": block,
+                }
+            ]
+        }
+
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    text = f"{'甲' * 500}\n\n{'乙' * 500}"
+    entries, warnings = llm.structure_text(text, expected_entries=2)
+
+    assert "当前片段：整篇文档" in prompts[0]
+    assert len(prompts) == 3
+    assert all("当前片段：" in prompt for prompt in prompts[1:])
+    assert len(entries) == 2
+    assert warnings == []
+
+
+def test_many_expected_entries_skip_single_request(monkeypatch):
+    from app.services.documents import llm
+
+    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    prompts: list[str] = []
+
+    def fake_chat_json(system, user, **kwargs):
+        prompts.append(user)
+        return {"entries": [{"title": "分块结果", "raw_text": "原文"}]}
+
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    entries, _ = llm.structure_text(
+        "条目很多但原文并不长。",
+        expected_entries=llm.SINGLE_REQUEST_MAX_ENTRIES + 1,
+    )
+
+    assert len(prompts) == 1
+    assert "当前片段：整篇文档" not in prompts[0]
+    assert "当前片段：1/1" in prompts[0]
+    assert entries[0]["title"] == "分块结果"
+
+
+def test_chunk_failures_are_not_exposed_as_user_warnings(monkeypatch):
+    from app.services.documents import llm
+
+    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: None)
+
+    entries, warnings = llm.structure_text("第一段\n\n第二段")
+
+    assert entries == []
+    assert warnings == []
+
+
+def test_full_model_failure_falls_back_to_rules_without_technical_warning(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    from app.core.config import settings
+    from app.services.documents import llm
+
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: None)
+
+    content = "## 2026-10-15 周四\n\n- [x] 模型失败时保留这条记录"
+    response = _upload(client, auth_headers, content.encode(), "整段失败.md", mode="auto")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["source"] == "rule"
+    assert body["entry_count"] == 1
+    assert body["entries"][0]["raw_text"] == "- [x] 模型失败时保留这条记录"
+    assert not any("调用大模型失败" in warning for warning in body["warnings"])
+
+
+def test_partial_model_failure_falls_back_to_rules_without_user_warning(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    from app.core.config import settings
+    from app.services.documents import llm
+
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+
+    def fake_chat_json(system, user, **kwargs):
+        if "当前片段：1/2" not in user:
+            return None
+        block = user.split("文档内容：\n", 1)[1]
+        return {
+            "entries": [
+                {
+                    "title": "第一段由模型整理",
+                    "description": "第一段整理后的记录内容。",
+                    "raw_text": block,
+                }
+            ]
+        }
+
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+    first = f"## 2026-10-15 周四\n\n- [x] 第一段：{'甲' * 300}"
+    second = f"## 2026-10-16 周五\n\n- [x] 第二段：{'乙' * 300}"
+
+    response = _upload(
+        client,
+        auth_headers,
+        f"{first}\n\n{second}".encode(),
+        "分段导入.md",
+        mode="auto",
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["source"] == "llm"
+    assert body["entry_count"] == 2
+    assert any(entry["title"] == "第一段由模型整理" for entry in body["entries"])
+    assert any("第二段" in (entry["raw_text"] or "") for entry in body["entries"])
+    assert not any("调用大模型失败" in warning for warning in body["warnings"])
 
 
 def test_markdown_data_uri_images_are_imported(client, auth_headers, tmp_path, monkeypatch):
@@ -542,6 +734,29 @@ def test_commit_creates_items_and_worklogs(client, auth_headers, project):
     assert ledger["total"] == 1
 
 
+def test_commit_keeps_content_and_raw_text_separate(client, auth_headers):
+    raw_text = "- [x] 3、修复归档接口日志输出\n- 保留完整原文，不做摘要"
+    response = client.post(
+        COMMIT_API,
+        headers=auth_headers,
+        json={
+            "entries": [
+                {
+                    "title": "修复归档接口日志输出",
+                    "description": "日志输出问题",
+                    "raw_text": raw_text,
+                }
+            ]
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    item_id = response.json()["items"][0]["id"]
+    detail = client.get(f"/api/v1/items/{item_id}", headers=auth_headers).json()
+    assert detail["description"] == "日志输出问题"
+    assert detail["raw_text"] == raw_text
+
+
 def test_parse_then_commit_roundtrip(client, auth_headers):
     parsed = _upload(client, auth_headers, SAMPLE_MD.encode("utf-8"), "问题记录.md").json()
     entries = [
@@ -613,12 +828,40 @@ def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
     assert first["type"] == "issue"
     assert first["estimated_days"] == 1.0
     assert first["occurred_on"] == "2026-07-10"
+    assert first["description"] == "财务人员角色需要能查看档案数据模块"
     assert first["warning"]
 
     second = body["entries"][1]
     assert second["status"] == "done"
     assert second["completed_on"] == "2026-07-18"
     assert second["estimated_days"] == 6.0
+
+
+def test_llm_description_is_not_rewritten_by_rule_cleanup(client, auth_headers, monkeypatch):
+    from app.core.config import settings
+    from app.services.documents import llm
+
+    description = "归档时间，改在和归档人一块写。字段显示在归档人姓名旁边，保存后同步更新时间。"
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    monkeypatch.setattr(
+        llm,
+        "chat_json",
+        lambda system, user, **kwargs: {
+            "entries": [
+                {
+                    "title": "归档时间改在归档人一块写",
+                    "type": "requirement",
+                    "description": description,
+                    "raw_text": "归档时间，改在和归档人一块写。字段显示在归档人姓名旁边，保存后同步更新时间。",
+                }
+            ]
+        },
+    )
+
+    response = _upload(client, auth_headers, MESSY_TEXT.encode("utf-8"), "会议纪要.txt")
+    assert response.status_code == 200, response.text
+    assert response.json()["entries"][0]["description"] == description
 
 
 def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
@@ -637,6 +880,37 @@ def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["entry_count"] == 0
     assert response.json()["source"] == "rule"
+
+
+def test_auto_structured_markdown_uses_the_model_when_available(client, auth_headers, monkeypatch):
+    from app.core.config import settings
+    from app.services.documents import llm
+
+    prompts: list[str] = []
+
+    def fake_chat_json(system, user, **kwargs):
+        prompts.append(user)
+        return {
+            "entries": [
+                {
+                    "title": "记录导入失败的数据并提供下载",
+                    "description": "记录导入失败的数据，并提供可下载的错误清单。",
+                    "raw_text": "- [x] 记录导入失败的数据并提供下载",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
+    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    monkeypatch.setattr(llm, "chat_json", fake_chat_json)
+
+    content = "## 2026-10-15 周四\n\n- [x] 记录导入失败的数据并提供下载\n"
+    response = _upload(client, auth_headers, content.encode("utf-8"), "问题记录.md", mode="auto")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert prompts
+    assert body["source"] == "llm"
+    assert body["entries"][0]["description"] == "记录导入失败的数据，并提供可下载的错误清单。"
 
 
 def test_without_model_key_it_still_works(client, auth_headers):

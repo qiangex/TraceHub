@@ -15,8 +15,8 @@ export function parseDocument(file: File, options: { projectId?: number | null; 
     url: '/documents/parse',
     method: 'post',
     data: form,
-    // 长文档会分多段调用模型，不能套用全站 30 秒的普通接口超时。
-    timeout: 90000,
+    // 长文档最多分 5 段串行调用，并给限流退避和单段超时留足总时间。
+    timeout: 240000,
     headers: { 'Content-Type': 'multipart/form-data' },
     params: toQueryParams({ project_id: options.projectId, mode: options.mode })
   });

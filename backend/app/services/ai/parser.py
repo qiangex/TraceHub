@@ -298,7 +298,7 @@ def parse_text(
 SYSTEM_PROMPT = """你是项目台账的录入助手。把用户的一句话转成 JSON，字段如下：
 - title: 简洁标题，不超过 40 字，去掉"麻烦""帮忙"这类口语前缀
 - type: requirement(需求) | issue(整改问题) | followup(待跟进)
-- description: 需要补充说明时填写，否则 null
+- description: 整理后的记录正文，保留输入里的关键事实、条件和细节；去掉口语前缀，不要只复述标题，也不要编造
 - priority: high | medium | low
 - due_date: YYYY-MM-DD，没有明确时间则 null
 - assignee_name: 负责人姓名，没有则 null

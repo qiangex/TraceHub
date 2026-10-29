@@ -262,19 +262,7 @@ function sizeInKb(size: number) {
 
 .attachment-body {
   min-height: 0;
-  flex: 1 1 auto;
-  overflow-y: auto;
+  flex: 1 0 auto;
   padding: 10px 16px 12px;
-  scrollbar-color: var(--th-line-strong) transparent;
-  scrollbar-width: thin;
-}
-
-.attachment-body::-webkit-scrollbar {
-  width: 6px;
-}
-
-.attachment-body::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: var(--th-line-strong);
 }
 </style>

@@ -28,6 +28,7 @@ const projectId = ref<number | null>(null);
 const userId = ref<number | null>(currentUserId);
 const summary = ref<Api.Worklog.Summary | null>(null);
 const editing = ref<Api.Worklog.Item | null>(null);
+let summaryRequestSequence = 0;
 
 const monthOptions = computed(() => {
   const options = Array.from({ length: 12 }, (_, index) => {
@@ -97,7 +98,10 @@ function rowNumberOf(rowIndex: number) {
 }
 
 async function loadSummary() {
+  const sequence = ++summaryRequestSequence;
   const { data: summaryData } = await fetchWorklogSummary(filters.value);
+
+  if (sequence !== summaryRequestSequence) return;
 
   summary.value = summaryData;
 }

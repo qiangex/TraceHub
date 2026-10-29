@@ -2,10 +2,13 @@
 
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from email.utils import parsedate_to_datetime
 from typing import Any
 from uuid import uuid4
 
@@ -21,6 +24,19 @@ logger = logging.getLogger(__name__)
 
 # 一次尝试至少要留这么多秒：剩余预算不足时连接都建不起来，直接放弃更诚实。
 MIN_ATTEMPT_SECONDS = 1.0
+MAX_RATE_LIMIT_RETRIES = 3
+
+
+@dataclass
+class _ProviderSlot:
+    """同一模型串行执行，并记录上次请求时间供限流间隔使用。"""
+
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    last_started_at: float = 0.0
+
+
+_slots_guard = threading.Lock()
+_provider_slots: dict[str, _ProviderSlot] = {}
 
 
 @dataclass(frozen=True)
@@ -65,6 +81,7 @@ class AiRequestError(Exception):
         http_status: int | None = None,
         response_body: str | None = None,
         upstream_request_id: str | None = None,
+        retry_after_seconds: float | None = None,
     ):
         super().__init__(message)
         self.message = message
@@ -73,6 +90,7 @@ class AiRequestError(Exception):
         self.http_status = http_status
         self.response_body = response_body
         self.upstream_request_id = upstream_request_id
+        self.retry_after_seconds = retry_after_seconds
 
 
 def _url(base_url: str, path: str) -> str:
@@ -82,6 +100,49 @@ def _url(base_url: str, path: str) -> str:
 def _now() -> float:
     """单调时钟；抽成函数是为了让预算逻辑能被测试直接驱动。"""
     return time.monotonic()
+
+
+def _sleep(seconds: float) -> None:
+    """抽成函数便于测试限流退避，不真的等待。"""
+    time.sleep(max(seconds, 0))
+
+
+def _provider_slot(candidate: "_ProviderCandidate") -> _ProviderSlot:
+    provider_key = candidate.provider_id if candidate.provider_id is not None else candidate.base_url
+    key = f"{provider_key}:{candidate.model}"
+    with _slots_guard:
+        return _provider_slots.setdefault(key, _ProviderSlot())
+
+
+def _wait_for_provider_turn(slot: _ProviderSlot, min_interval_seconds: float) -> float:
+    """在持锁状态下等到安全间隔，返回真正等待的秒数。"""
+    if min_interval_seconds <= 0:
+        # 即使当前调用不要求间隔，也要让后续文档请求知道这个模型刚刚被用过。
+        slot.last_started_at = time.monotonic()
+        return 0.0
+    now = _now()
+    wait_seconds = max(0.0, min_interval_seconds - (now - slot.last_started_at))
+    if wait_seconds > 0:
+        _sleep(wait_seconds)
+    slot.last_started_at = _now()
+    return wait_seconds
+
+
+def _retry_after_seconds(response: httpx.Response) -> float | None:
+    raw = response.headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        seconds = float(raw.strip())
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(raw)
+        except (TypeError, ValueError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=UTC)
+        seconds = (retry_at - datetime.now(UTC)).total_seconds()
+    return min(max(seconds, 0.0), 60.0)
 
 
 def attempt_timeout(configured_seconds: float, remaining_seconds: float) -> float | None:
@@ -220,6 +281,7 @@ def _response_error(
         http_status=status_code,
         response_body=body_text,
         upstream_request_id=_upstream_request_id(response, payload),
+        retry_after_seconds=_retry_after_seconds(response),
     )
 
 
@@ -543,6 +605,9 @@ def gateway_chat(
     user_id: int | None = None,
     call_type: str = "business",
     response_parser: Callable[[str], Any] | None = None,
+    max_tokens: int | None = None,
+    min_interval_seconds: float = 0.0,
+    rate_limit_retries: int = 0,
 ) -> Any | None:
     """按默认 → 备用 → 环境变量调用；每次尝试都写一条审计记录。"""
     candidates: list[_ProviderCandidate] = []
@@ -561,13 +626,16 @@ def gateway_chat(
     # 整条降级链共享一份时间预算：单次超时再长也不会超预算，预算用完就停止降级，
     # 这样后端不会在前端已经超时之后还在后台继续调模型。
     deadline = _now() + settings.ai_total_timeout_seconds
-    for attempt, candidate in enumerate(candidates, start=1):
-        fallback_used = attempt > 1
+    call_attempt = 0
+    retry_limit = min(max(rate_limit_retries, 0), MAX_RATE_LIMIT_RETRIES)
+    for candidate_index, candidate in enumerate(candidates, start=1):
+        fallback_used = candidate_index > 1
         if candidate.config_error:
+            call_attempt += 1
             write_call_log(
                 db,
                 request_id=request_id,
-                attempt=attempt,
+                attempt=call_attempt,
                 provider_id=candidate.provider_id,
                 provider_name=candidate.name,
                 model=candidate.model,
@@ -582,123 +650,153 @@ def gateway_chat(
             )
             continue
 
-        timeout_seconds = attempt_timeout(candidate.timeout_seconds, deadline - _now())
-        if timeout_seconds is None:
-            write_call_log(
-                db,
-                request_id=request_id,
-                attempt=attempt,
-                provider_id=candidate.provider_id,
-                provider_name=candidate.name,
-                model=candidate.model,
-                usage_scene=scene,
-                user_id=user_id,
-                call_type=call_type,
-                success=False,
-                latency_ms=0,
-                fallback_used=fallback_used,
-                error_type="timeout",
-                error_message=f"模型调用总预算（{settings.ai_total_timeout_seconds:g}s）已用完，未再尝试该候选",
-            )
+        slot = _provider_slot(candidate)
+        rate_limit_retry = 0
+        stop_candidates = False
+        while True:
+            call_attempt += 1
+            queued_at = time.monotonic()
+            with slot.lock:
+                # 排队时间不算模型调用预算，否则并发时后来者还没发请求就超时。
+                deadline += time.monotonic() - queued_at
+                waited = _wait_for_provider_turn(slot, min_interval_seconds)
+                deadline += waited
+
+                timeout_seconds = attempt_timeout(candidate.timeout_seconds, deadline - _now())
+                if timeout_seconds is None:
+                    write_call_log(
+                        db,
+                        request_id=request_id,
+                        attempt=call_attempt,
+                        provider_id=candidate.provider_id,
+                        provider_name=candidate.name,
+                        model=candidate.model,
+                        usage_scene=scene,
+                        user_id=user_id,
+                        call_type=call_type,
+                        success=False,
+                        latency_ms=0,
+                        fallback_used=fallback_used,
+                        error_type="timeout",
+                        error_message=(
+                            f"模型调用总预算（{settings.ai_total_timeout_seconds:g}s）"
+                            "已用完，未再尝试该候选"
+                        ),
+                    )
+                    stop_candidates = True
+                    break
+
+                call_max_tokens = max_tokens if max_tokens is not None else candidate.max_tokens
+                request_url = _url(candidate.base_url, "chat/completions")
+                request_body = _chat_payload(
+                    candidate.model,
+                    messages,
+                    temperature=temperature,
+                    max_tokens=call_max_tokens,
+                )
+                try:
+                    result = perform_chat(
+                        candidate.base_url,
+                        candidate.api_key,
+                        candidate.model,
+                        messages,
+                        temperature=temperature,
+                        timeout_seconds=timeout_seconds,
+                        max_tokens=call_max_tokens,
+                    )
+                    parsed = response_parser(result.content) if response_parser else result.content
+                except AiRequestError as exc:
+                    write_call_log(
+                        db,
+                        request_id=request_id,
+                        attempt=call_attempt,
+                        provider_id=candidate.provider_id,
+                        provider_name=candidate.name,
+                        model=candidate.model,
+                        usage_scene=scene,
+                        user_id=user_id,
+                        call_type=call_type,
+                        success=False,
+                        latency_ms=exc.latency_ms,
+                        fallback_used=fallback_used,
+                        request_url=request_url,
+                        request_method="POST",
+                        http_status=exc.http_status,
+                        upstream_request_id=exc.upstream_request_id,
+                        request_body=request_body,
+                        response_body=exc.response_body,
+                        error_type=exc.error_type,
+                        error_message=exc.message,
+                    )
+                    logger.warning("模型调用失败 [%s] %s", exc.error_type, exc.message)
+                    if exc.error_type == "rate_limit" and rate_limit_retry < retry_limit:
+                        delay = exc.retry_after_seconds
+                        if delay is None:
+                            delay = min_interval_seconds if min_interval_seconds > 0 else 1.0
+                        delay = min(max(delay, 0.0), 60.0)
+                        rate_limit_retry += 1
+                        logger.info("模型限流，%.1f 秒后重试第 %d 次", delay, rate_limit_retry)
+                        if delay > 0:
+                            _sleep(delay)
+                            deadline += delay
+                        continue
+                    break
+                except ValueError as exc:
+                    write_call_log(
+                        db,
+                        request_id=request_id,
+                        attempt=call_attempt,
+                        provider_id=candidate.provider_id,
+                        provider_name=candidate.name,
+                        model=candidate.model,
+                        usage_scene=scene,
+                        user_id=user_id,
+                        call_type=call_type,
+                        success=False,
+                        latency_ms=result.latency_ms,
+                        fallback_used=fallback_used,
+                        request_url=request_url,
+                        request_method="POST",
+                        http_status=result.http_status,
+                        upstream_request_id=result.upstream_request_id,
+                        finish_reason=result.finish_reason,
+                        request_body=request_body,
+                        response_body=result.response_body,
+                        cost_amount=result.cost_amount,
+                        cost_currency=result.cost_currency,
+                        error_type="invalid_response",
+                        error_message=str(exc),
+                    )
+                    break
+
+                write_call_log(
+                    db,
+                    request_id=request_id,
+                    attempt=call_attempt,
+                    provider_id=candidate.provider_id,
+                    provider_name=candidate.name,
+                    requested_model=candidate.model,
+                    model=result.model,
+                    usage_scene=scene,
+                    user_id=user_id,
+                    call_type=call_type,
+                    success=True,
+                    latency_ms=result.latency_ms,
+                    fallback_used=fallback_used,
+                    input_tokens=result.input_tokens,
+                    output_tokens=result.output_tokens,
+                    total_tokens=result.total_tokens,
+                    request_url=request_url,
+                    request_method="POST",
+                    http_status=result.http_status,
+                    upstream_request_id=result.upstream_request_id,
+                    finish_reason=result.finish_reason,
+                    request_body=request_body,
+                    response_body=result.response_body,
+                    cost_amount=result.cost_amount,
+                    cost_currency=result.cost_currency,
+                )
+                return parsed
+        if stop_candidates:
             break
-
-        request_url = _url(candidate.base_url, "chat/completions")
-        request_body = _chat_payload(
-            candidate.model,
-            messages,
-            temperature=temperature,
-            max_tokens=candidate.max_tokens,
-        )
-        try:
-            result = perform_chat(
-                candidate.base_url,
-                candidate.api_key,
-                candidate.model,
-                messages,
-                temperature=temperature,
-                timeout_seconds=timeout_seconds,
-                max_tokens=candidate.max_tokens,
-            )
-            parsed = response_parser(result.content) if response_parser else result.content
-        except AiRequestError as exc:
-            write_call_log(
-                db,
-                request_id=request_id,
-                attempt=attempt,
-                provider_id=candidate.provider_id,
-                provider_name=candidate.name,
-                model=candidate.model,
-                usage_scene=scene,
-                user_id=user_id,
-                call_type=call_type,
-                success=False,
-                latency_ms=exc.latency_ms,
-                fallback_used=fallback_used,
-                request_url=request_url,
-                request_method="POST",
-                http_status=exc.http_status,
-                upstream_request_id=exc.upstream_request_id,
-                request_body=request_body,
-                response_body=exc.response_body,
-                error_type=exc.error_type,
-                error_message=exc.message,
-            )
-            logger.warning("模型调用失败 [%s] %s", exc.error_type, exc.message)
-            continue
-        except ValueError as exc:
-            write_call_log(
-                db,
-                request_id=request_id,
-                attempt=attempt,
-                provider_id=candidate.provider_id,
-                provider_name=candidate.name,
-                model=candidate.model,
-                usage_scene=scene,
-                user_id=user_id,
-                call_type=call_type,
-                success=False,
-                latency_ms=result.latency_ms,
-                fallback_used=fallback_used,
-                request_url=request_url,
-                request_method="POST",
-                http_status=result.http_status,
-                upstream_request_id=result.upstream_request_id,
-                finish_reason=result.finish_reason,
-                request_body=request_body,
-                response_body=result.response_body,
-                cost_amount=result.cost_amount,
-                cost_currency=result.cost_currency,
-                error_type="invalid_response",
-                error_message=str(exc),
-            )
-            continue
-
-        write_call_log(
-            db,
-            request_id=request_id,
-            attempt=attempt,
-            provider_id=candidate.provider_id,
-            provider_name=candidate.name,
-            requested_model=candidate.model,
-            model=result.model,
-            usage_scene=scene,
-            user_id=user_id,
-            call_type=call_type,
-            success=True,
-            latency_ms=result.latency_ms,
-            fallback_used=fallback_used,
-            input_tokens=result.input_tokens,
-            output_tokens=result.output_tokens,
-            total_tokens=result.total_tokens,
-            request_url=request_url,
-            request_method="POST",
-            http_status=result.http_status,
-            upstream_request_id=result.upstream_request_id,
-            finish_reason=result.finish_reason,
-            request_body=request_body,
-            response_body=result.response_body,
-            cost_amount=result.cost_amount,
-            cost_currency=result.cost_currency,
-        )
-        return parsed
     return None

@@ -5,11 +5,11 @@
 
 解析不是按固定文档模板硬切：
 
-1. 明确的日期勾选清单、带标准表头的 Excel 走内置规则，稳定且不花钱；
-2. Word、散乱文本以及其他版式走大模型按语义拆条；
+1. 配置模型时，Markdown / Word 优先走大模型按语义拆条和整理正文；
+2. 规则负责提供日期、人天、来源等事实线索，并处理标准表头的 Excel；
 3. 大模型不可用或调用失败时再退回规则，功能不会因此不可用。
 
-`mode=auto` 按文档结构自动选择，`rule` / `ai` 则强制走一侧。
+`mode=auto` 在有模型时优先语义解析、失败回退规则，`rule` / `ai` 则强制走一侧。
 """
 
 import re
@@ -41,8 +41,6 @@ from app.services.documents.llm import available as llm_available
 from app.services.documents.llm import structure_text
 from app.services.documents.md import (
     image_marker,
-    looks_like_structured_markdown,
-    make_description,
     parse_markdown,
     render_markdown_with_images,
 )
@@ -91,13 +89,9 @@ def _extract_text(suffix: str, source: bytes) -> tuple[str, dict[str, ExtractedI
     return "", {}
 
 
-def _semantic_first(suffix: str, text: str) -> bool:
-    """文档版式不固定时优先语义拆分，不拿规则硬套模板。"""
-    if suffix == ".docx":
-        return True
-    if suffix in MARKDOWN_EXTENSIONS:
-        return not looks_like_structured_markdown(text)
-    return False
+def _semantic_first(suffix: str) -> bool:
+    """Markdown / Word 有模型时优先语义整理；Excel 标准表继续走规则。"""
+    return suffix in MARKDOWN_EXTENSIONS or suffix == ".docx"
 
 
 def parse_document(
@@ -152,7 +146,7 @@ def parse_document(
 
     try:
         prefer_llm = mode == "ai" or (
-            mode == "auto" and available and _semantic_first(suffix, text)
+            mode == "auto" and available and _semantic_first(suffix)
         )
         rule_hints: list[ParsedEntry] = []
         if mode == "rule" or (mode == "auto" and not prefer_llm):
@@ -179,7 +173,7 @@ def parse_document(
             )
             warnings.extend(llm_warnings)
             if llm_entries:
-                entries = llm_entries
+                entries = [*llm_entries, *_rule_fallback_entries(llm_entries, rule_hints)]
                 _merge_rule_facts(entries, rule_hints)
                 engine = "llm"
             elif mode == "auto" and not entries and not rules_stored:
@@ -236,6 +230,7 @@ def _structure_with_llm(
         db=db,
         user_id=user_id,
         rule_hints=_rule_hints(rule_hints),
+        expected_entries=len(rule_hints),
     )
     entries = [entry for entry in (_entry_from_llm(raw) for raw in raw_entries) if entry]
     if entries:
@@ -320,6 +315,35 @@ def _best_rule_hint(text: str, hints: list[ParsedEntry]) -> ParsedEntry | None:
     return best if best_score >= 0.55 else None
 
 
+def _rule_fallback_entries(
+    llm_entries: list[ParsedEntry],
+    rule_entries: list[ParsedEntry],
+) -> list[ParsedEntry]:
+    """模型漏掉的整段内容用规则结果补齐，避免部分请求失败后静默丢条目。"""
+    llm_text = _overlap_key(
+        "\n".join(
+            part
+            for entry in llm_entries
+            for part in (entry.raw_text, entry.title, entry.description)
+            if part
+        )
+    )
+    if not llm_text:
+        return list(rule_entries)
+
+    fallbacks: list[ParsedEntry] = []
+    for entry in rule_entries:
+        rule_text = _overlap_key(entry.raw_text or f"{entry.title}\n{entry.description or ''}")
+        if not rule_text or rule_text in llm_text:
+            continue
+        score = SequenceMatcher(None, rule_text, llm_text).ratio()
+        if score < 0.72:
+            if "rule-fallback" not in entry.matched:
+                entry.matched.append("rule-fallback")
+            fallbacks.append(entry)
+    return fallbacks
+
+
 def _overlap_key(text: str) -> str:
     return re.sub(r"[\s，,、:：；;。.!！?？…—\--]+", "", text).lower()
 
@@ -347,10 +371,8 @@ def _attach_llm_images(
 
         entry.title = _replace_image_tokens(entry.title, media, used)
         if entry.description:
-            entry.description = make_description(
-                _replace_image_tokens(entry.description, media, used),
-                entry.title,
-            )
+            # AI 已经按要求整理过正文，这里只替换图片占位，不能再用规则删句。
+            entry.description = _replace_image_tokens(entry.description, media, used).strip()
         if entry.raw_text:
             entry.raw_text = _replace_image_tokens(entry.raw_text, media, used)
     return len(media) - len(used)
@@ -404,14 +426,14 @@ def _entry_from_llm(raw: dict) -> ParsedEntry | None:
     if not title:
         return None
     raw_description = str(raw.get("description") or "").strip() or None
-    description = make_description(raw_description or "", title)
     raw_text = str(raw.get("raw_text") or "").strip() or None
     days = _as_days(raw.get("days"))
 
     return ParsedEntry(
         title=title[:255],
         type=_as_enum(raw.get("type"), ItemType, ItemType.FOLLOWUP),
-        description=description,
+        # 模型返回的是已整理的正文，保留原文结构和完整语义，不再做规则删句。
+        description=raw_description,
         source=(str(raw["source"]).strip() if raw.get("source") else None),
         raw_text=raw_text or "\n".join(part for part in (title, raw_description) if part),
         status=_as_enum(raw.get("status"), ItemStatus, ItemStatus.PENDING),
@@ -496,6 +518,7 @@ def commit_entries(
             ItemCreate(
                 title=entry.title,
                 type=entry.type,
+                # 记录内容可以整理；raw_text 单独保存逐字原文，供追溯。
                 description=entry.description,
                 project_id=entry.project_id or payload.project_id,
                 source=entry.source,

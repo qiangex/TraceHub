@@ -11,6 +11,7 @@
 
 import json
 import logging
+import math
 import re
 from difflib import SequenceMatcher
 
@@ -19,12 +20,23 @@ from app.services.ai.provider import chat_json, llm_available
 
 logger = logging.getLogger(__name__)
 
-# 部分兼容模型会按字符截断长 JSON；块太大时仍可能在返回一半时被截断。
+# 分块重试时至少按这个粒度切，避免失败后仍把整篇原文原样重发。
 CHUNK_SIZE = 600
+# 内部单次请求上限，不向用户暴露“上下文窗口”配置；超出后再自动分块。
+SINGLE_REQUEST_MAX_CHARS = 20_000
+# 条目太多时一次生成容易截断 JSON，即使原文不长也改走分块。
+SINGLE_REQUEST_MAX_ENTRIES = 30
 # 只把与当前片段相关的规则线索拼进 prompt，避免提示词随全文线性膨胀。
 MAX_HINTS_PER_CHUNK = 12
+MAX_HINTS_SINGLE_REQUEST = 40
 # 单份文档最多产出多少条，防止一份巨长的文档写爆台账
 MAX_ENTRIES = 200
+# 常见模型服务按分钟限流，单次导入控制在 5 个请求内，避免后半篇被 429 丢弃。
+MAX_CHUNKS_PER_DOCUMENT = 5
+# 只给文档解析加安全间隔，不拖慢问答、周报等其他 AI 功能。
+DOCUMENT_REQUEST_INTERVAL_SECONDS = 13.0
+DOCUMENT_SINGLE_MAX_OUTPUT_TOKENS = 8192
+DOCUMENT_CHUNK_MAX_OUTPUT_TOKENS = 4096
 
 SYSTEM_PROMPT = """你在把「需求 / 整改问题」类文档拆成台账条目，供人工确认后入库。
 
@@ -40,7 +52,7 @@ SYSTEM_PROMPT = """你在把「需求 / 整改问题」类文档拆成台账条�
   {
     "title": "一句话说清是什么，不超过 60 字",
     "type": "requirement | issue | followup",
-    "description": "标题之外的补充细节，保留原文事实；原文只有标题这一句则填 null，不要复述标题",
+    "description": "该条整理后的正文，保留关键事实和细节；去掉序号、勾选和元信息，不要只复述标题或编造",
     "raw_text": "原文中对应这条的完整文字，不改写、不扩写",
     "days": 人天数字或 null,
     "due_date": "YYYY-MM-DD 或 null",
@@ -114,6 +126,55 @@ def _split_oversized_block(block: str, size: int) -> list[str]:
     return chunks
 
 
+def _fallback_chunks(text: str) -> list[str]:
+    """整篇失败或文档过长时，按请求预算生成少量大段。"""
+    chunks = _chunks(text)
+    if len(chunks) <= MAX_CHUNKS_PER_DOCUMENT:
+        return chunks
+
+    size = max(CHUNK_SIZE, math.ceil(len(text) / MAX_CHUNKS_PER_DOCUMENT))
+    size = min(size, SINGLE_REQUEST_MAX_CHARS)
+    while (
+        len(_chunks(text, size)) > MAX_CHUNKS_PER_DOCUMENT
+        and size < SINGLE_REQUEST_MAX_CHARS
+    ):
+        size = min(SINGLE_REQUEST_MAX_CHARS, size + max(100, size // 4))
+    chunks = _chunks(text, size)
+    if len(chunks) <= MAX_CHUNKS_PER_DOCUMENT:
+        return chunks
+
+    logger.warning("文档超过单次模型调用预算，本次交由规则解析：%d 字", len(text))
+    return []
+
+
+def _can_use_single_request(text: str, expected_entries: int) -> bool:
+    """普通长度和条目数量下优先整篇发送，不要求用户配置上下文窗口。"""
+    return len(text) <= SINGLE_REQUEST_MAX_CHARS and expected_entries <= SINGLE_REQUEST_MAX_ENTRIES
+
+
+def _expected_output_entries(expected_entries: int, text: str) -> int:
+    """规则没识别出条目时，按文本量估计输出规模，避免整篇请求只给最小预算。"""
+    if expected_entries > 0:
+        return expected_entries
+    return max(1, min(SINGLE_REQUEST_MAX_ENTRIES, math.ceil(len(text) / 500)))
+
+
+def _output_token_budget(expected_entries: int, text: str, *, single: bool) -> int:
+    """按预计条目数预留 JSON 输出空间，避免大上下文模型仍因输出上限截断。"""
+    estimate = 768 + _expected_output_entries(expected_entries, text) * 220
+    ceiling = DOCUMENT_SINGLE_MAX_OUTPUT_TOKENS if single else DOCUMENT_CHUNK_MAX_OUTPUT_TOKENS
+    return max(2048, min(ceiling, estimate))
+
+
+def _entry_dicts(parsed: dict | None) -> list[dict]:
+    if not parsed:
+        return []
+    entries = parsed.get("entries")
+    if not isinstance(entries, list):
+        return []
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
 def _relevant_hint_text(chunk: str, hints: list[dict[str, object]]) -> str:
     """只选与当前片段有原文重合的规则事实；切条仍由模型按语义决定。"""
     relevant = [hint for hint in hints if _hint_overlaps_chunk(hint, chunk)]
@@ -152,11 +213,12 @@ def structure_text(
     db=None,
     user_id: int | None = None,
     rule_hints: list[dict[str, object]] | None = None,
+    expected_entries: int = 0,
 ) -> tuple[list[dict], list[str]]:
-    """把一段自由文本结构化。返回 (条目字典列表, 提示)。
+    """把一段自由文本结构化。返回 (条目字典列表, 用户可见提示)。
 
-    没配模型、调用失败、模型不返回合法 JSON 时都返回空列表，
-    由调用方决定退回规则解析 —— 这里的失败不该让整个导入不可用。
+    模型整份不可用时返回空列表，由调用方回退规则；部分分块失败时不返回技术性提示，
+    由调用方用规则结果补齐缺口。两种情况都不该让整个导入不可用。
     """
     if not available(db):
         return [], ["未配置大模型（AI_PROVIDER / AI_API_KEY），本次只用内置规则解析。"]
@@ -173,18 +235,30 @@ def structure_text(
 
     entries: list[dict] = []
     warnings: list[str] = []
-    chunks = _chunks(text)
-    for index, chunk in enumerate(chunks, start=1):
-        hint_text = _relevant_hint_text(chunk, rule_hints or [])
+    single_request_attempted = False
+
+    if _can_use_single_request(text, expected_entries):
+        single_request_attempted = True
+        relevant_hints = [hint for hint in (rule_hints or []) if _hint_overlaps_chunk(hint, text)]
+        hint_text = (
+            json.dumps(
+                relevant_hints[:MAX_HINTS_SINGLE_REQUEST],
+                ensure_ascii=False,
+                indent=2,
+            )
+            if relevant_hints
+            else ""
+        )
         hint_block = (
-            "\n\n规则预扫描线索（仅在与当前片段相关时校正日期、人天、来源，不得限制语义切条）：\n"
+            "\n\n规则预扫描线索（仅用于校正日期、人天、来源，不得限制语义切条）：\n"
             f"{hint_text}"
             if hint_text
             else ""
         )
         prompt = (
             f"{context}{hint_block}\n\n文件名：{filename}"
-            f"\n\n当前片段：{index}/{len(chunks)}\n\n文档内容：\n{chunk}"
+            "\n\n当前片段：整篇文档\n\n文档内容：\n"
+            f"{text}"
         )
         parsed = chat_json(
             SYSTEM_PROMPT,
@@ -192,16 +266,62 @@ def structure_text(
             db=db,
             scene="document.structure",
             user_id=user_id,
+            max_tokens=_output_token_budget(expected_entries, text, single=True),
+            min_interval_seconds=DOCUMENT_REQUEST_INTERVAL_SECONDS,
+            rate_limit_retries=1,
         )
-        if not parsed:
-            warnings.append(f"第 {index}/{len(chunks)} 段调用大模型失败，这段内容可能未进入草稿，请核对原文。")
-            continue
-        chunk_entries = parsed.get("entries")
-        if isinstance(chunk_entries, list):
-            entries.extend(entry for entry in chunk_entries if isinstance(entry, dict))
+        entries = _entry_dicts(parsed)
+        if not entries:
+            logger.warning("文档整篇结构化失败或没有返回条目，改走分块重试")
 
-    if not entries:
-        warnings.append("大模型没有返回可用的条目，已退回规则解析。")
+    chunks = [] if entries else _fallback_chunks(text)
+    if not chunks and not entries:
+        return [], []
+
+    failed_chunks: list[int] = []
+    if chunks:
+        chunk_entry_budget = _output_token_budget(
+            math.ceil(_expected_output_entries(expected_entries, text) / len(chunks)),
+            text,
+            single=False,
+        )
+        for index, chunk in enumerate(chunks, start=1):
+            hint_text = _relevant_hint_text(chunk, rule_hints or [])
+            hint_block = (
+                "\n\n规则预扫描线索（仅在与当前片段相关时校正日期、人天、来源，不得限制语义切条）：\n"
+                f"{hint_text}"
+                if hint_text
+                else ""
+            )
+            prompt = (
+                f"{context}{hint_block}\n\n文件名：{filename}"
+                f"\n\n当前片段：{index}/{len(chunks)}\n\n文档内容：\n{chunk}"
+            )
+            parsed = chat_json(
+                SYSTEM_PROMPT,
+                prompt,
+                db=db,
+                scene="document.structure",
+                user_id=user_id,
+                max_tokens=chunk_entry_budget,
+                min_interval_seconds=DOCUMENT_REQUEST_INTERVAL_SECONDS,
+                rate_limit_retries=1,
+            )
+            chunk_entries = _entry_dicts(parsed)
+            if not chunk_entries:
+                failed_chunks.append(index)
+                continue
+            entries.extend(chunk_entries)
+
+    if failed_chunks:
+        logger.warning(
+            "文档结构化失败 %d/%d 段：%s",
+            len(failed_chunks),
+            len(chunks),
+            failed_chunks,
+        )
+    if not entries and not single_request_attempted:
+        logger.warning("大模型没有返回可用的条目，交由规则解析")
     if len(entries) > MAX_ENTRIES:
         entries = entries[:MAX_ENTRIES]
         warnings.append(f"条目超过 {MAX_ENTRIES} 条，已截断，请分批导入。")

@@ -71,6 +71,12 @@ declare module 'vue-router' {
      * different query will use different tabs
      */
     multiTab?: boolean | null;
+    /**
+     * By default, dynamic routes use one tab per resolved path. If set true, all paths of this route reuse one tab.
+     *
+     * Takes precedence over multiTab when both are set.
+     */
+    singleTab?: boolean | null;
     /** If set, the route will be fixed in tabs, and the value is the order of fixed tabs */
     fixedIndexInTab?: number | null;
     /** if set query parameters, it will be automatically carried when entering the route */

@@ -31,6 +31,8 @@ const activeLog = ref<Api.Ai.CallLog | null>(null);
 const showCostColumn = ref(false);
 const appStore = useAppStore();
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
+let summaryRequestSequence = 0;
+let tableRequestSequence = 0;
 
 const providerOptions = computed(() => options.value.providers);
 const modelOptions = computed(() => options.value.models.map(model => ({ label: model, value: model })));
@@ -81,7 +83,11 @@ function rowNumberOf(rowIndex: number) {
 }
 
 async function fetchLogs(): Promise<CallLogResponse> {
+  const sequence = ++tableRequestSequence;
   const response = await fetchAiCallLogs(buildQuery());
+
+  if (sequence !== tableRequestSequence) return response;
+
   const showCost =
     response.data?.items.some(row => row.cost_amount != null && row.cost_amount !== '') ?? false;
   if (showCostColumn.value !== showCost) {
@@ -109,7 +115,11 @@ function buildQuery(includePaging = true): Api.Ai.CallLogFilters {
 }
 
 async function loadSummary() {
+  const sequence = ++summaryRequestSequence;
   const { data: summaryData } = await fetchAiCallLogSummary(buildQuery(false));
+
+  if (sequence !== summaryRequestSequence) return;
+
   summary.value = summaryData;
 }
 

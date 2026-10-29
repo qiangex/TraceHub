@@ -22,6 +22,8 @@ from app.schemas.item import (
     ItemBrief,
     ItemCreate,
     ItemDetail,
+    ItemPurgeRequest,
+    ItemPurgeResult,
     ItemUpdate,
     LogCreate,
     LogOut,
@@ -192,6 +194,21 @@ def batch_delete(
         data_scope=resolve_data_scope(db, actor),
     )
     return ItemBatchDeleteResult(deleted=deleted, missing=missing)
+
+
+@router.post("/purge", response_model=ItemPurgeResult, summary="彻底删除回收站记录")
+def purge_items(
+    payload: ItemPurgeRequest,
+    db: DbSession,
+    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+):
+    purged, missing = item_service.purge_items(
+        db,
+        payload.ids,
+        payload.purge_all,
+        data_scope=resolve_data_scope(db, actor),
+    )
+    return ItemPurgeResult(purged=purged, missing=missing)
 
 
 @router.get("/{item_id}", response_model=ItemDetail, summary="记录详情")

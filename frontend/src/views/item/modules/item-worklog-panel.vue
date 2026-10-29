@@ -342,23 +342,11 @@ onMounted(load);
 
 .worklog-body {
   min-height: 0;
-  flex: 1 1 0;
-  overflow-y: auto;
+  flex: 1 0 auto;
   padding: 8px 16px 12px;
-  scrollbar-color: var(--th-line-strong) transparent;
-  scrollbar-width: thin;
 }
 
 .worklog-list-wrap {
   margin-top: 6px;
-}
-
-.worklog-body::-webkit-scrollbar {
-  width: 6px;
-}
-
-.worklog-body::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: var(--th-line-strong);
 }
 </style>

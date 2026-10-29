@@ -16,6 +16,7 @@ const projectId = ref<number | null>(null);
 const onlyOpen = ref(true);
 const draggingId = ref<number | null>(null);
 const dragOverColumn = ref<string | null>(null);
+let requestSequence = 0;
 
 const orderedColumns = computed(() => {
   const rank = new Map(BOARD_STATUS_ORDER.map((status, index) => [status, index]));
@@ -37,6 +38,7 @@ function laneStyle(key: string) {
 }
 
 async function load() {
+  const sequence = ++requestSequence;
   startLoading();
   try {
     const filters: Api.Item.Filters = {
@@ -44,9 +46,12 @@ async function load() {
       status: onlyOpen.value ? OPEN_STATUSES : undefined
     };
     const { data } = await fetchBoard(filters);
+
+    if (sequence !== requestSequence) return;
+
     columns.value = data ?? [];
   } finally {
-    endLoading();
+    if (sequence === requestSequence) endLoading();
   }
 }
 

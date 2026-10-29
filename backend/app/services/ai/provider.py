@@ -26,6 +26,9 @@ def chat(
     scene: str = "general",
     user_id: int | None = None,
     call_type: str = "business",
+    max_tokens: int | None = None,
+    min_interval_seconds: float = 0.0,
+    rate_limit_retries: int = 0,
 ) -> str | None:
     """调用对话接口，返回文本内容；未配置或失败返回 None。"""
     return gateway_chat(
@@ -35,6 +38,9 @@ def chat(
         scene=scene,
         user_id=user_id,
         call_type=call_type,
+        max_tokens=max_tokens,
+        min_interval_seconds=min_interval_seconds,
+        rate_limit_retries=rate_limit_retries,
     )
 
 
@@ -60,6 +66,9 @@ def chat_json(
     scene: str = "json",
     user_id: int | None = None,
     call_type: str = "business",
+    max_tokens: int | None = None,
+    min_interval_seconds: float = 0.0,
+    rate_limit_retries: int = 0,
 ) -> dict | None:
     """要求模型输出 JSON 并解析。解析失败返回 None。"""
     return gateway_chat(
@@ -71,5 +80,8 @@ def chat_json(
         scene=scene,
         user_id=user_id,
         call_type=call_type,
+        max_tokens=max_tokens,
+        min_interval_seconds=min_interval_seconds,
+        rate_limit_retries=rate_limit_retries,
         response_parser=_parse_json_content,
     )

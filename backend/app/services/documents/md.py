@@ -37,6 +37,7 @@ DESCRIPTION_DELIMITERS = frozenset("，,；;。.!！?？")
 LEADING_MARKER_RE = re.compile(
     r"^\s*(?:问题\s*\d+\s*[：:、.]?\s*|\d{1,2}\s*[、.．)]\s*|[①-⑳]\s*|[（(]\d{1,2}[）)]\s*)"
 )
+LEADING_LIST_NUMBER_RE = re.compile(r"^\s*\d{1,2}\s*[、.．)]\s*")
 SENTENCE_SPLIT_RE = re.compile(r"[。！？!?\n]+")
 TRAILING_EXPLANATION_RE = re.compile(
     r"(?:，|,|；|;)?\s*(?:详细需求见|详细见|详见|具体见|参见|可以看文档|可看文档)[^。！？!?\n]*$"
@@ -337,6 +338,11 @@ def _description_key(text: str) -> str:
     return re.sub(r"[\s，,、:：；;。.!！?？…—\--]+", "", text).lower()
 
 
+def _has_description_text(text: str) -> bool:
+    """纯序号、标点和符号不算可读的记录内容。"""
+    return any(char.isalpha() or "\u4e00" <= char <= "\u9fff" for char in text)
+
+
 def make_description(text: str, title: str) -> str | None:
     """生成标题之外的补充描述，避免把同一句话再塞进内容。"""
     detail = _strip_description_noise(clean_inline(text or ""))
@@ -352,11 +358,18 @@ def make_description(text: str, title: str) -> str | None:
         if not remainder or remainder[0] in DESCRIPTION_BOUNDARIES:
             detail = remainder.lstrip(DESCRIPTION_PREFIX_TRIM)
 
+    original_detail = detail
     detail = _remove_title_clauses(detail, clean_title)
+    detail = LEADING_LIST_NUMBER_RE.sub("", detail).strip()
+    detail = detail.lstrip(DESCRIPTION_PREFIX_TRIM + "\u3000").strip()
 
+    # 去掉重复标题后只剩“1.”这类序号时，退回整理前的正文，而不是展示残片。
+    if not _has_description_text(detail):
+        detail = LEADING_LIST_NUMBER_RE.sub("", original_detail).strip()
+        detail = detail.lstrip(DESCRIPTION_PREFIX_TRIM + "\u3000").strip()
     if _description_key(detail) == _description_key(clean_title):
         return None
-    return detail if any(char.isalnum() or "\u4e00" <= char <= "\u9fff" for char in detail) else None
+    return detail if _has_description_text(detail) else None
 
 
 def _remove_title_clauses(detail: str, title: str) -> str:

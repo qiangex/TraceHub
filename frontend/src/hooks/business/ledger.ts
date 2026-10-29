@@ -1,6 +1,6 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { CLOSED_STATUSES, ITEM_STATUSES, OPEN_STATUSES, labelOf } from '@/constants/business';
+import { CLOSED_STATUSES, ITEM_STATUSES, labelOf } from '@/constants/business';
 import { downloadBlob } from '@/utils/common';
 import {
   batchDeleteItems,
@@ -8,6 +8,7 @@ import {
   changeItemStatus,
   deleteItem,
   exportItems,
+  purgeItems,
   restoreItem
 } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
@@ -25,7 +26,7 @@ export interface LedgerFilterState {
 
 const VIEW_LABELS: Record<LedgerView, { label: string; hint: string }> = {
   [LedgerView.All]: { label: '全部记录', hint: '所有未删除的记录' },
-  [LedgerView.Mine]: { label: '我负责的', hint: '指派给我、且未闭环' },
+  [LedgerView.Mine]: { label: '我负责的', hint: '指派给我的全部记录' },
   [LedgerView.Overdue]: { label: '已超期', hint: '过了截止日期还没结束' },
   [LedgerView.Trash]: { label: '回收站', hint: '已删除，可恢复' }
 };
@@ -47,6 +48,7 @@ export function useLedger(reload: () => Promise<void>) {
 
   const quickView = ref<LedgerView>(LedgerView.All);
   const batchDeleting = ref(false);
+  const purging = ref(false);
   /** 由外部链接带进来、但不在面板上展示的时间条件（台账检索、周报、待办中心） */
   const extraRange = ref<Api.Item.Filters>({});
 
@@ -74,11 +76,7 @@ export function useLedger(reload: () => Promise<void>) {
       sort: filters.sort
     };
 
-    if (quickView.value === LedgerView.Mine) {
-      params.assignee_id = filters.assignee_id ?? (Number(authStore.userInfo.userId) || null);
-      // "未闭环"是这个视图的定义，筛选面板里显式选了状态就以面板为准
-      params.status = filters.status.length ? filters.status : OPEN_STATUSES;
-    }
+    if (quickView.value === LedgerView.Mine) params.assignee_id = Number(authStore.userInfo.userId) || null;
     if (quickView.value === LedgerView.Overdue) params.overdue_only = true;
     if (quickView.value === LedgerView.Trash) params.deleted = true;
 
@@ -134,6 +132,8 @@ export function useLedger(reload: () => Promise<void>) {
     } else {
       quickView.value = LedgerView.All;
     }
+
+    if (quickView.value === LedgerView.Mine) filters.assignee_id = null;
 
     extraRange.value = {
       due_after: readString('due_after'),
@@ -261,6 +261,50 @@ export function useLedger(reload: () => Promise<void>) {
     });
   }
 
+  function purgeSelected(ids: number[]) {
+    if (purging.value || quickView.value !== LedgerView.Trash) return;
+
+    const targetIds = [...ids];
+    const purgeAll = targetIds.length === 0;
+
+    window.$dialog?.warning({
+      title: purgeAll ? '清空回收站' : `彻底删除 ${targetIds.length} 条记录`,
+      content: purgeAll
+        ? '确认清空回收站？当前数据权限范围内的全部回收站记录都会被彻底删除，且无法恢复。'
+        : `确认彻底删除已勾选的 ${targetIds.length} 条记录？删除后无法恢复。`,
+      positiveText: purgeAll ? '清空回收站' : '彻底删除',
+      negativeText: '取消',
+      positiveButtonProps: { type: 'error' },
+      onPositiveClick: async () => {
+        purging.value = true;
+        try {
+          const { data, error } = await purgeItems({
+            ids: targetIds,
+            purge_all: purgeAll || undefined
+          });
+
+          if (error || !data) return;
+
+          if (data.purged) {
+            window.$message?.success(
+              purgeAll ? `回收站已清空，共彻底删除 ${data.purged} 条记录` : `已彻底删除 ${data.purged} 条记录`
+            );
+          } else if (!data.missing.length) {
+            window.$message?.warning('回收站内没有可彻底删除的记录');
+          }
+
+          if (data.missing.length) {
+            window.$message?.warning(`${data.missing.length} 条记录已不在回收站或无权访问，已跳过`);
+          }
+
+          await reload();
+        } finally {
+          purging.value = false;
+        }
+      }
+    });
+  }
+
   async function restoreItemToLedger(item: Api.Item.ListItem) {
     const { error } = await restoreItem(item.id);
 
@@ -352,9 +396,11 @@ export function useLedger(reload: () => Promise<void>) {
     resetFilters,
     exportExcel,
     batchDeleting,
+    purging,
     changeStatus,
     removeItem,
     removeSelected,
+    purgeSelected,
     restoreItemToLedger,
     runBatch
   };

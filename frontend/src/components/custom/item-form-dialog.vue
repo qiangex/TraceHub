@@ -201,7 +201,7 @@ function submit() {
             </div>
           </NAlert>
 
-          <NFormItem label="描述">
+          <NFormItem label="记录内容">
             <NInput v-model:value="form.description" type="textarea" :rows="3" placeholder="支持 Markdown" />
           </NFormItem>
 

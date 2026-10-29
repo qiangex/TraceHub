@@ -102,6 +102,29 @@ class ItemBatchDeleteResult(BaseModel):
     missing: list[int] = Field(default_factory=list, description="不存在或无权访问的记录 ID")
 
 
+class ItemPurgeRequest(BaseModel):
+    """彻底删除请求。
+
+    空勾选必须显式传 ``purge_all``，避免客户端漏传 ids 时误清空回收站。
+    """
+
+    ids: list[int] = Field(default_factory=list, max_length=200, description="要彻底删除的回收站记录 ID")
+    purge_all: bool = Field(default=False, description="清空当前数据权限范围内的全部回收站记录")
+
+    @model_validator(mode="after")
+    def _validate_scope(self) -> "ItemPurgeRequest":
+        if not self.ids and not self.purge_all:
+            raise ValueError("请选择要彻底删除的记录，或确认清空回收站")
+        if self.ids and self.purge_all:
+            raise ValueError("不能同时指定记录和清空回收站")
+        return self
+
+
+class ItemPurgeResult(BaseModel):
+    purged: int = Field(description="实际彻底删除的记录数")
+    missing: list[int] = Field(default_factory=list, description="不存在、无权访问或不在回收站的记录 ID")
+
+
 class ItemBrief(BaseModel):
     """列表行。"""
 

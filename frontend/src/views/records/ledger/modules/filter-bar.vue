@@ -12,6 +12,7 @@ const props = defineProps<{
   filters: LedgerFilterState;
   extraRangeLabels: string[];
   canReset: boolean;
+  assigneeLocked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -34,7 +35,7 @@ const statusOptions = ITEM_STATUS_OPTIONS;
             :value="props.filters.q"
             class="w-full"
             size="small"
-            placeholder="搜索标题、描述或原文"
+            placeholder="搜索标题、记录内容或录入原文"
             clearable
             @update:value="value => emit('patch', { q: value })"
           >
@@ -94,9 +95,10 @@ const statusOptions = ITEM_STATUS_OPTIONS;
           class="w-full"
           size="small"
           :options="metaStore.userOptions"
-          placeholder="全部成员"
+          :placeholder="props.assigneeLocked ? '当前登录用户' : '全部成员'"
           clearable
           filterable
+          :disabled="props.assigneeLocked"
           @update:value="value => emit('patch', { assignee_id: value })"
         />
       </div>

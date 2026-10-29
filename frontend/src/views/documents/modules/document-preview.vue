@@ -135,7 +135,7 @@ function requestReset() {
           clearable
           size="small"
           class="w-240px max-sm:w-full"
-          placeholder="搜索标题、描述、来源或提示"
+          placeholder="搜索标题、记录内容、来源或提示"
         >
           <template #prefix><SvgIcon icon="mdi:magnify" class="text-15px text-muted" /></template>
         </NInput>

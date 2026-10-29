@@ -458,6 +458,26 @@ def test_read_only_record_menus_cannot_write_worklogs_or_attachments(
     assert user["id"] in {entry["id"] for entry in client.get("/api/v1/users/options", headers=headers).json()}
 
 
+def test_purge_requires_record_write_menu(client, auth_headers, db_session, project):
+    search_menu = db_session.execute(select(Menu).where(Menu.route_name == "records_search")).scalar_one()
+    role = _create_role(client, auth_headers, "trash_reader", [search_menu.id])
+    _create_user(client, auth_headers, "trash-reader", [role["id"]])
+    headers = _login(client, "trash-reader")
+
+    item = client.post(
+        "/api/v1/items",
+        json={"title": "只读回收站记录", "type": "requirement", "project_id": project.id},
+        headers=auth_headers,
+    ).json()
+    assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
+
+    assert client.post(
+        "/api/v1/items/purge",
+        json={"ids": [item["id"]]},
+        headers=headers,
+    ).status_code == 403
+
+
 def test_reminder_menu_matches_item_detail_access(client, auth_headers, db_session, project):
     projects_menu = db_session.execute(
         select(Menu).where(Menu.route_name == "records_projects")

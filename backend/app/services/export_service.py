@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable
 from datetime import date, datetime
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -43,6 +43,13 @@ COLUMNS: list[tuple[str, Callable[[Item], object]]] = [
 ]
 
 COLUMN_WIDTHS = [12, 10, 42, 56, 18, 12, 12, 10, 10, 14, 18, 18, 24, 18, 18, 18]
+
+TABLE_BORDER = Border(
+    left=Side(style="thin", color="D1D5DB"),
+    right=Side(style="thin", color="D1D5DB"),
+    top=Side(style="thin", color="D1D5DB"),
+    bottom=Side(style="thin", color="D1D5DB"),
+)
 
 
 def _cell_value(value: object) -> object:
@@ -90,6 +97,7 @@ def to_xlsx(items: Iterable[Item]) -> bytes:
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = header_alignment
+        cell.border = TABLE_BORDER
 
     for item in items:
         worksheet.append([_cell_value(getter(item)) for _header, getter in COLUMNS])
@@ -97,6 +105,7 @@ def to_xlsx(items: Iterable[Item]) -> bytes:
     for row in worksheet.iter_rows(min_row=2):
         for index, cell in enumerate(row, start=1):
             cell.alignment = Alignment(vertical="top", wrap_text=index in {4, 12, 13, 14})
+            cell.border = TABLE_BORDER
             if index in {10} and isinstance(cell.value, date) and not isinstance(cell.value, datetime):
                 cell.number_format = "yyyy-mm-dd"
             elif index in {11, 15, 16} and isinstance(cell.value, datetime):

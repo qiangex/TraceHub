@@ -20,6 +20,7 @@ const item = ref<Api.Item.Detail | null>(null);
 
 const typeLabel = computed(() => (item.value ? labelOf(ITEM_TYPES, item.value.type) : ''));
 const typeColor = computed(() => (item.value ? colorOf(ITEM_TYPES, item.value.type) : ''));
+const recordContent = computed(() => item.value?.description || item.value?.raw_text || '');
 
 let requestSeq = 0;
 
@@ -122,9 +123,9 @@ watch([visible, () => props.itemId], ([show, id]) => {
             </dl>
 
             <section class="record-drawer__section">
-              <h3>描述</h3>
-              <MarkdownBlock v-if="item.description" :source="item.description" />
-              <p v-else class="m-0 text-13px text-muted">没有填写描述</p>
+              <h3>记录内容</h3>
+              <MarkdownBlock v-if="recordContent" :source="recordContent" />
+              <p v-else class="m-0 text-13px text-muted">没有填写记录内容</p>
 
               <template v-if="item.raw_text">
                 <h4 class="record-drawer__subheading">录入原文</h4>

@@ -86,6 +86,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       i18nKey: 'route.item',
       hideInMenu: true,
       activeMenu: 'records_ledger',
+      singleTab: true,
       menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'summary_worklogs'],
       menuKey: 'records_ledger'
     }

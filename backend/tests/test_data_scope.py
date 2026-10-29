@@ -246,6 +246,32 @@ def test_department_data_scope_can_include_children(client, auth_headers, db_ses
     assert {item["title"] for item in with_children.json()["items"]} == {"父部门记录", "子部门记录"}
 
 
+def test_purge_all_respects_self_data_scope(client, auth_headers, db_session):
+    dept = _create_dept(client, auth_headers, "彻底删除范围测试部")
+    ledger_menu = _ledger_menu_id(db_session)
+    role = _create_role(client, auth_headers, "彻底删除仅本人", [ledger_menu], "5")
+    alice = _create_user(client, auth_headers, "purge-scope-alice", [role["id"]], dept["id"])
+    bob = _create_user(client, auth_headers, "purge-scope-bob", [role["id"]], dept["id"])
+
+    alice_item = _create_item(client, auth_headers, "Alice 的回收站记录", alice["id"])
+    bob_item = _create_item(client, auth_headers, "Bob 的回收站记录", bob["id"])
+    for item_id in (alice_item["id"], bob_item["id"]):
+        assert client.delete(f"/api/v1/items/{item_id}", headers=auth_headers).status_code == 204
+
+    headers = _login(client, "purge-scope-alice")
+    response = client.post(
+        "/api/v1/items/purge",
+        json={"ids": [], "purge_all": True},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"purged": 1, "missing": []}
+    assert client.get("/api/v1/items?deleted=true", headers=headers).json()["total"] == 0
+
+    admin_trash = client.get("/api/v1/items?deleted=true", headers=auth_headers).json()
+    assert [item["id"] for item in admin_trash["items"]] == [bob_item["id"]]
+
+
 def test_custom_department_and_multiple_roles_are_unioned(client, auth_headers, db_session):
     first = _create_dept(client, auth_headers, "联合范围 A")
     second = _create_dept(client, auth_headers, "联合范围 B")

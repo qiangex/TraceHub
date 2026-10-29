@@ -27,13 +27,11 @@ interface ColumnActions {
  * 长短不一，居中反而没有行首可对齐。
  */
 export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Item.ListItem>[] {
+  const selectionColumns: NaiveUI.TableColumn<Api.Item.ListItem>[] =
+    actions.quickView === LedgerView.Overdue ? [] : [{ type: 'selection', width: 44, fixed: 'left' }];
+
   return [
-    {
-      type: 'selection',
-      width: 44,
-      fixed: 'left',
-      disabled: () => actions.quickView === LedgerView.Trash
-    },
+    ...selectionColumns,
     {
       title: '序号',
       key: 'index',
@@ -98,6 +96,7 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           size: 'small',
           options: ITEM_STATUS_OPTIONS,
           consistentMenuWidth: false,
+          disabled: actions.quickView === LedgerView.Trash,
           class: 'w-full',
           onClick: (event: MouseEvent) => event.stopPropagation(),
           'onUpdate:value': (value: Api.Item.Status) => actions.onChangeStatus(row, value)

@@ -182,7 +182,7 @@
 .record-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 304px;
-  align-items: stretch;
+  align-items: start;
   gap: 12px;
   margin-top: 12px;
 }
@@ -419,34 +419,6 @@
 
   .record-context-scroll {
     overflow: visible;
-  }
-}
-
-@media (min-width: 1181px) {
-  .record-rail > .record-panel {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .record-context-scroll {
-    display: flex;
-    min-height: 0;
-    flex: 1;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .record-context-scroll > .worklog-panel {
-    min-height: 0;
-    flex: 0 0 40%;
-  }
-
-  .record-context-scroll > .attachment-panel {
-    min-height: 0;
-    flex: 1 1 0;
   }
 }
 

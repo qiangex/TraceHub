@@ -44,6 +44,9 @@ const SORT_FIELD_BY_COLUMN: Record<string, string> = {
 };
 
 const canReset = computed(() => ledger.hasFilters.value || ledger.quickView.value !== LedgerView.All);
+const canManageRecords = computed(
+  () => ledger.quickView.value === LedgerView.All || ledger.quickView.value === LedgerView.Mine
+);
 
 /** 列分隔线用全站的线色（`--th-line`）：Naive 默认那条更浅，铺满一屏几乎看不出来 */
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
@@ -128,6 +131,11 @@ function clearSelection() {
   resetBatchDraft();
 }
 
+function switchQuickView(view: LedgerView) {
+  clearSelection();
+  ledger.switchView(view);
+}
+
 function updateCheckedIds(keys: Array<string | number>) {
   const ids = keys as number[];
   if (!ids.length) resetBatchDraft();
@@ -198,7 +206,7 @@ itemChangedBus.on(reload);
         <NRadioGroup
           :value="ledger.quickView.value"
           size="small"
-          @update:value="(value: LedgerView) => ledger.switchView(value)"
+          @update:value="switchQuickView"
         >
           <NRadioButton v-for="view in ledger.QUICK_VIEWS" :key="view.key" :value="view.key">
             {{ view.label }}
@@ -208,6 +216,7 @@ itemChangedBus.on(reload);
 
         <div class="grid w-full grid-cols-2 gap-8px sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           <NButton
+            v-if="canManageRecords"
             size="small"
             type="primary"
             class="max-sm:w-full sm:min-w-92px"
@@ -217,10 +226,11 @@ itemChangedBus.on(reload);
             新建记录
           </NButton>
           <NButton
+            v-if="canManageRecords"
             size="small"
             type="error"
             class="max-sm:w-full sm:min-w-92px"
-            :disabled="!checkedIds.length || ledger.quickView.value === LedgerView.Trash"
+            :disabled="!checkedIds.length"
             :loading="ledger.batchDeleting.value"
             :title="checkedIds.length ? `删除已勾选的 ${checkedIds.length} 条记录` : '先勾选要删除的记录'"
             @click="ledger.removeSelected(checkedIds)"
@@ -229,6 +239,23 @@ itemChangedBus.on(reload);
             删除{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
           </NButton>
           <NButton
+            v-if="ledger.quickView.value === LedgerView.Trash"
+            size="small"
+            type="error"
+            class="max-sm:w-full sm:min-w-92px"
+            :loading="ledger.purging.value"
+            :title="
+              checkedIds.length
+                ? `彻底删除已勾选的 ${checkedIds.length} 条记录`
+                : '未勾选时，将彻底删除回收站内全部记录'
+            "
+            @click="ledger.purgeSelected(checkedIds)"
+          >
+            <template #icon><SvgIcon icon="mdi:delete-forever-outline" /></template>
+            彻底删除{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
+          </NButton>
+          <NButton
+            v-if="canManageRecords"
             size="small"
             type="primary"
             class="max-sm:w-full sm:min-w-92px"
@@ -240,6 +267,7 @@ itemChangedBus.on(reload);
             导出表格
           </NButton>
           <NButton
+            v-if="canManageRecords"
             size="small"
             type="primary"
             class="max-sm:w-full sm:min-w-92px"
@@ -255,12 +283,13 @@ itemChangedBus.on(reload);
         :filters="ledger.filters"
         :extra-range-labels="ledger.extraRangeLabels.value"
         :can-reset="canReset"
+        :assignee-locked="ledger.quickView.value === LedgerView.Mine"
         @patch="patch => Object.assign(ledger.filters, patch)"
         @reset="ledger.resetFilters"
       />
 
       <BatchBar
-        v-if="checkedIds.length"
+        v-if="checkedIds.length && canManageRecords"
         class="mx-16px mb-12px shrink-0"
         :count="checkedIds.length"
         :pending="batchPending"

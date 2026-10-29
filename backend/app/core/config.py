@@ -6,6 +6,9 @@ from pathlib import Path
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_STORAGE_DIR = PROJECT_ROOT / "data" / "uploads"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
@@ -34,7 +37,7 @@ class Settings(BaseSettings):
     bootstrap_admin_role_name: str = "系统管理员"
 
     # 附件
-    storage_dir: Path = Path("./data/uploads")
+    storage_dir: Path = DEFAULT_STORAGE_DIR
     max_upload_mb: int = 20
 
     # 跨域

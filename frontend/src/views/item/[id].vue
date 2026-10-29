@@ -31,6 +31,7 @@ const { bool: formVisible, setTrue: openForm } = useBoolean();
 
 const item = ref<Api.Item.Detail | null>(null);
 const canManageItem = computed(() => hasMenuAccess(RECORD_WRITE_MENU_KEYS));
+let requestSequence = 0;
 
 const itemId = computed(() => Number(route.params.id));
 const statusOptions = ITEM_STATUSES.map(entry => ({ label: entry.label, value: entry.value }));
@@ -41,6 +42,7 @@ const pageStyle = computed<Record<string, string>>(() => ({
   '--record-accent': typeColor.value,
   '--record-accent-soft': `${typeColor.value}16`
 }));
+const recordContent = computed(() => item.value?.description || item.value?.raw_text || '');
 const dueState = computed(() => {
   const target = item.value;
 
@@ -57,12 +59,16 @@ const dueState = computed(() => {
 });
 
 async function load() {
+  const sequence = ++requestSequence;
   startLoading();
   try {
     const { data } = await fetchItemDetail(itemId.value);
+
+    if (sequence !== requestSequence) return;
+
     item.value = data ?? null;
   } finally {
-    endLoading();
+    if (sequence === requestSequence) endLoading();
   }
 }
 
@@ -203,8 +209,8 @@ onMounted(load);
                 </span>
               </div>
 
-              <MarkdownBlock v-if="item.description" :source="item.description" />
-              <p v-else class="record-empty-copy">暂无整理后的描述，可展开下方录入原文查看。</p>
+              <MarkdownBlock v-if="recordContent" :source="recordContent" />
+              <p v-else class="record-empty-copy">暂无记录内容。</p>
 
               <details v-if="item.raw_text" class="record-source" open>
                 <summary>

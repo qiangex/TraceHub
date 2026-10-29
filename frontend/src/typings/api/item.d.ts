@@ -128,6 +128,16 @@ declare namespace Api {
       missing: number[];
     }
 
+    interface PurgePayload {
+      ids: number[];
+      purge_all?: boolean;
+    }
+
+    interface PurgeResult {
+      purged: number;
+      missing: number[];
+    }
+
     interface BoardColumn {
       key: string;
       label: string;

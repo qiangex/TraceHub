@@ -36,7 +36,7 @@ export function createDocumentColumns(actions: ColumnActions): NaiveUI.TableColu
             row.group ? h('span', `文档分组：${row.group}`) : null
           ]),
           h('div', { class: 'grid gap-4px' }, [
-            h('span', { class: 'text-11px text-muted' }, '描述'),
+            h('span', { class: 'text-11px text-muted' }, '记录内容'),
             h(
               'div',
               { class: 'max-h-140px overflow-y-auto whitespace-pre-wrap break-words leading-relaxed' },
@@ -44,7 +44,7 @@ export function createDocumentColumns(actions: ColumnActions): NaiveUI.TableColu
             )
           ]),
           h('div', { class: 'grid gap-4px' }, [
-            h('span', { class: 'text-11px text-muted' }, '原文'),
+            h('span', { class: 'text-11px text-muted' }, '录入原文'),
             h(
               'pre',
               {

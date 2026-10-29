@@ -5,6 +5,9 @@ from io import BytesIO
 
 import pytest
 from openpyxl import load_workbook
+from sqlalchemy import func, select
+
+from app.models import Attachment, Item
 
 
 def create_item(client, headers, **overrides):
@@ -195,6 +198,107 @@ class TestBatchDelete:
         assert response.json() == {"deleted": 1, "missing": [9999]}
 
 
+class TestPurge:
+    def test_purge_selected_only_removes_chosen_trash_items(self, client, auth_headers):
+        first = create_item(client, auth_headers, title="彻底删除 A")
+        second = create_item(client, auth_headers, title="保留在回收站 B")
+        third = create_item(client, auth_headers, title="保留在回收站 C")
+        for item_id in (first["id"], second["id"], third["id"]):
+            assert client.delete(f"/api/v1/items/{item_id}", headers=auth_headers).status_code == 204
+
+        response = client.post(
+            "/api/v1/items/purge",
+            json={"ids": [first["id"]]},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {"purged": 1, "missing": []}
+
+        trash = client.get("/api/v1/items?deleted=true", headers=auth_headers).json()
+        assert {item["id"] for item in trash["items"]} == {second["id"], third["id"]}
+
+    def test_purge_all_only_clears_trash(self, client, auth_headers):
+        kept = create_item(client, auth_headers, title="仍在库中")
+        first = create_item(client, auth_headers, title="回收站 A")
+        second = create_item(client, auth_headers, title="回收站 B")
+        for item_id in (first["id"], second["id"]):
+            assert client.delete(f"/api/v1/items/{item_id}", headers=auth_headers).status_code == 204
+
+        response = client.post(
+            "/api/v1/items/purge",
+            json={"ids": [], "purge_all": True},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {"purged": 2, "missing": []}
+        assert client.get("/api/v1/items?deleted=true", headers=auth_headers).json()["total"] == 0
+
+        ledger = client.get("/api/v1/items", headers=auth_headers).json()
+        assert [item["id"] for item in ledger["items"]] == [kept["id"]]
+
+    def test_purge_requires_an_explicit_scope(self, client, auth_headers):
+        item = create_item(client, auth_headers, title="不能被空请求误删")
+        assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
+
+        empty = client.post("/api/v1/items/purge", json={}, headers=auth_headers)
+        assert empty.status_code == 422
+
+        conflicting = client.post(
+            "/api/v1/items/purge",
+            json={"ids": [item["id"]], "purge_all": True},
+            headers=auth_headers,
+        )
+        assert conflicting.status_code == 422
+        assert client.get("/api/v1/items?deleted=true", headers=auth_headers).json()["total"] == 1
+
+    def test_purge_treats_live_or_unknown_ids_as_missing(self, client, auth_headers):
+        live = create_item(client, auth_headers, title="在库记录不能硬删")
+
+        response = client.post(
+            "/api/v1/items/purge",
+            json={"ids": [live["id"], 9999]},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {"purged": 0, "missing": [live["id"], 9999]}
+        assert client.get(f"/api/v1/items/{live['id']}", headers=auth_headers).status_code == 200
+
+    def test_purge_removes_attachment_rows_and_files(
+        self,
+        client,
+        auth_headers,
+        db_session,
+        tmp_path,
+        monkeypatch,
+    ):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
+        item = create_item(client, auth_headers, title="带附件的回收站记录")
+        uploaded = client.post(
+            f"/api/v1/items/{item['id']}/attachments",
+            files={"file": ("evidence.txt", b"keep evidence", "text/plain")},
+            headers=auth_headers,
+        )
+        assert uploaded.status_code == 201, uploaded.text
+
+        item_dir = tmp_path / "uploads" / str(item["id"])
+        assert list(item_dir.iterdir())
+        assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
+
+        response = client.post(
+            "/api/v1/items/purge",
+            json={"ids": [item["id"]]},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert not item_dir.exists()
+
+        db_session.expire_all()
+        assert db_session.get(Item, item["id"]) is None
+        assert db_session.execute(select(func.count(Attachment.id))).scalar_one() == 0
+
+
 class TestExport:
     def test_export_returns_xlsx_workbook(self, client, auth_headers, project):
         create_item(client, auth_headers, title="导出测试", project_id=project.id, due_date="2025-03-25")
@@ -215,6 +319,8 @@ class TestExport:
         assert rows[1][4] == project.name
         assert rows[1][9].date() == date(2025, 3, 25)
         assert worksheet.freeze_panes == "A2"
+        assert worksheet.cell(row=1, column=1).border.left.style == "thin"
+        assert worksheet.cell(row=2, column=1).border.bottom.style == "thin"
         workbook.close()
 
     def test_export_respects_filters(self, client, auth_headers):

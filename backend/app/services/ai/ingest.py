@@ -180,6 +180,7 @@ def ingest_text(
     payload = ItemCreate(
         title=draft.title,
         type=draft.type,
+        # 记录内容使用整理后的描述，完整输入另存到 raw_text 供追溯。
         description=draft.description,
         project_id=draft.project_id,
         assignee_id=draft.assignee_id,
