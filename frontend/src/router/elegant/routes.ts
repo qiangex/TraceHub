@@ -123,7 +123,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_board',
           i18nKey: 'route.records_board',
           icon: 'mdi:view-column-outline',
-          order: 4,
+          order: 3,
           menuKey: 'records_board'
         }
       },
@@ -159,7 +159,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_search',
           i18nKey: 'route.records_search',
           icon: 'mdi:file-search-outline',
-          order: 3,
+          order: 4,
           menuKey: 'records_search'
         }
       }

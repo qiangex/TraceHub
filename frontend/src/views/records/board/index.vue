@@ -13,7 +13,8 @@ const { loading, startLoading, endLoading } = useLoading();
 
 const columns = ref<Api.Item.BoardColumn[]>([]);
 const projectId = ref<number | null>(null);
-const onlyOpen = ref(true);
+const showClosed = ref(false);
+const archiveDragPeek = ref(false);
 const draggingId = ref<number | null>(null);
 const dragOverColumn = ref<string | null>(null);
 let requestSequence = 0;
@@ -26,6 +27,15 @@ const orderedColumns = computed(() => {
   );
 });
 
+const activeColumns = computed(() =>
+  orderedColumns.value.filter(column => OPEN_STATUSES.includes(column.key as Api.Item.Status))
+);
+const closedColumns = computed(() =>
+  orderedColumns.value.filter(column => CLOSED_STATUSES.includes(column.key as Api.Item.Status))
+);
+const activeTotal = computed(() => activeColumns.value.reduce((total, column) => total + column.items.length, 0));
+const closedTotal = computed(() => closedColumns.value.reduce((total, column) => total + column.items.length, 0));
+const archiveExpanded = computed(() => showClosed.value || archiveDragPeek.value);
 const allItems = computed(() => orderedColumns.value.flatMap(column => column.items));
 const draggingItem = computed(() => allItems.value.find(item => item.id === draggingId.value) ?? null);
 
@@ -43,7 +53,7 @@ async function load() {
   try {
     const filters: Api.Item.Filters = {
       project_id: projectId.value,
-      status: onlyOpen.value ? OPEN_STATUSES : undefined
+      status: showClosed.value ? undefined : OPEN_STATUSES
     };
     const { data } = await fetchBoard(filters);
 
@@ -57,6 +67,7 @@ async function load() {
 
 function onDragStart(item: Api.Item.ListItem, event: DragEvent) {
   draggingId.value = item.id;
+  archiveDragPeek.value = true;
   if (!event.dataTransfer) return;
 
   event.dataTransfer.effectAllowed = 'move';
@@ -66,6 +77,7 @@ function onDragStart(item: Api.Item.ListItem, event: DragEvent) {
 function onDragEnd() {
   draggingId.value = null;
   dragOverColumn.value = null;
+  archiveDragPeek.value = false;
 }
 
 function onDragOver(key: string, event: DragEvent) {
@@ -90,14 +102,9 @@ async function applyDrop(item: Api.Item.ListItem, status: Api.Item.Status) {
   }
 }
 
-function onDrop(key: string) {
-  dragOverColumn.value = null;
-  const item = draggingItem.value;
-  draggingId.value = null;
+function changeStatus(item: Api.Item.ListItem, status: Api.Item.Status) {
+  if (item.status === status) return;
 
-  if (!item || item.status === key) return;
-
-  const status = key as Api.Item.Status;
   const closes = CLOSED_STATUSES.includes(status);
   const reopens = CLOSED_STATUSES.includes(item.status);
 
@@ -119,7 +126,17 @@ function onDrop(key: string) {
   });
 }
 
-watch([projectId, onlyOpen], load);
+function onDrop(key: string) {
+  dragOverColumn.value = null;
+  const item = draggingItem.value;
+  draggingId.value = null;
+
+  if (!item) return;
+
+  changeStatus(item, key as Api.Item.Status);
+}
+
+watch([projectId, showClosed], load);
 onMounted(() => {
   metaStore.load();
   load();
@@ -140,54 +157,129 @@ itemChangedBus.on(load);
           :options="metaStore.projectOptions"
           placeholder="全部项目"
         />
-        <NCheckbox v-model:checked="onlyOpen" size="small">只看未闭环</NCheckbox>
-        <span class="hidden text-12px text-muted lg:inline">拖动卡片即可流转状态</span>
+        <span class="text-12px text-muted">
+          {{ activeTotal }} 条未闭环<template v-if="showClosed"> · {{ closedTotal }} 条已结束</template>
+        </span>
+        <span class="hidden text-12px text-muted lg:inline">拖动卡片流转状态</span>
       </template>
     </PageHeader>
 
     <NSpin :show="loading" class="min-h-0 flex-1" content-class="h-full min-h-0 flex flex-col">
-      <div class="th-board-scroll">
-        <div class="th-board-lanes">
-          <section
-            v-for="column in orderedColumns"
-            :key="column.key"
-            class="th-board-lane"
-            :class="{ 'is-drop-target': dragOverColumn === column.key }"
-            :style="laneStyle(column.key)"
-            @dragover="onDragOver(column.key, $event)"
-            @dragleave="onDragLeave(column.key, $event)"
-            @drop.prevent="onDrop(column.key)"
-          >
-            <header class="th-board-lane__head">
-              <span class="th-board-lane__icon">
-                <SvgIcon :icon="boardStatusMeta(column.key).icon" />
-              </span>
-              <div class="th-board-lane__heading">
+      <div class="th-board-stage">
+        <div class="th-board-scroll">
+          <div class="th-board-lanes">
+            <section
+              v-for="column in activeColumns"
+              :key="column.key"
+              class="th-board-lane"
+              :class="{ 'is-drop-target': dragOverColumn === column.key }"
+              :style="laneStyle(column.key)"
+              @dragover="onDragOver(column.key, $event)"
+              @dragleave="onDragLeave(column.key, $event)"
+              @drop.prevent="onDrop(column.key)"
+            >
+              <header class="th-board-lane__head">
+                <span class="th-board-lane__icon">
+                  <SvgIcon :icon="boardStatusMeta(column.key).icon" />
+                </span>
                 <span class="th-board-lane__title">{{ column.label }}</span>
-                <span class="th-board-lane__hint">{{ boardStatusMeta(column.key).hint }}</span>
+                <span class="th-board-lane__count">{{ column.items.length }}</span>
+              </header>
+
+              <div class="th-board-lane__body">
+                <div
+                  v-for="item in column.items"
+                  :key="item.id"
+                  class="th-board-card-wrap"
+                  draggable="true"
+                  @dragstart="onDragStart(item, $event)"
+                  @dragend="onDragEnd"
+                >
+                  <BoardCard :item="item" :dragging="draggingId === item.id" @change-status="changeStatus(item, $event)" />
+                </div>
+
+                <div v-if="!column.items.length" class="th-board-lane__empty">
+                  <SvgIcon icon="mdi:minus-circle-outline" />
+                  <span>{{ dragOverColumn === column.key ? '松开即可流转到这里' : '暂无记录' }}</span>
+                </div>
               </div>
-              <span class="th-board-lane__count">{{ column.items.length }}</span>
+            </section>
+          </div>
+        </div>
+
+        <aside class="th-board-archive" :class="{ 'is-open': archiveExpanded }">
+          <button
+            v-if="!archiveExpanded"
+            class="th-board-archive__tab"
+            type="button"
+            aria-label="显示已结束记录"
+            @click="showClosed = true"
+          >
+            <SvgIcon icon="mdi:archive-outline" />
+            <span>已结束</span>
+          </button>
+
+          <template v-else>
+            <header class="th-board-archive__head">
+              <div class="th-board-archive__heading">
+                <SvgIcon icon="mdi:archive-outline" />
+                <span>已结束</span>
+                <span v-if="showClosed" class="th-board-archive__count">{{ closedTotal }}</span>
+              </div>
+              <NButton v-if="showClosed" size="tiny" quaternary @click="showClosed = false">收起</NButton>
             </header>
 
-            <div class="th-board-lane__body">
-              <div
-                v-for="item in column.items"
-                :key="item.id"
-                class="th-board-card-wrap"
-                draggable="true"
-                @dragstart="onDragStart(item, $event)"
-                @dragend="onDragEnd"
-              >
-                <BoardCard :item="item" :dragging="draggingId === item.id" />
-              </div>
+            <p v-if="!showClosed" class="th-board-archive__notice">拖到这里结束记录</p>
 
-              <div v-if="!column.items.length" class="th-board-lane__empty">
-                <SvgIcon icon="mdi:view-column-outline" />
-                <span>{{ dragOverColumn === column.key ? '松开即可放到这里' : '暂时没有记录' }}</span>
-              </div>
+            <div class="th-board-archive__groups">
+              <section
+                v-for="column in closedColumns"
+                :key="column.key"
+                class="th-board-archive__group"
+                :class="{ 'is-drop-target': dragOverColumn === column.key }"
+                :style="laneStyle(column.key)"
+                @dragover="onDragOver(column.key, $event)"
+                @dragleave="onDragLeave(column.key, $event)"
+                @drop.prevent="onDrop(column.key)"
+              >
+                <header class="th-board-archive__group-head">
+                  <span class="th-board-archive__group-icon">
+                    <SvgIcon :icon="boardStatusMeta(column.key).icon" />
+                  </span>
+                  <span class="th-board-archive__group-title">{{ column.label }}</span>
+                  <span v-if="showClosed" class="th-board-archive__group-count">{{ column.items.length }}</span>
+                </header>
+
+                <div class="th-board-archive__group-body">
+                  <div
+                    v-for="item in column.items"
+                    :key="item.id"
+                    class="th-board-card-wrap"
+                    draggable="true"
+                    @dragstart="onDragStart(item, $event)"
+                    @dragend="onDragEnd"
+                  >
+                    <BoardCard
+                      :item="item"
+                      :dragging="draggingId === item.id"
+                      @change-status="changeStatus(item, $event)"
+                    />
+                  </div>
+
+                  <div v-if="!column.items.length" class="th-board-archive__empty">
+                    {{
+                      dragOverColumn === column.key
+                        ? '松开即可结束'
+                        : showClosed
+                          ? '暂无记录'
+                          : '拖到这里'
+                    }}
+                  </div>
+                </div>
+              </section>
             </div>
-          </section>
-        </div>
+          </template>
+        </aside>
       </div>
     </NSpin>
   </div>

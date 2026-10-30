@@ -23,8 +23,7 @@ interface ColumnActions {
 /**
  * 台账表格的列定义。
  *
- * 对齐口径：表头与正文一律居中，只有「标题」靠左 —— 标题是句人话，
- * 长短不一，居中反而没有行首可对齐。
+ * 对齐口径：表头与正文一律居中，确保长标题和固定操作列在视觉上仍对齐列中心。
  */
 export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Item.ListItem>[] {
   const selectionColumns: NaiveUI.TableColumn<Api.Item.ListItem>[] =
@@ -55,7 +54,7 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       title: '标题',
       key: 'title',
       minWidth: 240,
-      align: 'left',
+      align: 'center',
       titleAlign: 'center',
       sorter: true,
       sortOrder: actions.sortOrderOf('title'),
@@ -64,7 +63,7 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           'button',
           {
             type: 'button',
-            class: 'cursor-pointer bg-transparent p-0 text-left text-14px text-ink hover:text-primary',
+            class: 'block w-full cursor-pointer bg-transparent p-0 text-center text-14px text-ink hover:text-primary',
             title: '查看详情',
             onClick: () => actions.onOpen(row)
           },

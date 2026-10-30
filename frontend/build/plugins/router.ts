@@ -22,8 +22,8 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   // 组内按"先主数据、后业务数据"排：先有项目，记录才有归属
   records_projects: { icon: 'mdi:briefcase-variant-outline', order: 1 },
   records_ledger: { icon: 'mdi:notebook-edit-outline', order: 2 },
-  records_search: { icon: 'mdi:file-search-outline', order: 3 },
-  records_board: { icon: 'mdi:view-column-outline', order: 4 },
+  records_board: { icon: 'mdi:view-column-outline', order: 3 },
+  records_search: { icon: 'mdi:file-search-outline', order: 4 },
 
   // 汇总：对外上报
   summary: { icon: 'mdi:chart-box-outline', order: 3 },

@@ -4,6 +4,7 @@ import type { TreeSelectOption } from 'naive-ui';
 import { createProject, updateProject } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
+import { PROJECT_STATUS_OPTIONS, projectStatusOf } from './project-status';
 
 defineOptions({
   name: 'ProjectFormDialog'
@@ -24,7 +25,8 @@ const form = reactive<Api.Project.Payload & { name: string }>({
   name: '',
   description: '',
   dept_id: null,
-  owner_id: null
+  owner_id: null,
+  status: 'active'
 });
 
 const isEdit = computed(() => Boolean(props.project));
@@ -37,7 +39,8 @@ watch(visible, open => {
     name: props.project?.name ?? '',
     description: props.project?.description ?? '',
     dept_id: props.project?.dept_id ?? authStore.userInfo.deptId,
-    owner_id: props.project?.owner?.id ?? null
+    owner_id: props.project?.owner?.id ?? null,
+    status: projectStatusOf(props.project?.status)
   });
 });
 
@@ -62,7 +65,8 @@ async function save() {
       name: form.name.trim(),
       description: form.description || null,
       dept_id: form.dept_id,
-      owner_id: form.owner_id
+      owner_id: form.owner_id,
+      status: form.status
     };
 
     const { error } = props.project
@@ -129,6 +133,9 @@ function submit() {
       </NFormItem>
       <NFormItem label="负责人">
         <NSelect v-model:value="form.owner_id" :options="metaStore.userOptions" clearable filterable />
+      </NFormItem>
+      <NFormItem label="项目状态">
+        <NSelect v-model:value="form.status" :options="PROJECT_STATUS_OPTIONS" />
       </NFormItem>
     </NForm>
 

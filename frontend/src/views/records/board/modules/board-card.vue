@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ITEM_TYPES, PRIORITIES, colorOf, labelOf } from '@/constants/business';
+import type { DropdownOption } from 'naive-ui';
+import { CLOSED_STATUSES, ITEM_STATUSES, ITEM_TYPES, PRIORITIES, colorOf, labelOf } from '@/constants/business';
 import { formatDate } from '@/utils/common';
 import { dueLabel, isOverdue } from '@/utils/item';
+import { BOARD_STATUS_ORDER } from './board-meta';
 
 defineOptions({
   name: 'BoardCard'
@@ -11,6 +13,10 @@ defineOptions({
 const props = defineProps<{
   item: Api.Item.ListItem;
   dragging: boolean;
+}>();
+
+const emit = defineEmits<{
+  changeStatus: [status: Api.Item.Status];
 }>();
 
 const typeLabel = computed(() => labelOf(ITEM_TYPES, props.item.type));
@@ -22,6 +28,18 @@ const dueText = computed(() => dueLabel(props.item) ?? formatDate(props.item.due
 const initials = computed(() => props.item.assignee?.display_name.slice(0, 2) ?? '—');
 const visibleTags = computed(() => props.item.tags.slice(0, 3));
 const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibleTags.value.length));
+const statusOptions = computed<DropdownOption[]>(() =>
+  BOARD_STATUS_ORDER.filter(status => status !== props.item.status).map(status => ({
+    key: status,
+    label: CLOSED_STATUSES.includes(status)
+      ? `结束为「${labelOf(ITEM_STATUSES, status)}」`
+      : `移至「${labelOf(ITEM_STATUSES, status)}」`
+  }))
+);
+
+function handleStatusSelect(key: string | number) {
+  emit('changeStatus', key as Api.Item.Status);
+}
 </script>
 
 <template>
@@ -38,7 +56,11 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
         <i />
         {{ priorityLabel }}
       </span>
-      <SvgIcon icon="mdi:drag-vertical" class="board-card__grip" />
+      <NDropdown :options="statusOptions" trigger="click" @select="handleStatusSelect">
+        <NButton class="board-card__menu" size="tiny" quaternary circle title="更改状态" @mousedown.stop>
+          <template #icon><SvgIcon icon="mdi:dots-horizontal" /></template>
+        </NButton>
+      </NDropdown>
     </header>
 
     <RouterLink class="board-card__title" :to="{ name: 'item', params: { id: item.id } }" draggable="false">
@@ -78,10 +100,10 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
 
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   border: 1px solid var(--th-line);
-  border-radius: 12px;
-  padding: 13px;
+  border-radius: 11px;
+  padding: 11px 12px;
   background: var(--th-panel);
   box-shadow: 0 1px 2px rgb(15 27 45 / 0.035);
   cursor: grab;
@@ -111,7 +133,7 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
 .board-card__top {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -121,12 +143,13 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
   padding: 1px 7px;
   color: var(--card-type);
   background: color-mix(in srgb, var(--card-type) 10%, transparent);
-  font-size: 11px;
-  line-height: 18px;
+  font-size: 10px;
+  line-height: 17px;
   font-weight: 600;
 }
 
 .board-card__code {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--th-muted);
@@ -141,7 +164,7 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
+  flex: none;
   color: var(--th-muted);
   font-size: 11px;
   white-space: nowrap;
@@ -154,10 +177,11 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
   background: var(--card-priority);
 }
 
-.board-card__grip {
+.board-card__menu {
   flex: none;
-  color: var(--th-line-strong);
-  font-size: 15px;
+  width: 24px;
+  height: 24px;
+  color: var(--th-muted);
 }
 
 .board-card__title {
@@ -166,7 +190,7 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
   color: var(--th-ink);
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.45;
   text-decoration: none;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -194,8 +218,8 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
   padding: 1px 6px;
   color: var(--th-muted);
   background: var(--th-sunken);
-  font-size: 10px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 19px;
 }
 
 .board-card__project {
@@ -225,10 +249,10 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
   gap: 7px;
   min-width: 0;
   border-top: 1px solid var(--th-line);
-  padding-top: 9px;
+  padding-top: 7px;
   color: var(--th-muted);
-  font-size: 10px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 19px;
 }
 
 .board-card__due {
@@ -269,13 +293,13 @@ const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibl
 .board-card__avatar {
   display: grid;
   flex: none;
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
   place-items: center;
   border-radius: 50%;
   color: rgb(var(--primary-color));
   background: color-mix(in srgb, rgb(var(--primary-color)) 11%, transparent);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
 }
 </style>
