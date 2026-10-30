@@ -217,7 +217,7 @@ const local: App.I18n.Schema = {
     404: '页面不存在',
     500: '服务器错误',
     'iframe-page': '外链页面',
-    inbox: '待办中心',
+    inbox: '今日行动',
     records: '记录管理',
     records_ledger: '记录台账',
     records_search: '台账检索',

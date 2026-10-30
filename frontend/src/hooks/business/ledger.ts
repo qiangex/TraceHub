@@ -49,7 +49,7 @@ export function useLedger(reload: () => Promise<void>) {
   const quickView = ref<LedgerView>(LedgerView.All);
   const batchDeleting = ref(false);
   const purging = ref(false);
-  /** 由外部链接带进来、但不在面板上展示的时间条件（台账检索、周报、待办中心） */
+  /** 由外部链接带进来、但不在面板上展示的时间条件（台账检索、周报、今日行动） */
   const extraRange = ref<Api.Item.Filters>({});
 
   const filters = reactive<LedgerFilterState>({
@@ -106,7 +106,7 @@ export function useLedger(reload: () => Promise<void>) {
       Object.values(extraRange.value).some(value => value !== null && value !== undefined)
   );
 
-  /** 把 URL 上的筛选条件搬进状态。外部链接（问答、周报、待办中心）都走这里。 */
+  /** 把 URL 上的筛选条件搬进状态。外部链接（问答、周报、今日行动）都走这里。 */
   function applyQuery() {
     const query = route.query;
     const readString = (key: string) => (typeof query[key] === 'string' ? (query[key] as string) : null);

@@ -16,7 +16,7 @@ interface IconOption {
 }
 
 const iconOptions: IconOption[] = [
-  { value: 'mdi:clipboard-text-clock-outline', label: '待办中心' },
+  { value: 'mdi:timeline-clock-outline', label: '今日行动' },
   { value: 'mdi:archive-arrow-down-outline', label: '记录管理' },
   { value: 'mdi:briefcase-variant-outline', label: '项目管理' },
   { value: 'mdi:notebook-edit-outline', label: '记录台账' },

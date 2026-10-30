@@ -1,0 +1,47 @@
+/** 今日行动的分诊口径，页面和子组件共用同一份文案与排序规则。 */
+
+export type QueueKind = 'all' | Api.Reminder.Kind;
+
+export interface QueueFilter {
+  key: QueueKind;
+  label: string;
+  icon: string;
+}
+
+export const QUEUE_FILTERS: QueueFilter[] = [
+  { key: 'all', label: '全部关注', icon: 'mdi:format-list-checks' },
+  { key: 'overdue', label: '已超期', icon: 'mdi:alert-circle-outline' },
+  { key: 'due_today', label: '今天到期', icon: 'mdi:calendar-today-outline' },
+  { key: 'due_soon', label: '即将到期', icon: 'mdi:calendar-arrow-right' },
+  { key: 'stale', label: '长期停滞', icon: 'mdi:clock-alert-outline' }
+];
+
+export const KIND_META: Record<Api.Reminder.Kind, { label: string; icon: string }> = {
+  overdue: { label: '超期', icon: 'mdi:alert-circle-outline' },
+  due_today: { label: '今日', icon: 'mdi:calendar-today-outline' },
+  due_soon: { label: '即将', icon: 'mdi:calendar-arrow-right' },
+  stale: { label: '停滞', icon: 'mdi:clock-alert-outline' }
+};
+
+export function reminderSignal(entry: Api.Reminder.Item): string {
+  const prefix = `${entry.item.code} `;
+
+  return entry.title.startsWith(prefix) ? entry.title.slice(prefix.length) : entry.title;
+}
+
+export function openCount(summary: Api.Project.Summary): number {
+  return summary.total - summary.done - summary.wont_do;
+}
+
+/** 工作台只看有未闭环记录的项目：超期优先，其次停滞，再按在办量。 */
+export function attentionProjects(summaries: Api.Project.Summary[]): Api.Project.Summary[] {
+  return [...summaries]
+    .filter(summary => openCount(summary) > 0)
+    .sort(
+      (a, b) =>
+        b.overdue - a.overdue ||
+        b.stale - a.stale ||
+        openCount(b) - openCount(a) ||
+        a.name.localeCompare(b.name, 'zh-Hans-CN')
+    );
+}

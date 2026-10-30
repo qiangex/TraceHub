@@ -1,113 +1,151 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import dayjs from 'dayjs';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { OPEN_STATUSES } from '@/constants/business';
 import { itemChangedBus } from '@/utils/event-bus';
-import { fetchItemList, fetchOverview } from '@/service/api';
-import { useAuthStore } from '@/store/modules/auth';
+import { fetchOverview, fetchProjectSummary, fetchReminders, fetchTrend } from '@/service/api';
+import ActionQueue from './modules/action-queue.vue';
+import ProjectRadar from './modules/project-radar.vue';
+import WorkbenchHero from './modules/workbench-hero.vue';
+import WorkbenchLinks from './modules/workbench-links.vue';
+import type { QueueKind } from './modules/workbench-meta';
+import '@/views/inbox/modules/workbench-theme.css';
 
 /**
- * 待办中心：只回答"我现在该处理什么"。
+ * 今日行动：把散在项目里的需求、整改和待跟进，收束成今天能推进的动作。
  *
- * 顶部三个数字给出量级，下面按三种口径各列一段，链接都指向记录台账并带上筛选参数。
+ * 技术路由仍叫 inbox，菜单权限和外部链接保持稳定；页面只负责"分诊与出发"，
+ * 具体修改仍在台账、看板或详情页完成。
  */
-interface Bucket {
-  key: string;
-  title: string;
-  hint: string;
-  query: Record<string, string>;
-  items: Api.Item.ListItem[];
-}
-
-const authStore = useAuthStore();
-const { loading, startLoading, endLoading } = useLoading();
+const router = useRouter();
 const { bool: formVisible, setTrue: openForm } = useBoolean();
+const { loading, startLoading, endLoading } = useLoading();
+const { loading: scopeLoading, startLoading: startScopeLoading, endLoading: endScopeLoading } = useLoading();
 
+const scope = ref<'mine' | 'all'>('mine');
+const activeKind = ref<QueueKind>('all');
 const overview = ref<Api.Stats.Overview | null>(null);
+const trend = ref<Api.Stats.TrendPoint[]>([]);
+const projectSummaries = ref<Api.Project.Summary[]>([]);
+const reminders = ref<Api.Reminder.List>({
+  summary: { total: 0, overdue: 0, due_today: 0, due_soon: 0, stale: 0 },
+  items: []
+});
 
-const buckets = ref<Bucket[]>([
-  { key: 'overdue', title: '已超期', hint: '过了截止日期还没结束', query: { view: 'overdue' }, items: [] },
-  { key: 'due_today', title: '今日到期', hint: '今天该有结果', query: {}, items: [] },
-  { key: 'mine', title: '我负责的', hint: '指派给我且未闭环', query: { view: 'mine' }, items: [] }
-]);
+const scopeLabel = computed(() => (scope.value === 'mine' ? '我负责的' : '全部同事'));
+const todayLabel = computed(() => {
+  const today = dayjs();
+  const weekday = ['日', '一', '二', '三', '四', '五', '六'][today.day()];
 
-const metrics = computed(() => [
-  { label: '未闭环', value: overview.value?.open_total ?? 0, tone: 'primary' as const },
-  { label: '已超期', value: overview.value?.overdue ?? 0, tone: 'danger' as const },
-  { label: '今日到期', value: overview.value?.due_today ?? 0, tone: 'primary' as const }
-]);
+  return `${today.format('M 月 D 日')} · 周${weekday}`;
+});
 
-const isEmpty = computed(() => buckets.value.every(bucket => bucket.items.length === 0));
+const ledgerLink = computed(() => ({
+  name: 'records_ledger',
+  query: { status: OPEN_STATUSES }
+}));
+
+async function loadReminders() {
+  const { data } = await fetchReminders(scope.value);
+
+  if (data) reminders.value = data;
+}
 
 async function load() {
   startLoading();
   try {
-    const today = dayjs().format('YYYY-MM-DD');
-    const [overviewRes, overdueRes, dueTodayRes, mineRes] = await Promise.all([
+    const [overviewRes, reminderRes, trendRes, projectRes] = await Promise.all([
       fetchOverview(),
-      fetchItemList({ overdue_only: true, pageSize: 6, sort: 'due_date' }),
-      fetchItemList({ due_before: today, due_after: today, pageSize: 6, sort: 'due_date' }),
-      fetchItemList({
-        assignee_id: Number(authStore.userInfo.userId) || null,
-        status: OPEN_STATUSES,
-        pageSize: 6,
-        sort: '-last_activity_at'
-      })
+      fetchReminders(scope.value),
+      fetchTrend(7),
+      fetchProjectSummary()
     ]);
 
     overview.value = overviewRes.data;
-    buckets.value[0].items = overdueRes.data?.items ?? [];
-    buckets.value[1].items = dueTodayRes.data?.items ?? [];
-    buckets.value[2].items = mineRes.data?.items ?? [];
-    // 今日到期的"查看全部"要带上具体日期，链接在渲染时才拼
-    buckets.value[1].query = { due_after: today, due_before: today };
+    if (reminderRes.data) reminders.value = reminderRes.data;
+    trend.value = trendRes.data ?? [];
+    projectSummaries.value = projectRes.data ?? [];
   } finally {
     endLoading();
   }
 }
 
+async function changeScope(value: 'mine' | 'all') {
+  if (scope.value === value) return;
+
+  scope.value = value;
+  startScopeLoading();
+  try {
+    await loadReminders();
+  } finally {
+    endScopeLoading();
+  }
+}
+
+function focusQueue() {
+  document.getElementById('workbench-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function openItem(item: Api.Item.ListItem) {
+  router.push({ name: 'item', params: { id: item.id } });
+}
+
 onMounted(load);
 itemChangedBus.on(load);
+onUnmounted(() => itemChangedBus.off(load));
 </script>
 
 <template>
-  <div class="flex flex-col">
+  <div class="th-workbench flex flex-col gap-14px">
     <PageHeader>
+      <template #left>
+        <NRadioGroup :value="scope" size="small" @update:value="changeScope">
+          <NRadioButton value="mine">我的关注</NRadioButton>
+          <NRadioButton value="all">全部关注</NRadioButton>
+        </NRadioGroup>
+        <span class="text-11px text-muted">{{ todayLabel }} · {{ scopeLabel }}</span>
+        <NSpin v-if="scopeLoading" :size="12" />
+      </template>
+
       <template #actions>
-        <NButton type="primary" @click="openForm">
+        <NButton size="small" secondary @click="router.push(ledgerLink)">
+          <template #icon><SvgIcon icon="mdi:notebook-edit-outline" /></template>
+          记录台账
+        </NButton>
+        <NButton size="small" type="primary" @click="openForm">
           <template #icon><SvgIcon icon="mdi:plus" /></template>
           新建记录
         </NButton>
       </template>
     </PageHeader>
 
-    <div class="grid gap-16px sm:grid-cols-3">
-      <MetricCard
-        v-for="metric in metrics"
-        :key="metric.label"
-        :label="metric.label"
-        :value="metric.value"
-        :tone="metric.tone"
-      />
-    </div>
-
     <NSpin :show="loading">
-      <NEmpty v-if="isEmpty && !loading" class="py-80px" description="暂时没有需要处理的记录" />
+      <div class="flex flex-col gap-14px">
+        <WorkbenchHero
+          :summary="reminders.summary"
+          :overview="overview"
+          :trend="trend"
+          :scope-label="scopeLabel"
+          @focus-queue="focusQueue"
+        />
 
-      <div v-else class="mt-16px flex flex-col gap-16px">
-        <section v-for="bucket in buckets" :key="bucket.key" class="card overflow-hidden">
-          <header class="flex items-baseline gap-10px border-b border-line px-20px py-14px">
-            <h3 class="m-0 text-15px font-600 text-ink">{{ bucket.title }}</h3>
-            <span class="text-12px text-muted">{{ bucket.hint }}</span>
-            <RouterLink class="ml-auto text-12px" :to="{ name: 'records_ledger', query: bucket.query }">查看全部</RouterLink>
-          </header>
+        <div class="workbench-grid">
+          <ActionQueue
+            v-model:active-kind="activeKind"
+            :items="reminders.items"
+            :summary="reminders.summary"
+            :loading="scopeLoading"
+            :scope-label="scopeLabel"
+            @open="openItem"
+          />
 
-          <p v-if="!bucket.items.length" class="m-0 py-16px text-center text-12px text-muted">没有</p>
-          <div v-else class="py-6px">
-            <ItemRow v-for="item in bucket.items" :key="item.id" :item="item" />
-          </div>
-        </section>
+          <aside class="workbench-side">
+            <ProjectRadar :summaries="projectSummaries" />
+            <WorkbenchLinks />
+          </aside>
+        </div>
       </div>
     </NSpin>
 
@@ -115,4 +153,35 @@ itemChangedBus.on(load);
   </div>
 </template>
 
-<style scoped></style>
+<style scoped>
+.workbench-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(280px, 0.82fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.workbench-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (max-width: 980px) {
+  .workbench-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .workbench-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.72fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .workbench-side {
+    display: flex;
+  }
+}
+</style>

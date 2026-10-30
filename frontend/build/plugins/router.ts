@@ -9,13 +9,13 @@ import ElegantVueRouter from '@elegant-router/vue/vite';
  * 但"图标 / 排序 / 是否显示在菜单里"这类信息框架推不出来，在这里集中声明。
  * 新增页面时：先建 src/views/<路由名>/index.vue，再补一张表里的条目。
  *
- * 顺序按实际工作流排：入口（待办）→ 记录（收集整理）→ 汇总（上报）→ 系统管理。
+ * 顺序按实际工作流排：入口（今日行动）→ 记录（收集整理）→ 汇总（上报）→ 系统管理。
  * 目录即分组：`views/records/ledger/index.vue` 得到路由名 `records_ledger`，
  * 分组目录（records / summary / system 本身）不放 index.vue，只作为父菜单。
  */
 const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
-  // 入口：进来先看待办
-  inbox: { icon: 'mdi:clipboard-text-clock-outline', order: 1 },
+  // 入口：进来先分诊今天要推进的记录
+  inbox: { icon: 'mdi:timeline-clock-outline', order: 1 },
 
   // 记录：收集与整理
   records: { icon: 'mdi:archive-arrow-down-outline', order: 2 },

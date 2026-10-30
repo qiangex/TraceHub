@@ -71,7 +71,7 @@ export const generatedRoutes: GeneratedRoute[] = [
     meta: {
       title: 'inbox',
       i18nKey: 'route.inbox',
-      icon: 'mdi:clipboard-text-clock-outline',
+      icon: 'mdi:timeline-clock-outline',
       order: 1,
       menuKey: 'inbox'
     }
