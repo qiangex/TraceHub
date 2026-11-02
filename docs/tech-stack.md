@@ -121,10 +121,14 @@
 | 认证 | JWT + 角色字段（或 fastapi-users） | 台账的权限需求本身很轻 |
 | 数据库 | PostgreSQL 16 | JSONB 存 AI 解析结果与扩展字段 |
 | 向量 | pgvector | 先用 PG 扩展，不要过早引入独立向量库 |
-| 缓存 / 队列 | Redis + arq（或 Dramatiq） | 定时周报、批量打标、webhook 削峰 |
-| 中文检索 | 第一版 PG 全文 + pg_jieba；量大换 Meilisearch 或 OpenSearch | |
+| 后台任务 | PostgreSQL `SKIP LOCKED` + 租约/心跳 | 资料转换、OCR、索引和版本识别；当前单机规模不额外引入 Redis |
+| 中文检索 | PostgreSQL `pg_trgm` 关键词召回 + pgvector 语义召回，按 RRF 融合；量大再评估 Meilisearch / OpenSearch | |
 | 大模型接入 | LiteLLM 或 OpenAI 兼容 SDK | 统一网关，换模型不改业务代码 |
-| OCR | PaddleOCR | |
+| Embedding | fastembed + BAAI/bge-small-zh-v1.5 | 本地 CPU 可运行，512 维，和 pgvector 同库 |
+| OCR | OCRmyPDF + Tesseract（`chi_sim+eng`），通过 `library_ocr` 适配层调用 | 扫描 PDF 和 Word / Excel 内嵌图片；复杂表格/手写可替换为 PaddleOCR，不改资料主流程 |
+| Office 转换 | LibreOffice headless | `.doc/.docx/.xls/.xlsx` 转 PDF 或中间格式，只在资料 Worker 中安装 |
+| PDF 解析 | pypdf | 正文抽取、页数读取和 OCR 前文本判断 |
+| PDF 预览 | PDF.js | 前端页码、缩放、适应宽度和指定初始页 |
 | ASR | FunASR | |
 | 暴露给 AI 工具 | 官方 MCP SDK，把 TraceHub 做成 MCP Server | 让其他 AI 工具直接读写 |
 | 前端 | Vue 3 + Vite + TS + Naive UI + UnoCSS，**直接以 SoybeanAdmin v2.3.0（MIT）为底座** | 前端不受后端语言影响；表格与看板需求以台账为主，Naive UI 全 TS 类型、主题覆盖更完整。底座自带多标签页 / 主题抽屉 / 目录即路由 / 请求层 / 国际化，省掉一整套自建脚手架，且业务页面能收在 `src/views/` 里，将来跟底座升级冲突面小 |
@@ -132,17 +136,18 @@
 
 ## 6. 一个诚实的补充说明
 
-本次评估没有参照你其他项目的技术栈。唯一带"你已有资产"色彩的是 OCR 和 ASR 的具体库选择（PaddleOCR / FunASR）—— 那是在**已经决定用 Python 之后**的库选型，属于降低实施成本的细节，不参与语言决策。
+本次评估没有参照你其他项目的技术栈。OCR 最终落在 OCRmyPDF + Tesseract，是出于部署成本、
+中文打印体资料覆盖面和与现有 PDF 流程的契合度；没有把 PaddleOCR 作为默认依赖。
+ASR 仍只是未来方向，选型没有进入当前实现。
 
 熟悉度真正的用途是：**在 A 和 B 之间摇摆不下时，它可以当并列第一时的决胜项。**而不是用来把 C 抬到不该有的位置。
 
-## 7. 待确认的一个问题
+## 7. OCR / ASR 的落地结论
 
-**截图 OCR 和语音转文字，将来要不要做？**
-
-- 要做 → 选 A，没有悬念
-- 不做，AI 只调云端 API → A 和 B 都可，选 B 部署更简单
-- 暂时不确定 → 选 A，它对两种未来都不设限
+**截图和扫描 PDF 的 OCR 已经确定要做，并且已经落地。** 因此 Python FastAPI 的选择成立；
+OCR 先采用 OCRmyPDF + Tesseract，先覆盖打印体中文、英文和扫描 PDF，再根据真实资料验收集
+决定是否补 PaddleOCR 或云 OCR。语音转文字仍未进入当前范围；如果以后要做，Python 生态仍然
+不需要更换主架构。
 
 ## 8. 已经在跑的版本与这份方案的差异
 
@@ -150,9 +155,12 @@
 
 | 这份方案 | 实际实现 | 原因 |
 | --- | --- | --- |
-| PostgreSQL 16 + pgvector | **开发与生产同一套**，容器编排见 `docker-compose.yml`（`pgvector/pgvector:pg16`，宿主端口 55432） | 只有一个库、一份备份、一种方言，避免"开发能跑、上线才发现方言差异"；向量能力在同库内，不额外引组件 |
-| Redis + arq 队列 | 还没引入 | 定时周报用 `python -m app.weekly_report` + 系统 cron，不需要常驻调度进程；等出现真正的后台任务（批量打标、webhook 削峰）再上 |
-| 中文检索 PG 全文 / pg_jieba | 数据库 LIKE + 索引，接口层收敛在 `search_service` | 数据量还小，换引擎只改一个文件 |
+| PostgreSQL 16 + pgvector | **开发与生产同一套**，容器编排见 `docker-compose.yml`（`pgvector/pgvector:pg16`，宿主端口 55432） | 只有一个库、一份备份、一种方言；资料向量、任务和业务数据同库，不额外引组件 |
+| Redis + arq 队列 | 未引入；资料库使用 PostgreSQL `SKIP LOCKED` 任务队列 | 当前任务量和单机部署不需要额外队列；任务带租约、心跳、重试和失败落库，规模上来再换 |
+| 中文检索 PG 全文 / pg_jieba | `pg_trgm` + `pgvector` 混合检索，接口收在 `library_search` | 关键词保留编号、文件名、错误码的精确召回，语义检索补同义表达；量大再评估独立检索引擎 |
+| OCR PaddleOCR | OCRmyPDF + Tesseract（中文简体和英文），Word / Excel 内嵌图片单独识别 | 先覆盖打印体和扫描件，减少 Worker 镜像体积；复杂表格或手写若验收不达标，再通过 `library_ocr` 适配层评估 PaddleOCR |
+| Office/PDF 预览 | LibreOffice + PDF.js；`.xls/.xlsx` 使用表格网格预览，Markdown / TXT 直接渲染 | 不依赖浏览器插件；转换、OCR 和前端渲染职责分开 |
+| Worker 隔离 | 独立镜像 + 清空 Linux capabilities + 禁止提权 + CPU/内存/PID/`tmpfs` 限制 | LibreOffice 处理不可信文件，不能和 Web API 共用进程边界 |
 | Element Plus | Naive UI | 见上表 |
 | 自建前端脚手架 | **直接用 SoybeanAdmin v2.3.0 当底座**，业务页面重写进 `src/views/` | 自己搭壳的结果是"布局只有一种、标签页关不掉、主题改不动"；底座这些是现成的，且样式与目录都有既定规则，不需要每次重新发明 |
 | 自建样式体系 | UnoCSS（底座自带），语义色变量集中在 `src/styles/css/global.css` | 与底座的 Naive UI 主题体系同源，改色只动一处 |

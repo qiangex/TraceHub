@@ -4,12 +4,13 @@ from datetime import date
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import status as http_status
 from fastapi.responses import Response
 
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access
+from app.core.permissions import has_any_menu_access
 from app.models import User
 from app.schemas.common import Page
 from app.schemas.worklog import (
@@ -19,7 +20,7 @@ from app.schemas.worklog import (
     WorklogSummaryOut,
     WorklogUpdate,
 )
-from app.services import worklog_service
+from app.services import library_service, worklog_service
 from app.services.worklog_service import WorklogFilters
 
 router = APIRouter(prefix="/worklogs", tags=["工时"])
@@ -33,6 +34,7 @@ WORKLOG_READ_MENUS = (
     "inbox",
 )
 WORKLOG_WRITE_MENUS = ("summary_worklogs", "records_ledger", "records_board", "inbox")
+WORKLOG_ITEM_READ_MENUS = (*WORKLOG_READ_MENUS, "records_library")
 
 
 def worklog_filters(
@@ -64,17 +66,25 @@ PageSizeParam = Annotated[int, Query(ge=1, le=200, alias="pageSize")]
 @router.get("", response_model=Page[WorklogOut], summary="报工明细")
 def list_worklogs(
     db: DbSession,
-    user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
+    user: Annotated[User, Depends(require_menu_access(*WORKLOG_ITEM_READ_MENUS))],
     filters: FiltersDep,
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
 ):
+    data_scope = resolve_data_scope(db, user)
+    if not has_any_menu_access(db, user, WORKLOG_READ_MENUS):
+        if filters.item_id is None:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="资料库读者只能查看关联记录的工时",
+            )
+        library_service.get_linked_item(db, filters.item_id, data_scope)
     worklogs, total = worklog_service.list_worklogs(
         db,
         filters,
         page=page,
         page_size=page_size,
-        data_scope=resolve_data_scope(db, user),
+        data_scope=data_scope,
     )
     return Page[WorklogOut](
         items=[WorklogOut.model_validate(worklog) for worklog in worklogs],

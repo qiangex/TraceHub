@@ -28,6 +28,7 @@ from app.models.enums import (
 from app.services.ai.prompt import truncate
 from app.services.ai.provider import chat, llm_available
 from app.services.item_service import ItemFilters, list_items
+from app.services.library_search import DocumentHitData, search_documents
 
 OPEN_STATUSES = [status for status in ItemStatus if status not in CLOSED_STATUSES]
 
@@ -226,21 +227,56 @@ def _describe(item: Item) -> str:
     return f"{item.code} {item.title}（{_detail(item)}）"
 
 
-def _rule_answer(parsed: ParsedQuery, items: list[Item], total: int) -> str:
-    if total == 0:
+def _rule_answer(
+    parsed: ParsedQuery,
+    items: list[Item],
+    total: int,
+    documents: list[DocumentHitData],
+) -> str:
+    if total == 0 and not documents:
         scope = "、".join(parsed.conditions) or "全部记录"
-        return f"按「{scope}」没有查到匹配的记录。"
+        return f"按「{scope}」没有查到匹配的记录或资料。"
 
-    status_counts: dict[str, int] = {}
-    for item in items:
-        label = ITEM_STATUS_LABELS.get(item.status, item.status)
-        status_counts[label] = status_counts.get(label, 0) + 1
-    breakdown = "、".join(f"{label} {count} 条" for label, count in status_counts.items())
+    parts: list[str] = []
+    if total:
+        status_counts: dict[str, int] = {}
+        for item in items:
+            label = ITEM_STATUS_LABELS.get(item.status, item.status)
+            status_counts[label] = status_counts.get(label, 0) + 1
+        breakdown = "、".join(f"{label} {count} 条" for label, count in status_counts.items())
+        listing = "\n".join(f"- {_describe(item)}" for item in items[:5])
+        more = f"\n（另有 {total - 5} 条未列出）" if total > 5 else ""
+        parts.append(f"查到 {total} 条记录，其中 {breakdown}。\n{listing}{more}")
 
-    head = f"查到 {total} 条记录，其中 {breakdown}。"
-    listing = "\n".join(f"- {_describe(item)}" for item in items[:5])
-    more = f"\n（另有 {total - 5} 条未列出）" if total > 5 else ""
-    return f"{head}\n{listing}{more}"
+    if documents:
+        document_lines = "\n".join(f"- {_describe_document(hit)}" for hit in documents[:5])
+        more = f"\n（另有 {len(documents) - 5} 份未列出）" if len(documents) > 5 else ""
+        parts.append(f"资料库命中 {len(documents)} 份资料：\n{document_lines}{more}")
+
+    return "\n\n".join(parts)
+
+
+def _describe_document(hit: DocumentHitData) -> str:
+    locator = _locator_text(hit.locator)
+    suffix = f"，位置：{locator}" if locator else ""
+    snippet = f"\n  摘要：{hit.snippet}" if hit.snippet else ""
+    return f"「{hit.document.title}」V{hit.version.version_no}{suffix}{snippet}"
+
+
+def _locator_text(locator: dict | None) -> str:
+    if not locator:
+        return ""
+    if locator.get("page"):
+        return f"第 {locator['page']} 页"
+    if locator.get("sheet"):
+        row_from = locator.get("row_from")
+        row_to = locator.get("row_to")
+        if row_from and row_to:
+            return f"{locator['sheet']} 第 {row_from}-{row_to} 行"
+        return str(locator["sheet"])
+    if locator.get("section"):
+        return f"章节：{locator['section']}"
+    return ""
 
 
 def answer(
@@ -248,6 +284,7 @@ def answer(
     question: str,
     limit: int = 10,
     use_llm: bool = True,
+    include_history: bool = False,
     data_scope: DataScope | None = None,
     user_id: int | None = None,
 ) -> dict:
@@ -259,16 +296,36 @@ def answer(
         page_size=limit,
         data_scope=data_scope,
     )
+    documents = search_documents(
+        db,
+        _strip_particles(question) or question,
+        limit=min(limit, 10),
+        data_scope=data_scope,
+        project_id=parsed.filters.project_id,
+        include_history=include_history,
+    )
 
     source = "rule"
-    text = _rule_answer(parsed, items, total)
+    text = _rule_answer(parsed, items, total, documents)
+    conditions = [*parsed.conditions]
+    if include_history:
+        conditions.append("资料检索包含历史版本")
 
-    if use_llm and llm_available(db) and items:
-        context = truncate("\n".join(f"{item.code} | {item.title} | {_detail(item)}" for item in items), 60_000)
+    if use_llm and llm_available(db) and (items or documents):
+        record_context = "\n".join(f"{item.code} | {item.title} | {_detail(item)}" for item in items)
+        document_context = "\n".join(
+            f"{hit.document.title} | V{hit.version.version_no} | "
+            f"{_locator_text(hit.locator) or '未定位'} | {hit.snippet or ''}"
+            for hit in documents
+        )
+        context = truncate(
+            f"【记录】\n{record_context or '无'}\n\n【资料】\n{document_context or '无'}",
+            60_000,
+        )
         prompt = (
             f"用户的问题：{question}\n"
-            f"系统解析出的筛选条件：{'、'.join(parsed.conditions) or '无'}\n"
-            f"命中 {total} 条记录，其中前 {len(items)} 条如下：\n{context}"
+            f"系统解析出的筛选条件：{'、'.join(conditions) or '无'}\n"
+            f"命中 {total} 条记录、{len(documents)} 份资料。以下是可引用的上下文：\n{context}"
         )
         reply = chat(
             QA_SYSTEM_PROMPT,
@@ -285,9 +342,11 @@ def answer(
         "question": question,
         "answer": text,
         "source": source,
-        "conditions": parsed.conditions,
+        "conditions": conditions,
         "total": total,
         "items": items,
+        "documents": documents,
+        "document_total": len(documents),
         "query": _as_query(parsed.filters),
     }
 

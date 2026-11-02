@@ -92,6 +92,12 @@ class Item(Base, TimestampMixin):
         order_by="UpdateLog.occurred_at.desc()",
     )
     attachments = relationship("Attachment", back_populates="item", cascade="all, delete-orphan", passive_deletes=True)
+    library_links = relationship(
+        "LibraryItemLink",
+        back_populates="item",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
     worklogs = relationship(
         "Worklog",
         back_populates="item",

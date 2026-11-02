@@ -18,7 +18,7 @@ from app.core.data_scope import (
 from app.core.time import local_today
 from app.db.base import utcnow
 from app.models import Dept, Item, ItemStatus, LogKind, Priority, Project, Tag, UpdateLog, User
-from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, PRIORITY_LABELS
+from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS, PRIORITY_LABELS
 from app.schemas.item import ItemBatchRequest, ItemCreate, ItemUpdate
 from app.services import attachment_service, ticket_sync
 
@@ -280,6 +280,120 @@ def _field_names(fields: list[str]) -> list[str]:
     return [FIELD_LABELS.get(name, name) for name in fields]
 
 
+AUDIT_TEXT_LIMIT = 200
+
+
+@dataclass
+class _AuditLookups:
+    """字段变更展示所需的关联名称，按本次变更涉及的 ID 一次取回。"""
+
+    projects: dict[int, str] = field(default_factory=dict)
+    users: dict[int, str] = field(default_factory=dict)
+    depts: dict[int, str] = field(default_factory=dict)
+
+
+def _collect_audit_references(
+    changes: list[tuple[str, object, object]],
+) -> tuple[set[int], set[int], set[int]]:
+    """收集变更前后引用到的项目、人员、部门 ID。"""
+    project_ids: set[int] = set()
+    user_ids: set[int] = set()
+    dept_ids: set[int] = set()
+
+    for field_name, before, after in changes:
+        for value in (before, after):
+            if not isinstance(value, int):
+                continue
+            if field_name == "project_id":
+                project_ids.add(value)
+            elif field_name in {"assignee_id", "reporter_id"}:
+                user_ids.add(value)
+            elif field_name == "dept_id":
+                dept_ids.add(value)
+
+    return project_ids, user_ids, dept_ids
+
+
+def _load_audit_lookups(
+    db: Session,
+    project_ids: set[int],
+    user_ids: set[int],
+    dept_ids: set[int],
+) -> _AuditLookups:
+    """批量加载审计文本需要的名称，避免每个字段单独 db.get。"""
+    return _AuditLookups(
+        projects=(
+            dict(db.execute(select(Project.id, Project.name).where(Project.id.in_(project_ids))).all())
+            if project_ids
+            else {}
+        ),
+        users=(
+            dict(db.execute(select(User.id, User.display_name).where(User.id.in_(user_ids))).all())
+            if user_ids
+            else {}
+        ),
+        depts=(
+            dict(db.execute(select(Dept.id, Dept.dept_name).where(Dept.id.in_(dept_ids))).all())
+            if dept_ids
+            else {}
+        ),
+    )
+
+
+def _audit_value(field_name: str, value: object, lookups: _AuditLookups) -> tuple[str | None, bool]:
+    """把字段值转成时间线可读的文本；长文本只保留开头，避免审计日志无限增长。"""
+    if value is None or value == "" or value == []:
+        return None, False
+    if field_name == "project_id":
+        project_name = lookups.projects.get(value) if isinstance(value, int) else None
+        return (project_name or f"#{value}"), False
+    if field_name in {"assignee_id", "reporter_id"}:
+        user_name = lookups.users.get(value) if isinstance(value, int) else None
+        return (user_name or f"#{value}"), False
+    if field_name == "dept_id":
+        dept_name = lookups.depts.get(value) if isinstance(value, int) else None
+        return (dept_name or f"#{value}"), False
+    if field_name == "status":
+        return ITEM_STATUS_LABELS.get(value, str(value)), False
+    if field_name == "type":
+        return ITEM_TYPE_LABELS.get(value, str(value)), False
+    if field_name == "priority":
+        return PRIORITY_LABELS.get(value, str(value)), False
+    if field_name == "due_date":
+        return value.isoformat() if hasattr(value, "isoformat") else str(value), False
+    if field_name == "estimated_days":
+        return f"{float(value):g}", False
+    if field_name == "tags":
+        names = [tag.name if hasattr(tag, "name") else str(tag) for tag in value]
+        text = "、".join(names)
+    else:
+        text = str(value)
+    if len(text) > AUDIT_TEXT_LIMIT:
+        return text[:AUDIT_TEXT_LIMIT] + "…", True
+    return text, False
+
+
+def _append_audit_change(
+    lookups: _AuditLookups,
+    details: list[dict],
+    field_name: str,
+    before: object,
+    after: object,
+) -> None:
+    """记录一个字段的旧值和新值；字段名同时保留中文标签，前端不用再维护一份映射。"""
+    old_value, old_truncated = _audit_value(field_name, before, lookups)
+    new_value, new_truncated = _audit_value(field_name, after, lookups)
+    details.append(
+        {
+            "field": field_name,
+            "label": FIELD_LABELS.get(field_name, field_name),
+            "from": old_value,
+            "to": new_value,
+            "truncated": old_truncated or new_truncated,
+        }
+    )
+
+
 def _notify_external(db: Session, item: Item, event: str) -> None:
     """状态变化推给外部工单系统。没绑外部编号或没配同步地址时是空操作。"""
     ticket_sync.notify(db, item, event=event)
@@ -293,6 +407,7 @@ def update_item(
     data_scope: DataScope | None = None,
 ) -> Item:
     changes: list[str] = []
+    details: list[dict] = []
     data = payload.model_dump(exclude_unset=True, exclude={"tag_ids", "status"})
 
     project = None
@@ -307,17 +422,30 @@ def update_item(
     elif project is not None:
         data["dept_id"] = _validate_dept_id(db, project.dept_id, actor, data_scope)
 
-    for field_name in TRACKED_FIELDS:
-        if field_name in data and getattr(item, field_name) != data[field_name]:
-            changes.append(field_name)
-            setattr(item, field_name, data[field_name])
+    field_changes = [
+        (field_name, getattr(item, field_name), data[field_name])
+        for field_name in TRACKED_FIELDS
+        if field_name in data and getattr(item, field_name) != data[field_name]
+    ]
+    project_ids, user_ids, dept_ids = _collect_audit_references(field_changes)
+    lookups = _load_audit_lookups(db, project_ids, user_ids, dept_ids)
+    for field_name, before, after in field_changes:
+        changes.append(field_name)
+        _append_audit_change(lookups, details, field_name, before, after)
+        setattr(item, field_name, after)
 
     if payload.tag_ids is not None:
-        item.tags = _resolve_tags(db, payload.tag_ids)
-        changes.append("tags")
+        tags = _resolve_tags(db, payload.tag_ids)
+        old_tags = [tag.name for tag in item.tags]
+        new_tags = [tag.name for tag in tags]
+        if set(old_tags) != set(new_tags):
+            item.tags = tags
+            changes.append("tags")
+            _append_audit_change(lookups, details, "tags", old_tags, new_tags)
 
     if payload.status is not None and payload.status != item.status:
         changes.append("status")
+        _append_audit_change(lookups, details, "status", item.status, payload.status)
         _apply_status(item, payload.status)
 
     if changes:
@@ -328,7 +456,7 @@ def update_item(
                 author_id=actor.id,
                 kind=LogKind.FIELD_CHANGE,
                 body=f"更新了字段：{', '.join(_field_names(changes))}",
-                meta={"fields": changes},
+                meta={"fields": changes, "changes": details},
                 occurred_at=item.last_activity_at,
             )
         )
@@ -379,13 +507,30 @@ def batch_update(
     )
     missing = sorted(set(unique_ids) - {item.id for item in found})
 
+    audit_candidates: list[tuple[str, object, object]] = []
+    for item in found:
+        if project is not None:
+            if item.project_id != payload.project_id:
+                audit_candidates.append(("project_id", item.project_id, payload.project_id))
+            if project_dept_id is not None and item.dept_id != project_dept_id:
+                audit_candidates.append(("dept_id", item.dept_id, project_dept_id))
+        if payload.clear_assignee and item.assignee_id is not None:
+            audit_candidates.append(("assignee_id", item.assignee_id, None))
+        elif payload.assignee_id is not None and item.assignee_id != payload.assignee_id:
+            audit_candidates.append(("assignee_id", item.assignee_id, payload.assignee_id))
+    project_ids, user_ids, dept_ids = _collect_audit_references(audit_candidates)
+    lookups = _load_audit_lookups(db, project_ids, user_ids, dept_ids)
+
     now = utcnow()
     updated = 0
     touched: list[Item] = []
     for item in found:
         changes: list[str] = []
+        details: list[dict] = []
+        tags_before = [tag.name for tag in item.tags]
 
         if payload.status is not None and payload.status != item.status:
+            _append_audit_change(lookups, details, "status", item.status, payload.status)
             _apply_status(item, payload.status)
             changes.append("status")
             status_changed = True
@@ -394,16 +539,20 @@ def batch_update(
 
         if project is not None:
             if item.project_id != payload.project_id:
+                _append_audit_change(lookups, details, "project_id", item.project_id, payload.project_id)
                 item.project_id = payload.project_id
                 changes.append("project_id")
             if project_dept_id is not None and item.dept_id != project_dept_id:
+                _append_audit_change(lookups, details, "dept_id", item.dept_id, project_dept_id)
                 item.dept_id = project_dept_id
                 changes.append("dept_id")
 
         if payload.clear_assignee and item.assignee_id is not None:
+            _append_audit_change(lookups, details, "assignee_id", item.assignee_id, None)
             item.assignee_id = None
             changes.append("assignee_id")
         elif payload.assignee_id is not None and item.assignee_id != payload.assignee_id:
+            _append_audit_change(lookups, details, "assignee_id", item.assignee_id, payload.assignee_id)
             item.assignee_id = payload.assignee_id
             changes.append("assignee_id")
 
@@ -424,6 +573,9 @@ def batch_update(
         if not changes:
             continue
 
+        if "tags" in changes:
+            _append_audit_change(lookups, details, "tags", tags_before, [tag.name for tag in item.tags])
+
         item.last_activity_at = now
         if status_changed:
             touched.append(item)
@@ -433,7 +585,11 @@ def batch_update(
                 author_id=actor.id,
                 kind=LogKind.FIELD_CHANGE,
                 body=f"批量更新了字段：{', '.join(_field_names(list(dict.fromkeys(changes))))}",
-                meta={"fields": list(dict.fromkeys(changes)), "batch": True},
+                meta={
+                    "fields": list(dict.fromkeys(changes)),
+                    "changes": details,
+                    "batch": True,
+                },
                 occurred_at=now,
             )
         )

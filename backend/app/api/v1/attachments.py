@@ -8,28 +8,33 @@ from fastapi.responses import FileResponse
 
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access
+from app.core.permissions import has_any_menu_access
 from app.models import Attachment, User
 from app.schemas.common import Message
 from app.schemas.item import AttachmentOut
-from app.services import attachment_service, item_service
+from app.services import attachment_service, item_service, library_service
 
 router = APIRouter(tags=["附件"])
 
 RECORD_READ_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "summary_worklogs")
+RECORD_DETAIL_READ_MENUS = (*RECORD_READ_MENUS, "records_library")
 RECORD_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
+
+
+def _get_readable_item(db: DbSession, user: User, item_id: int):
+    data_scope = resolve_data_scope(db, user)
+    if has_any_menu_access(db, user, RECORD_READ_MENUS):
+        return item_service.get_item(db, item_id, data_scope=data_scope)
+    return library_service.get_linked_item(db, item_id, data_scope)
 
 
 @router.get("/items/{item_id}/attachments", response_model=list[AttachmentOut], summary="附件列表")
 def list_attachments(
     item_id: int,
     db: DbSession,
-    user: Annotated[User, Depends(require_menu_access(*RECORD_READ_MENUS))],
+    user: Annotated[User, Depends(require_menu_access(*RECORD_DETAIL_READ_MENUS))],
 ):
-    item = item_service.get_item(
-        db,
-        item_id,
-        data_scope=resolve_data_scope(db, user),
-    )
+    item = _get_readable_item(db, user, item_id)
     return [AttachmentOut.model_validate(attachment) for attachment in item.attachments]
 
 
@@ -67,16 +72,12 @@ def upload_attachment(
 def download_attachment(
     attachment_id: int,
     db: DbSession,
-    user: Annotated[User, Depends(require_menu_access(*RECORD_READ_MENUS))],
+    user: Annotated[User, Depends(require_menu_access(*RECORD_DETAIL_READ_MENUS))],
 ) -> FileResponse:
     attachment = db.get(Attachment, attachment_id)
     if attachment is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")
-    item_service.get_item(
-        db,
-        attachment.item_id,
-        data_scope=resolve_data_scope(db, user),
-    )
+    _get_readable_item(db, user, attachment.item_id)
 
     path = attachment_service.storage_root() / attachment.storage_key
     if not path.exists():

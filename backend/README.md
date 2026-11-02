@@ -321,7 +321,12 @@ uv run python -m app.weekly_report --days 30 --out /tmp/report.md
 uv run python -m app.weekly_report --days 7 --project 1 --json
 
 uv run python -m app.workers.digest --days 7                   # 落到 data/reports/（md + json）
+uv run python -m app.weekly_report --days 7 --push              # 生成后推送到 DIGEST_WEBHOOK_URL
 ```
+
+摘要外送是可选的：`DIGEST_WEBHOOK_URL` 为空时命令只在本地产出报表；配置后按
+`DIGEST_WEBHOOK_FORMAT`（`markdown` / `json`）POST，令牌放在 `X-TraceHub-Token`。
+推送失败返回非零退出码，但不影响本地文件生成，适合交给 cron 做失败告警。
 
 用 Docker 起生产环境（在仓库根目录执行）：
 

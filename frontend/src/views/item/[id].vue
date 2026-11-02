@@ -9,11 +9,12 @@ import {
   colorOf,
   labelOf
 } from '@/constants/business';
-import { RECORD_WRITE_MENU_KEYS } from '@/constants/menu-access';
+import { LIBRARY_WRITE_MENU_KEYS, RECORD_WRITE_MENU_KEYS } from '@/constants/menu-access';
 import { useAuth } from '@/hooks/business/auth';
 import { daysFromToday, formatDateTime } from '@/utils/common';
 import { changeItemStatus, deleteItem, fetchItemDetail } from '@/service/api';
 import ItemAttachmentPanel from './modules/item-attachment-panel.vue';
+import ItemLibraryPanel from './modules/item-library-panel.vue';
 import ItemLogPanel from './modules/item-log-panel.vue';
 import ItemWorklogPanel from './modules/item-worklog-panel.vue';
 
@@ -31,6 +32,7 @@ const { bool: formVisible, setTrue: openForm } = useBoolean();
 
 const item = ref<Api.Item.Detail | null>(null);
 const canManageItem = computed(() => hasMenuAccess(RECORD_WRITE_MENU_KEYS));
+const canManageLibraryLinks = computed(() => hasMenuAccess(LIBRARY_WRITE_MENU_KEYS));
 let requestSequence = 0;
 
 const itemId = computed(() => Number(route.params.id));
@@ -277,6 +279,11 @@ onMounted(load);
 
             <div class="record-context-scroll">
               <ItemWorklogPanel :item-id="item.id" :estimated-days="item.estimated_days" @changed="load" />
+              <ItemLibraryPanel
+                :item-id="item.id"
+                :can-manage="canManageLibraryLinks"
+                @changed="load"
+              />
               <ItemAttachmentPanel :item-id="item.id" :attachments="item.attachments" @changed="load" />
             </div>
           </section>

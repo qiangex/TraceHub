@@ -48,6 +48,15 @@ class TestBatchUpdate:
             assert detail["status"] == "in_progress"
             assert detail["logs"][0]["kind"] == "field_change"
             assert detail["logs"][0]["meta"]["batch"] is True
+            assert detail["logs"][0]["meta"]["changes"] == [
+                {
+                    "field": "status",
+                    "label": "状态",
+                    "from": "待处理",
+                    "to": "处理中",
+                    "truncated": False,
+                }
+            ]
 
     def test_batch_assign_and_clear(self, client, auth_headers, admin_user):
         first = create_item(client, auth_headers, title="A")
@@ -70,6 +79,11 @@ class TestBatchUpdate:
         assert cleared.status_code == 200
         detail = client.get(f"/api/v1/items/{first['id']}", headers=auth_headers).json()
         assert detail["assignee"] is None
+        clear_change = next(
+            entry for entry in detail["logs"][0]["meta"]["changes"] if entry["field"] == "assignee_id"
+        )
+        assert clear_change["from"] == admin_user.display_name
+        assert clear_change["to"] is None
 
     def test_batch_change_project(self, client, auth_headers):
         first = create_item(client, auth_headers, title="A")
@@ -89,6 +103,11 @@ class TestBatchUpdate:
             assert detail["project_id"] == project["id"]
             assert detail["dept_id"] == project["dept_id"]
             assert "project_id" in detail["logs"][0]["meta"]["fields"]
+            project_change = next(
+                entry for entry in detail["logs"][0]["meta"]["changes"] if entry["field"] == "project_id"
+            )
+            assert project_change["from"] is None
+            assert project_change["to"] == project["name"]
 
     def test_batch_rejects_unknown_project(self, client, auth_headers):
         item = create_item(client, auth_headers)
@@ -120,6 +139,10 @@ class TestBatchUpdate:
         assert removed.status_code == 200
         detail = client.get(f"/api/v1/items/{item['id']}", headers=auth_headers).json()
         assert detail["tags"] == []
+        tag_change = detail["logs"][0]["meta"]["changes"][0]
+        assert tag_change["field"] == "tags"
+        assert tag_change["from"] == tag["name"]
+        assert tag_change["to"] is None
 
     def test_batch_reports_missing_ids(self, client, auth_headers):
         item = create_item(client, auth_headers)

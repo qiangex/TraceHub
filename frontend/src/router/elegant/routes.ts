@@ -87,8 +87,23 @@ export const generatedRoutes: GeneratedRoute[] = [
       hideInMenu: true,
       activeMenu: 'records_ledger',
       singleTab: true,
-      menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'summary_worklogs'],
+      menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'records_library', 'summary_worklogs'],
       menuKey: 'records_ledger'
+    }
+  },
+  {
+    name: 'library',
+    path: '/library/:id',
+    component: 'layout.base$view.library',
+    props: true,
+    meta: {
+      title: 'library',
+      i18nKey: 'route.library',
+      hideInMenu: true,
+      activeMenu: 'records_library',
+      singleTab: true,
+      menuKeys: ['records_library', 'records_ledger', 'records_search', 'records_board'],
+      menuKey: 'records_library'
     }
   },
   {
@@ -140,6 +155,18 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'records_library',
+        path: '/records/library',
+        component: 'view.records_library',
+        meta: {
+          title: 'records_library',
+          i18nKey: 'route.records_library',
+          menuKey: 'records_library',
+          icon: 'mdi:bookshelf',
+          order: 4
+        }
+      },
+      {
         name: 'records_projects',
         path: '/records/projects',
         component: 'view.records_projects',
@@ -159,7 +186,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'records_search',
           i18nKey: 'route.records_search',
           icon: 'mdi:file-search-outline',
-          order: 4,
+          order: 5,
           menuKey: 'records_search'
         }
       }

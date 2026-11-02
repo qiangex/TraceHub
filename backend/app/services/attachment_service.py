@@ -33,7 +33,7 @@ def create_attachment(
     """写入附件文件；调用方负责时间线文案和最终返回。"""
     if len(content) / 1024 / 1024 > settings.max_upload_mb:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"文件超过 {settings.max_upload_mb}MB 限制",
         )
 

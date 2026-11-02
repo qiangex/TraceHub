@@ -53,6 +53,8 @@ def engine() -> Iterator[Engine]:
     """整个测试会话共用一个引擎；建表从模型来，schema 由测试自己保证。"""
     _ensure_test_database()
     engine = create_engine(TEST_DATABASE_URL, future=True)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield engine

@@ -12,6 +12,7 @@ from app.api.v1 import (
     documents,
     integrations,
     items,
+    library,
     menus,
     projects,
     reminders,
@@ -42,3 +43,4 @@ api_router.include_router(code.router)
 api_router.include_router(integrations.router)
 api_router.include_router(worklogs.router)
 api_router.include_router(documents.router)
+api_router.include_router(library.router)

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { useLoading } from '@sa/hooks';
 import type { InputInst } from 'naive-ui';
 import { askAi } from '@/service/api';
+import QaDocumentItem from './modules/qa-document-item.vue';
 import QaRecordItem from './modules/qa-record-item.vue';
 import RecordDrawer from './modules/record-drawer.vue';
 
@@ -12,7 +13,8 @@ const EXAMPLE_QUESTIONS = [
   '今天到期的记录',
   '有哪些已经超期的',
   '管理员负责的记录',
-  '最近 7 天提的需求'
+  '最近 7 天提的需求',
+  '找接口规范里的权限校验要求'
 ];
 
 const RECENT_SEARCHES_KEY = 'tracehub:ledger-search:recent';
@@ -22,6 +24,7 @@ const router = useRouter();
 const { loading: asking, startLoading, endLoading } = useLoading();
 
 const question = ref('');
+const includeHistory = ref(false);
 const answeredQuestion = ref('');
 const answer = ref<Api.Ai.AskAnswer | null>(null);
 const answerPanel = ref<HTMLElement | null>(null);
@@ -78,7 +81,7 @@ async function ask(text?: string) {
   question.value = value;
   startLoading();
   try {
-    const { data, error } = await askAi(value);
+    const { data, error } = await askAi(value, 10, includeHistory.value);
     if (error) return;
 
     answer.value = data ?? null;
@@ -119,6 +122,14 @@ function openRecord(item: Api.Item.ListItem) {
   recordVisible.value = true;
 }
 
+function openDocument(hit: Api.Library.DocumentHit) {
+  router.push({
+    name: 'library',
+    params: { id: hit.document.id },
+    query: hit.version?.id ? { version: String(hit.version.id) } : {}
+  });
+}
+
 function focusQuestion() {
   questionInput.value?.focus();
 }
@@ -139,6 +150,7 @@ onMounted(loadRecentQuestions);
               <i />
               仅检索系统内数据
             </span>
+            <NCheckbox v-model:checked="includeHistory" size="small">包含资料历史版本</NCheckbox>
           </div>
           <h1>从一个问题开始</h1>
           <p>描述项目、人员、状态或时间，系统会整理答案并列出可核对的记录。</p>
@@ -162,6 +174,7 @@ onMounted(loadRecentQuestions);
             <template #icon><SvgIcon icon="mdi:arrow-left" /></template>
             <span class="qa-back-label">返回</span>
           </NButton>
+          <NCheckbox v-model:checked="includeHistory" size="small">包含资料历史版本</NCheckbox>
         </div>
 
         <div class="qa-command-search">
@@ -254,9 +267,11 @@ onMounted(loadRecentQuestions);
             <span class="qa-result-meta__item">{{ sourceLabel }}</span>
             <span class="qa-result-meta__divider" aria-hidden="true" />
             <span class="qa-result-meta__item">
-              命中
+              记录
               <strong>{{ answer.total }}</strong>
-              条
+              条 · 资料
+              <strong>{{ answer.document_total }}</strong>
+              份
             </span>
             <button v-if="answer.total" type="button" class="qa-ledger-action" @click="viewInLedger">
               <SvgIcon icon="mdi:table-search" />
@@ -265,7 +280,7 @@ onMounted(loadRecentQuestions);
           </div>
         </div>
 
-        <article v-if="answer.items.length" class="qa-answer-sheet">
+        <article v-if="answer.items.length || answer.documents.length" class="qa-answer-sheet">
           <div class="qa-answer__body">
             <MarkdownBlock :source="answer.answer" />
           </div>
@@ -281,8 +296,8 @@ onMounted(loadRecentQuestions);
           </footer>
         </article>
 
-        <div v-if="!answer.items.length" class="qa-result-empty">
-          <p>没有找到匹配记录，可以调整项目、人员、状态或时间后再试。</p>
+        <div v-if="!answer.items.length && !answer.documents.length" class="qa-result-empty">
+          <p>没有找到匹配记录或资料，可以调整项目、人员、状态或时间后再试。</p>
           <button type="button" @click="focusQuestion">
             修改问题
             <SvgIcon icon="mdi:arrow-up" />
@@ -309,6 +324,30 @@ onMounted(loadRecentQuestions);
               :key="item.id"
               :item="item"
               @open="openRecord"
+            />
+          </div>
+        </section>
+
+        <section v-if="answer.documents.length" class="qa-support">
+          <header class="qa-support__head">
+            <div>
+              <span class="qa-result-kicker">
+                <i />
+                支撑资料
+              </span>
+              <h3>可核对的资料与原文</h3>
+            </div>
+            <span class="qa-support__count">
+              <strong>{{ answer.documents.length }}</strong>
+              / {{ answer.document_total }} 份
+            </span>
+          </header>
+          <div class="qa-document-list">
+            <QaDocumentItem
+              v-for="hit in answer.documents"
+              :key="hit.document.id"
+              :hit="hit"
+              @open="openDocument"
             />
           </div>
         </section>

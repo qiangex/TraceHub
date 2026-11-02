@@ -35,12 +35,29 @@ declare namespace Api {
       updated_at: string;
     }
 
+    interface FieldChange {
+      field: string;
+      label: string;
+      from?: string | null;
+      to?: string | null;
+      /** 原值过长时只保留开头，提示用户去详情核对 */
+      truncated?: boolean;
+    }
+
+    interface LogMeta {
+      fields?: string[];
+      changes?: FieldChange[];
+      batch?: boolean;
+      from?: string;
+      to?: string;
+    }
+
     /** 跟进记录。 */
     interface Log {
       id: number;
       kind: LogKind;
       body: string;
-      meta?: Record<string, unknown> | null;
+      meta?: LogMeta | null;
       author?: Api.User.Brief | null;
       occurred_at: string;
     }

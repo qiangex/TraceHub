@@ -16,6 +16,15 @@ from app.models.enums import (
     WorklogKind,
 )
 from app.models.item import Item, item_tags
+from app.models.library import (
+    LibraryDocument,
+    LibraryDocumentChunk,
+    LibraryDocumentEvent,
+    LibraryDocumentVersion,
+    LibraryItemLink,
+    LibraryProcessingJob,
+    LibraryUploadDraft,
+)
 from app.models.menu import Menu
 from app.models.project import Project
 from app.models.role import Role, role_depts, role_menus, user_roles
@@ -35,6 +44,13 @@ __all__ = [
     "Item",
     "ItemStatus",
     "ItemType",
+    "LibraryDocument",
+    "LibraryDocumentChunk",
+    "LibraryDocumentEvent",
+    "LibraryDocumentVersion",
+    "LibraryItemLink",
+    "LibraryProcessingJob",
+    "LibraryUploadDraft",
     "LogKind",
     "Menu",
     "MenuType",

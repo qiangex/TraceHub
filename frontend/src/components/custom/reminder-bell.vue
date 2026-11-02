@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useBoolean } from '@sa/hooks';
+import { useDocumentVisibility, useEventListener, useIntervalFn } from '@vueuse/core';
 import { itemChangedBus } from '@/utils/event-bus';
 import { fetchReminders } from '@/service/api';
 
@@ -22,6 +23,14 @@ const loading = ref(false);
 const onlyMine = ref(true);
 const summary = ref<Api.Reminder.Summary>({ total: 0, overdue: 0, due_today: 0, due_soon: 0, stale: 0 });
 const items = ref<Api.Reminder.Item[]>([]);
+const documentVisibility = useDocumentVisibility();
+
+/** 后台刷新不需要每次都请求：聚焦、切回标签页、轮询共用同一个节流窗口。 */
+const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const REFRESH_MIN_GAP_MS = 30 * 1000;
+let lastLoadedAt = 0;
+let loadSequence = 0;
+let initialLoadDone = false;
 
 const LEVEL_CLASS: Record<string, string> = {
   danger: 'bg-danger-soft text-danger',
@@ -32,17 +41,25 @@ const LEVEL_CLASS: Record<string, string> = {
 const hasAny = computed(() => summary.value.total > 0);
 
 async function load() {
+  const sequence = ++loadSequence;
   loading.value = true;
   try {
     const { data } = await fetchReminders(onlyMine.value ? 'mine' : 'all');
 
-    if (!data) return;
+    if (sequence !== loadSequence || !data) return;
 
     summary.value = data.summary;
     items.value = data.items;
+    lastLoadedAt = Date.now();
   } finally {
-    loading.value = false;
+    if (sequence === loadSequence) loading.value = false;
   }
+}
+
+function refreshIfStale() {
+  if (!initialLoadDone || loading.value) return;
+  if (Date.now() - lastLoadedAt < REFRESH_MIN_GAP_MS) return;
+  void load();
 }
 
 async function toggleScope(value: boolean) {
@@ -55,9 +72,24 @@ function openItem(reminder: Api.Reminder.Item) {
   router.push({ name: 'item', params: { id: reminder.item.id } });
 }
 
-onMounted(load);
+onMounted(async () => {
+  try {
+    await load();
+  } finally {
+    initialLoadDone = true;
+  }
+});
 // 记录有变动就重新算一次，不用等用户手动刷新
 itemChangedBus.on(load);
+// 用户切回窗口或标签页时补一次，避免开着页面却看不到新的超期提醒
+useEventListener(window, 'focus', refreshIfStale);
+watch(documentVisibility, value => {
+  if (value === 'visible') refreshIfStale();
+});
+useIntervalFn(() => {
+  if (documentVisibility.value === 'visible') refreshIfStale();
+}, REFRESH_INTERVAL_MS);
+onUnmounted(() => itemChangedBus.off(load));
 </script>
 
 <template>

@@ -24,10 +24,12 @@ declare module "@elegant-router/types" {
     "iframe-page": "/iframe-page/:url";
     "inbox": "/inbox";
     "item": "/item/:id";
+    "library": "/library/:id";
     "login": "/login/:module(pwd-login)?";
     "records": "/records";
     "records_board": "/records/board";
     "records_ledger": "/records/ledger";
+    "records_library": "/records/library";
     "records_projects": "/records/projects";
     "records_search": "/records/search";
     "repositories": "/repositories";
@@ -84,6 +86,7 @@ declare module "@elegant-router/types" {
     | "iframe-page"
     | "inbox"
     | "item"
+    | "library"
     | "login"
     | "records"
     | "repositories"
@@ -113,8 +116,10 @@ declare module "@elegant-router/types" {
     | "documents"
     | "inbox"
     | "item"
+    | "library"
     | "records_board"
     | "records_ledger"
+    | "records_library"
     | "records_projects"
     | "records_search"
     | "repositories_commits"

@@ -12,18 +12,32 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
+from app.core.config import settings
 from app.db.session import SessionLocal
+from app.services import digest_delivery
 from app.services.ai.reports import render_markdown, weekly_report
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.weekly_report", description="生成周报草稿")
-    parser.add_argument("--days", type=int, default=7, help="统计最近多少天，默认 7")
+    parser.add_argument("--days", type=int, default=settings.digest_default_days, help="统计最近多少天")
     parser.add_argument("--project", type=int, default=None, help="只看某个项目 ID，默认全部")
     parser.add_argument("--json", action="store_true", help="输出 JSON，而不是 Markdown")
     parser.add_argument("--out", type=Path, default=None, help="写入文件，默认打印到标准输出")
+    parser.add_argument(
+        "--push",
+        action="store_true",
+        help="生成后推送到 DIGEST_WEBHOOK_URL；未配置时返回非零退出码",
+    )
+    parser.add_argument(
+        "--push-format",
+        choices=sorted(digest_delivery.SUPPORTED_FORMATS),
+        default=None,
+        help="推送格式，默认读 DIGEST_WEBHOOK_FORMAT",
+    )
     return parser
 
 
@@ -38,6 +52,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"已写入 {args.out}")
     else:
         print(output, end="")
+
+    if args.push:
+        delivered, error = digest_delivery.deliver(report, render_markdown(report), args.push_format)
+        if not delivered:
+            print(f"摘要推送失败：{error}", file=sys.stderr)
+            return 1
+        print("摘要已推送")
     return 0
 
 

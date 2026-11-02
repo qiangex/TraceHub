@@ -1,4 +1,4 @@
-"""统一检索：记录 + 项目 + 标签。"""
+"""统一检索：记录 + 资料 + 项目 + 标签。"""
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.data_scope import DataScope, apply_item_scope, apply_project_scope
 from app.models import Item, Project, Tag
 from app.services.item_service import ItemFilters, list_items
+from app.services.library_search import search_documents
 
 
 def highlight(text: str | None, keyword: str, window: int = 60) -> str | None:
@@ -28,10 +29,16 @@ def search(
     keyword: str,
     limit: int = 20,
     data_scope: DataScope | None = None,
+    *,
+    project_id: int | None = None,
+    category: str | None = None,
+    extension: str | None = None,
+    uploader_id: int | None = None,
+    include_history: bool = False,
 ) -> dict:
     keyword = keyword.strip()
     if not keyword:
-        return {"items": [], "projects": [], "tags": [], "total": 0}
+        return {"items": [], "documents": [], "projects": [], "tags": [], "total": 0, "document_total": 0}
 
     item_filters = ItemFilters(q=keyword, sort="-last_activity_at")
     items, total = list_items(
@@ -59,12 +66,36 @@ def search(
     for item in items:
         snippet = highlight(item.description, keyword) or highlight(item.raw_text, keyword)
         results.append({"item": item, "snippet": snippet})
+    documents = search_documents(
+        db,
+        keyword,
+        limit=limit,
+        data_scope=data_scope,
+        project_id=project_id,
+        category=category,
+        extension=extension,
+        uploader_id=uploader_id,
+        include_history=include_history,
+    )
 
     return {
         "items": results,
+        "documents": [
+            {
+                "document": hit.document,
+                "version": hit.version,
+                "snippet": hit.snippet,
+                "locator": hit.locator,
+                "match_type": hit.match_type,
+                "score": hit.score,
+                "ocr_used": bool(hit.version and hit.version.ocr_status == "done"),
+            }
+            for hit in documents
+        ],
         "projects": projects,
         "tags": tags,
         "total": total,
+        "document_total": len(documents),
     }
 
 

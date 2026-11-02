@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Select, false, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import CodeCommit, CodeRepository, Dept, Item, Project, User, Worklog
+from app.models import CodeCommit, CodeRepository, Dept, Item, LibraryDocument, Project, User, Worklog
 
 SCOPE_ALL = "1"
 SCOPE_CUSTOM = "2"
@@ -195,6 +195,21 @@ def apply_project_scope(stmt: Select, data_scope: DataScope | None) -> Select:
         conditions.append(Project.dept_id.in_(data_scope.dept_ids))
     if data_scope.include_self and data_scope.user_id is not None:
         conditions.append(Project.owner_id == data_scope.user_id)
+    if not conditions:
+        return stmt.where(false())
+    return stmt.where(_scope_filter(*conditions))
+
+
+def apply_library_scope(stmt: Select, data_scope: DataScope | None) -> Select:
+    """资料跟随所属部门；本人上传的资料在“仅本人”范围下仍可见。"""
+    if data_scope is None or data_scope.unrestricted:
+        return stmt
+
+    conditions = []
+    if data_scope.dept_ids:
+        conditions.append(LibraryDocument.dept_id.in_(data_scope.dept_ids))
+    if data_scope.include_self and data_scope.user_id is not None:
+        conditions.append(LibraryDocument.uploader_id == data_scope.user_id)
     if not conditions:
         return stmt.where(false())
     return stmt.where(_scope_filter(*conditions))

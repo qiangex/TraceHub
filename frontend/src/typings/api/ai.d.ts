@@ -32,6 +32,8 @@ declare namespace Api {
       conditions: string[];
       total: number;
       items: Api.Item.ListItem[];
+      documents: Api.Library.DocumentHit[];
+      document_total: number;
       query: Record<string, unknown>;
     }
 

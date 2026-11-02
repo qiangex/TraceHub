@@ -21,6 +21,8 @@ dependencies = [
     # zoneinfo 的兜底数据库：slim 镜像里没有系统时区文件时用它加载 Asia/Shanghai
     "tzdata>=2024.1",
     "cryptography>=43.0.0",
+    "pypdf>=6.21.4",
+    "fastembed>=0.9.1",
 ]
 
 [dependency-groups]

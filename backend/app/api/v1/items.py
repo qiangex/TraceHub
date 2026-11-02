@@ -10,6 +10,7 @@ from fastapi.responses import Response
 
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access
+from app.core.permissions import has_any_menu_access
 from app.core.time import local_day_bounds
 from app.models import User
 from app.schemas.common import Page
@@ -29,12 +30,19 @@ from app.schemas.item import (
     LogOut,
     StatusChangeRequest,
 )
-from app.services import export_service, item_service
+from app.services import export_service, item_service, library_service
 from app.services.item_service import ItemFilters
 
 router = APIRouter(prefix="/items", tags=["记录"])
 
-ITEM_READ_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "summary_worklogs")
+ITEM_READ_MENUS = (
+    "inbox",
+    "records_ledger",
+    "records_board",
+    "records_search",
+    "summary_worklogs",
+)
+ITEM_DETAIL_MENUS = (*ITEM_READ_MENUS, "records_library")
 ITEM_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
 
 
@@ -86,6 +94,13 @@ def item_filters(
 FiltersDep = Annotated[ItemFilters, Depends(item_filters)]
 PageParam = Annotated[int, Query(ge=1)]
 PageSizeParam = Annotated[int, Query(ge=1, le=200, alias="pageSize")]
+
+
+def _get_readable_item(db: DbSession, user: User, item_id: int):
+    data_scope = resolve_data_scope(db, user)
+    if has_any_menu_access(db, user, ITEM_READ_MENUS):
+        return item_service.get_item(db, item_id, data_scope=data_scope)
+    return library_service.get_linked_item(db, item_id, data_scope)
 
 
 @router.get("", response_model=Page[ItemBrief], summary="记录列表")
@@ -215,11 +230,9 @@ def purge_items(
 def get_item(
     item_id: int,
     db: DbSession,
-    user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
+    user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
 ):
-    return ItemDetail.model_validate(
-        item_service.get_item(db, item_id, data_scope=resolve_data_scope(db, user))
-    )
+    return ItemDetail.model_validate(_get_readable_item(db, user, item_id))
 
 
 @router.patch("/{item_id}", response_model=ItemDetail, summary="更新记录")
@@ -294,13 +307,9 @@ def change_status(
 def list_logs(
     item_id: int,
     db: DbSession,
-    user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
+    user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
 ):
-    item = item_service.get_item(
-        db,
-        item_id,
-        data_scope=resolve_data_scope(db, user),
-    )
+    item = _get_readable_item(db, user, item_id)
     return [LogOut.model_validate(log) for log in item.logs]
 
 

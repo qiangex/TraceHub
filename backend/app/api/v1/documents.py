@@ -47,7 +47,7 @@ def parse_uploaded_document(
         raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail="文件是空的")
     if len(content) / 1024 / 1024 > settings.max_upload_mb:
         raise HTTPException(
-            status_code=http_status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=http_status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"文件超过 {settings.max_upload_mb}MB 限制",
         )
     return parse_document(

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from app.models.enums import ItemType, Priority
 from app.schemas.code_repository import DevelopmentStats
 from app.schemas.item import ItemBrief
+from app.schemas.library import LibraryDocumentHit
 
 
 class ParseRequest(BaseModel):
@@ -68,6 +69,7 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500, description="用一句话提问")
     limit: int = Field(default=10, ge=1, le=50, description="最多返回多少条支撑记录")
     use_llm: bool = Field(default=True, description="是否允许调用大模型润色回答")
+    include_history: bool = Field(default=False, description="是否同时检索资料的历史版本")
 
 
 class AskAnswerOut(BaseModel):
@@ -83,4 +85,6 @@ class AskAnswerOut(BaseModel):
     conditions: list[str] = Field(default_factory=list, description="解析出的筛选条件")
     total: int
     items: list[ItemBrief] = Field(default_factory=list)
+    documents: list[LibraryDocumentHit] = Field(default_factory=list)
+    document_total: int = 0
     query: dict = Field(default_factory=dict, description="可直接拼到记录列表的查询参数")

@@ -40,6 +40,47 @@ class Settings(BaseSettings):
     storage_dir: Path = DEFAULT_STORAGE_DIR
     max_upload_mb: int = 20
 
+    # 资料库：转换、OCR、版本识别和检索都在独立 Worker 中完成。
+    library_inline_processing: bool = True
+    library_supported_extensions: list[str] = [
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".txt",
+        ".md",
+        ".markdown",
+        ".pdf",
+    ]
+    library_preview_text_limit: int = 500_000
+    library_sheet_preview_rows: int = 200
+    library_auto_merge_score: float = 0.88
+    library_auto_merge_content_score: float = 0.80
+    library_confirm_merge_score: float = 0.72
+    library_confirm_near_score: float = 0.60
+    library_confirm_name_score: float = 0.90
+    library_match_scan_limit: int = 200
+    library_match_detail_limit: int = 60
+    library_match_semantic_limit: int = 40
+    library_embedding_enabled: bool = True
+    library_embedding_model: str = "BAAI/bge-small-zh-v1.5"
+    library_embedding_dimensions: int = 512
+    library_embedding_cache_dir: Path | None = None
+    library_embedding_threads: int = 2
+    library_semantic_candidate_limit: int = 20
+    library_worker_poll_seconds: float = 2.0
+    library_worker_lease_seconds: int = 600
+    library_worker_heartbeat_seconds: int = 30
+    library_soffice_binary: str = "soffice"
+    library_ocr_engine: str = "tesseract"
+    library_ocr_binary: str = "ocrmypdf"
+    library_tesseract_binary: str = "tesseract"
+    library_ocr_languages: str = "chi_sim+eng"
+    library_conversion_timeout_seconds: int = 120
+    library_ocr_timeout_seconds: int = 300
+    library_image_ocr_enabled: bool = True
+    library_image_ocr_timeout_seconds: int = 60
+
     # 跨域
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
@@ -74,6 +115,13 @@ class Settings(BaseSettings):
     ticket_sync_url: str = ""
     ticket_sync_token: str = ""
     ticket_sync_timeout_seconds: float = 3.0
+
+    # 摘要外送：配置了 URL 才会推送；不配置时周报仍只在本地生成。
+    digest_webhook_url: str = ""
+    digest_webhook_token: str = ""
+    digest_webhook_timeout_seconds: float = 10.0
+    digest_webhook_format: str = "markdown"  # markdown | json
+    digest_default_days: int = 7
 
     # SVN 手动拉取：密码加密保存，异步任务通过官方 svn 客户端读取。
     svn_password_encryption_key: str = ""

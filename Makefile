@@ -21,7 +21,7 @@ PNPM ?= npx -y pnpm@12.10.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup install db db-stop migrate bootstrap seed api web test lint
+.PHONY: help setup install db db-stop migrate bootstrap seed api library-worker web test lint
 
 help:  ## 列出全部命令
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-9s\033[0m %s\n", $$1, $$2}'
@@ -57,6 +57,9 @@ seed: db  ## 写入 4 条演示记录（可重复执行）
 
 api: db  ## 起后端（127.0.0.1:18080，带 --reload）
 	cd $(BACKEND) && uv run uvicorn app.main:app --reload --port 18080
+
+library-worker: db  ## 起资料库 Worker（生产模式；本地需要 LibreOffice / OCR）
+	cd $(BACKEND) && uv run python -m app.workers.library_worker
 
 web:  ## 起前端开发服务器（localhost:9527）
 	cd $(FRONTEND) && $(PNPM) dev

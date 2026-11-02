@@ -6,6 +6,7 @@ export * from './code-repository';
 export * from './document';
 export * from './dept';
 export * from './item';
+export * from './library';
 export * from './menu';
 export * from './project';
 export * from './reminder';

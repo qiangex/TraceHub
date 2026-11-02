@@ -23,7 +23,8 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   records_projects: { icon: 'mdi:briefcase-variant-outline', order: 1 },
   records_ledger: { icon: 'mdi:notebook-edit-outline', order: 2 },
   records_board: { icon: 'mdi:view-column-outline', order: 3 },
-  records_search: { icon: 'mdi:file-search-outline', order: 4 },
+  records_library: { icon: 'mdi:bookshelf', order: 4 },
+  records_search: { icon: 'mdi:file-search-outline', order: 5 },
 
   // 汇总：对外上报
   summary: { icon: 'mdi:chart-box-outline', order: 3 },
@@ -50,6 +51,13 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   // 文档导入是偶发操作，不占一级菜单：入口在「记录台账」的工具栏，
   // 进来之后左侧菜单仍然停在"记录台账"上（和详情页一个用法）。
   documents: { hideInMenu: true, activeMenu: 'records_ledger' },
+  // 资料详情从资料库列表进入，菜单仍停在“资料库”。
+  library: {
+    hideInMenu: true,
+    activeMenu: 'records_library',
+    singleTab: true,
+    menuKeys: ['records_library', 'records_ledger', 'records_search', 'records_board']
+  },
   // 记录详情从台账点进来，不占菜单位置；进入后让"记录台账"保持选中。
   // 文件是 views/item/[id].vue，框架按"目录名即路由名"生成 item + /item/:id，
   // 所以这里给 item 挂 hideInMenu，别再拆一个 detail 目录，否则会多出一层点不动的分组。
@@ -57,7 +65,7 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
     hideInMenu: true,
     activeMenu: 'records_ledger',
     singleTab: true,
-    menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'summary_worklogs']
+    menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'records_library', 'summary_worklogs']
   }
 };
 

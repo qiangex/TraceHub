@@ -43,11 +43,11 @@ export function fetchWeeklyReport(days = 7, projectId?: number | null) {
 }
 
 /** 问答式检索 */
-export function askAi(question: string, limit = 10) {
+export function askAi(question: string, limit = 10, includeHistory = false) {
   return request<Api.Ai.AskAnswer>({
     url: '/ai/ask',
     method: 'post',
-    data: { question, limit, use_llm: true }
+    data: { question, limit, use_llm: true, include_history: includeHistory }
   });
 }
 

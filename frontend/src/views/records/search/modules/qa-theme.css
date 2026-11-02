@@ -787,6 +787,12 @@
   border-top: 1px solid var(--qa-line);
 }
 
+.qa-document-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+}
+
 .qa-result-empty {
   display: flex;
   align-items: center;

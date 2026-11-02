@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { commitDocument, fetchDocumentOptions } from '@/service/api';
+import { useRoute, useRouter } from 'vue-router';
+import {
+  commitDocument,
+  commitLibraryImport,
+  fetchDocumentOptions,
+  parseLibraryImport
+} from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import DocumentOptions from './modules/document-options.vue';
 import DocumentPreview from './modules/document-preview.vue';
@@ -15,6 +20,7 @@ import type { EditableDocumentEntry, EditableDocumentEntryPatch } from './module
  * 预览这一步不能省，入库前必须有人过一眼。
  */
 const router = useRouter();
+const route = useRoute();
 const metaStore = useMetaStore();
 
 const options = ref<Api.Document.Options | null>(null);
@@ -24,9 +30,19 @@ const result = ref<Api.Document.ParseResult | null>(null);
 const entries = ref<EditableDocumentEntry[]>([]);
 const checkedKeys = ref<number[]>([]);
 const submitting = ref(false);
+const libraryLoading = ref(false);
 const defaultProjectId = ref<number | null>(null);
 const defaultAssigneeId = ref<number | null>(null);
 const createWorklogs = ref(true);
+const libraryDocumentId = computed(() => {
+  const value = route.query.library_document_id;
+  return typeof value === 'string' && Number(value) > 0 ? Number(value) : null;
+});
+const libraryVersionId = computed(() => {
+  const value = route.query.version_id;
+  return typeof value === 'string' && Number(value) > 0 ? Number(value) : null;
+});
+const importingFromLibrary = computed(() => Boolean(libraryDocumentId.value));
 
 const llmAvailable = computed<boolean | null>(
   () => result.value?.llm_available ?? options.value?.llm_available ?? null
@@ -62,7 +78,7 @@ async function save() {
 
   submitting.value = true;
   try {
-    const { data, error } = await commitDocument({
+    const payload = {
       import_id: result.value?.import_id,
       project_id: defaultProjectId.value,
       assignee_id: defaultAssigneeId.value,
@@ -84,12 +100,21 @@ async function save() {
         work_date: entry.occurred_on,
         image_keys: entry.images.map(image => image.key)
       }))
-    });
+    };
+    const response =
+      importingFromLibrary.value && libraryDocumentId.value
+        ? await commitLibraryImport(libraryDocumentId.value, {
+            ...payload,
+            version_id: libraryVersionId.value,
+            relation_type: 'source'
+          })
+        : await commitDocument(payload);
+    const { data, error } = response;
 
     if (error || !data) return;
 
     window.$message?.success(
-      `已生成 ${data.created} 条记录${data.attachments ? `，附带 ${data.attachments} 张图片` : ''}${data.worklogs ? `，同时报了 ${data.worklogs} 笔工时` : ''}`
+      `已生成 ${data.created} 条记录${data.attachments ? `，附带 ${data.attachments} 张图片` : ''}${data.worklogs ? `，同时报了 ${data.worklogs} 笔工时` : ''}${importingFromLibrary.value ? '，已固定关联来源资料版本' : ''}`
     );
     router.push({ name: 'records_ledger' });
   } finally {
@@ -129,6 +154,11 @@ function submit() {
 }
 
 function reset() {
+  if (importingFromLibrary.value && libraryDocumentId.value) {
+    router.push({ name: 'library', params: { id: libraryDocumentId.value } });
+    return;
+  }
+
   result.value = null;
   entries.value = [];
   checkedKeys.value = [];
@@ -140,6 +170,24 @@ function patchEntry(key: number, patch: EditableDocumentEntryPatch) {
   if (entry) Object.assign(entry, patch);
 }
 
+async function loadLibraryImport() {
+  if (!libraryDocumentId.value) return;
+
+  libraryLoading.value = true;
+  try {
+    const { data, error } = await parseLibraryImport(
+      libraryDocumentId.value,
+      libraryVersionId.value,
+      mode.value
+    );
+    if (error || !data) return;
+
+    handleParsed(data.parse);
+  } finally {
+    libraryLoading.value = false;
+  }
+}
+
 onMounted(async () => {
   const [, optionsRes] = await Promise.all([metaStore.load(), fetchDocumentOptions()]);
 
@@ -148,6 +196,9 @@ onMounted(async () => {
 
   if (mode.value === 'ai' && options.value?.llm_available === false) {
     mode.value = 'auto';
+  }
+  if (importingFromLibrary.value) {
+    await loadLibraryImport();
   }
 });
 </script>
@@ -179,14 +230,33 @@ onMounted(async () => {
         </ol>
       </template>
       <template #actions>
-        <NButton quaternary @click="router.push({ name: 'records_ledger' })">
+        <NButton
+          quaternary
+          @click="
+            importingFromLibrary && libraryDocumentId
+              ? router.push({ name: 'library', params: { id: libraryDocumentId } })
+              : router.push({ name: 'records_ledger' })
+          "
+        >
           <template #icon><SvgIcon icon="mdi:arrow-left" /></template>
-          返回台账
+          {{ importingFromLibrary ? '返回资料详情' : '返回台账' }}
         </NButton>
       </template>
     </PageHeader>
 
-    <div v-if="!result" class="grid gap-16px lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+    <NAlert v-if="importingFromLibrary" class="mb-12px" type="info" :bordered="false">
+      正在从资料库读取解析草稿。确认生成后，记录会固定关联到这份资料的具体版本，后续资料上传新版本不会改变已有记录的依据。
+    </NAlert>
+
+    <div v-if="libraryLoading" class="card grid min-h-260px place-items-center">
+      <div class="flex flex-col items-center gap-10px text-center">
+        <NSpin size="small" />
+        <p class="m-0 text-13px font-550 text-ink">正在读取资料并解析记录草稿</p>
+        <span class="text-11px text-muted">PDF、Word 和 Excel 可能需要进行转换或 OCR。</span>
+      </div>
+    </div>
+
+    <div v-else-if="!result" class="grid gap-16px lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
       <DocumentOptions
         v-model:mode="mode"
         v-model:project-id="defaultProjectId"

@@ -314,6 +314,7 @@ def ask(
         payload.question,
         limit=payload.limit,
         use_llm=payload.use_llm,
+        include_history=payload.include_history,
         data_scope=resolve_data_scope(db, user),
         user_id=user.id,
     )
@@ -324,5 +325,18 @@ def ask(
         conditions=result["conditions"],
         total=result["total"],
         items=[ItemBrief.model_validate(item) for item in result["items"]],
+        documents=[
+            {
+                "document": hit.document,
+                "version": hit.version,
+                "snippet": hit.snippet,
+                "locator": hit.locator,
+                "match_type": hit.match_type,
+                "score": hit.score,
+                "ocr_used": bool(hit.version and hit.version.ocr_status == "done"),
+            }
+            for hit in result["documents"]
+        ],
+        document_total=result["document_total"],
         query=result["query"],
     )

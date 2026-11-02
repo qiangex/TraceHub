@@ -65,6 +65,15 @@ services:
       STORAGE_DIR: /app/data/uploads
       TZ: ${TZ:-Asia/Shanghai}
       TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
+      # 生产请求只入队；转换 / OCR / 向量由 library-worker 消费。
+      LIBRARY_INLINE_PROCESSING: "false"
+      LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
+      LIBRARY_EMBEDDING_MODEL: ${LIBRARY_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      LIBRARY_AUTO_MERGE_SCORE: ${LIBRARY_AUTO_MERGE_SCORE:-0.88}
+      LIBRARY_AUTO_MERGE_CONTENT_SCORE: ${LIBRARY_AUTO_MERGE_CONTENT_SCORE:-0.80}
+      LIBRARY_CONFIRM_MERGE_SCORE: ${LIBRARY_CONFIRM_MERGE_SCORE:-0.72}
+      LIBRARY_CONFIRM_NEAR_SCORE: ${LIBRARY_CONFIRM_NEAR_SCORE:-0.60}
+      LIBRARY_CONFIRM_NAME_SCORE: ${LIBRARY_CONFIRM_NAME_SCORE:-0.90}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:9527}
       AI_PROVIDER: ${AI_PROVIDER:-none}
       AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
@@ -73,16 +82,82 @@ services:
       CALENDAR_TOKEN: ${CALENDAR_TOKEN:-}
       TICKET_SYNC_URL: ${TICKET_SYNC_URL:-}
       TICKET_SYNC_TOKEN: ${TICKET_SYNC_TOKEN:-}
+      DIGEST_WEBHOOK_URL: ${DIGEST_WEBHOOK_URL:-}
+      DIGEST_WEBHOOK_TOKEN: ${DIGEST_WEBHOOK_TOKEN:-}
+      DIGEST_WEBHOOK_FORMAT: ${DIGEST_WEBHOOK_FORMAT:-markdown}
+      DIGEST_DEFAULT_DAYS: ${DIGEST_DEFAULT_DAYS:-7}
     ports:
       - "${TRACEHUB_API_PORT:-18080}:8000"
     volumes:
       - tracehub-uploads:/app/data/uploads
     networks:
       - tracehub-net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     command: >
       sh -c "alembic upgrade head &&
              python -m app.bootstrap &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  library-worker:
+    profiles: ["app"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    container_name: tracehub-library-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tracehub}:${POSTGRES_PASSWORD:-tracehub}@postgres:5432/${POSTGRES_DB:-tracehub}
+      SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
+      INGEST_TOKEN: ${INGEST_TOKEN:?生产环境必须通过环境变量提供 INGEST_TOKEN}
+      HOME: /tmp
+      STORAGE_DIR: /app/data/uploads
+      TZ: ${TZ:-Asia/Shanghai}
+      TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
+      LIBRARY_INLINE_PROCESSING: "false"
+      LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
+      LIBRARY_EMBEDDING_MODEL: ${LIBRARY_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      LIBRARY_EMBEDDING_DIMENSIONS: ${LIBRARY_EMBEDDING_DIMENSIONS:-512}
+      LIBRARY_EMBEDDING_THREADS: ${LIBRARY_EMBEDDING_THREADS:-2}
+      LIBRARY_AUTO_MERGE_SCORE: ${LIBRARY_AUTO_MERGE_SCORE:-0.88}
+      LIBRARY_AUTO_MERGE_CONTENT_SCORE: ${LIBRARY_AUTO_MERGE_CONTENT_SCORE:-0.80}
+      LIBRARY_CONFIRM_MERGE_SCORE: ${LIBRARY_CONFIRM_MERGE_SCORE:-0.72}
+      LIBRARY_CONFIRM_NEAR_SCORE: ${LIBRARY_CONFIRM_NEAR_SCORE:-0.60}
+      LIBRARY_CONFIRM_NAME_SCORE: ${LIBRARY_CONFIRM_NAME_SCORE:-0.90}
+      LIBRARY_OCR_ENGINE: ${LIBRARY_OCR_ENGINE:-tesseract}
+      LIBRARY_OCR_LANGUAGES: ${LIBRARY_OCR_LANGUAGES:-chi_sim+eng}
+      LIBRARY_IMAGE_OCR_ENABLED: ${LIBRARY_IMAGE_OCR_ENABLED:-true}
+      LIBRARY_WORKER_POLL_SECONDS: ${LIBRARY_WORKER_POLL_SECONDS:-2}
+      LIBRARY_WORKER_LEASE_SECONDS: ${LIBRARY_WORKER_LEASE_SECONDS:-600}
+      LIBRARY_WORKER_HEARTBEAT_SECONDS: ${LIBRARY_WORKER_HEARTBEAT_SECONDS:-30}
+    volumes:
+      - tracehub-uploads:/app/data/uploads
+    networks:
+      - tracehub-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nosuid,size=1g
+    pids_limit: 256
+    mem_limit: ${LIBRARY_WORKER_MEMORY_LIMIT:-2g}
+    cpus: ${LIBRARY_WORKER_CPUS:-2}
+    stop_grace_period: 30s
 
 volumes:
   tracehub-postgres-data:

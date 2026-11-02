@@ -18,6 +18,7 @@
 | 台账检索 | 用一句话检索记录台账，例如「上周提的问题处理完了吗」；无大模型 Key 时用内置规则解析，回答只基于库内记录 |
 | 周报汇总 | 近 7 / 14 / 30 天（可按项目）的新增、完成、超期、SVN 提交与报工，出草稿一键复制 |
 | 工时统计 | 按人天报工（精度 0.5），可直接填写工作内容，也可选关联记录；默认统计本人，支持项目汇总和 CSV 导出 |
+| 资料库 | 多文件上传、回收站、在线预览、V1/V2 版本管理、相似文件归并、OCR、中文关键词 + 语义检索；记录详情固定关联具体资料版本，新版本不会改变旧依据 |
 | 文档导入 | 上传 Word / Markdown / Excel，解析成记录草稿，人工确认后入库；规则提取日期、人天、来源和图片位置，大模型按语义拆条并合并事实线索，不依赖固定文档模板；标题只取核心语义，内容只保留补充细节，内嵌图片随对应记录写成附件 |
 | AI 辅助 | 一句话出草稿、标题查重、跟进记录总结；都不依赖大模型 Key（没有 Key 时走内置规则，接入后自动升级） |
 | 模型管理 | 系统管理 → AI 能力下分模型配置、调用记录两个二级页面；统一接入外部 / 本地 / Magpie 的 OpenAI 兼容服务，维护全局唯一的默认与备用模型、自动降级、密钥掩码，以及调用次数、成功率、Token、耗时与失败审计 |
@@ -32,6 +33,7 @@
 ## 文档
 
 - [设计说明](docs/design.md)
+- [资料库设计](docs/library.md)
 - [文档导入与工时设计](docs/import-and-worklog.md)
 - [SVN 接入](docs/svn-integration.md)
 - [技术选型](docs/tech-stack.md)
@@ -43,6 +45,7 @@
 |---|---|
 | 后端 | FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic |
 | 数据库 | PostgreSQL 16 + pgvector（开发与生产同一套；容器编排见 `docker-compose.yml`） |
+| 资料处理 | 独立 `library-worker`：LibreOffice、OCRmyPDF + Tesseract、fastembed + BGE-small-zh-v1.5 |
 | 前端 | Vue 3 + Vite + TypeScript + Naive UI + UnoCSS（基于 [SoybeanAdmin](https://github.com/soybeanjs/soybean-admin) 底座） |
 | 包管理 | 后端 uv，前端 pnpm 12 |
 
@@ -60,6 +63,7 @@
 make db      # 起数据库并等到 healthy（PostgreSQL 16 + pgvector，宿主 55432）
 make api     # 起后端 http://127.0.0.1:18080
 make web     # 起前端 http://localhost:9527
+make library-worker  # 可选：关掉内联处理后，单独消费资料转换 / OCR / 向量任务
 ```
 
 首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 初始化部门/角色/账号 + 写入演示数据）。
@@ -71,6 +75,7 @@ make web     # 起前端 http://localhost:9527
 | `make setup` | 首次准备：起库 + 装依赖 + 建表 + 初始账号 + 演示数据 |
 | `make db` / `make db-stop` | 起数据库并等到 healthy / 停数据库（数据保留在具名卷里） |
 | `make api` / `make web` | 起后端 18080（带 `--reload`）/ 起前端 9527 |
+| `make library-worker` | 起资料库 Worker；本地需要 LibreOffice、OCRmyPDF、Tesseract |
 | `make migrate` / `make bootstrap` / `make seed` | 建表升级 / 创建初始账号 / 写入演示数据 |
 | `make test` / `make lint` | 后端测试（PG 测试库 `tracehub_test`）/ 后端 ruff 检查 |
 
@@ -138,15 +143,24 @@ cp .env.example .env                 # API 容器要求 SECRET_KEY / INGEST_TOKE
 openssl rand -hex 32                 # 生成后填进 .env 的 SECRET_KEY
 openssl rand -hex 16                 # 生成后填进 .env 的 INGEST_TOKEN
 # 同时设置 BOOTSTRAP_ADMIN_USERNAME / BOOTSTRAP_ADMIN_PASSWORD，首次启动会创建首个账号
-docker compose --profile app up -d   # 起 postgres + api
+docker compose --profile app up -d   # 起 postgres + api + library-worker
 ```
 
 数据落在具名卷 `tracehub-postgres-data`（库）与 `tracehub-uploads`（附件）里，`docker compose down` 不会丢；
 只有显式 `down -v` 才会删除卷。
 
-## 外部接入怎么配
+资料库 Worker 与 API 分开部署：API 只接收上传并把任务写入 PostgreSQL，Worker 负责 LibreOffice 转换、
+OCR、文本分块、向量生成和版本识别。Worker 默认限制为 2 CPU / 2GB 内存、只保留 `no-new-privileges`，
+并清空 Linux capabilities；可通过 `LIBRARY_WORKER_CPUS`、`LIBRARY_WORKER_MEMORY_LIMIT` 调整。
 
-都在 `backend/.env` 里，不配也不影响台账本身的使用：
+资料库支持 `.doc`、`.docx`、`.xls`、`.xlsx`、`.txt`、`.md`、`.markdown`、`.pdf`。
+生产默认把 Office 转成 PDF，PDF 使用 PDF.js 预览，Excel 使用网格预览；扫描 PDF、Word / Excel 内嵌图片
+会走 OCR。检索使用 PostgreSQL `pg_trgm` + pgvector 混合召回，默认只搜当前版本，台账检索可显式包含历史版本。
+完整状态机、阈值、备份和降级说明见 [docs/library.md](docs/library.md)。
+
+## 运行时与外部接入配置
+
+都在 `backend/.env` 里。外部接入项不配也不影响台账本身；资料库配置可按部署规模调整：
 
 | 配置 | 作用 |
 |---|---|
@@ -158,6 +172,12 @@ docker compose --profile app up -d   # 起 postgres + api
 | `AI_TOTAL_TIMEOUT_SECONDS` | 一次 AI 调用（默认→备用→环境变量整条降级链）的总时间预算，默认 `25` 秒，应小于前端请求超时（30 秒），避免后端在前端已超时后还在跑 |
 | `AI_LOG_CAPTURE_BODIES` / `AI_LOG_BODY_MAX_CHARS` | 是否在调用记录中保存 Prompt 与上游响应正文，以及单条正文最大字符数。默认开启、保留 `100000` 字符；敏感环境可关闭 |
 | `SVN_PASSWORD_ENCRYPTION_KEY` | SVN 密码的加密密钥。留空时从 `SECRET_KEY` 派生；轮换前需先重新保存各仓库的 SVN 密码 |
+| `LIBRARY_INLINE_PROCESSING` | 本地开发默认 `true`，请求内直接处理；Docker 生产默认 `false`，由 `library-worker` 消费 |
+| `LIBRARY_AUTO_MERGE_SCORE` / `LIBRARY_AUTO_MERGE_CONTENT_SCORE` | 自动版本归并的最低综合分和正文相似度；默认 `0.88 / 0.80` |
+| `LIBRARY_CONFIRM_MERGE_SCORE` | 进入人工确认的最低相似度，默认 `0.72` |
+| `LIBRARY_CONFIRM_NEAR_SCORE` / `LIBRARY_CONFIRM_NAME_SCORE` | 文件名几乎一致但正文改动较大时，进入人工确认的综合分 / 文件名分下限；默认 `0.60 / 0.90` |
+| `LIBRARY_OCR_ENGINE` | OCR 适配器名称，当前支持 `tesseract` |
+| `LIBRARY_EMBEDDING_MODEL` | 本地向量模型，默认 `BAAI/bge-small-zh-v1.5`，512 维 |
 
 外部工单同步约定：编号统一写成 `<系统>:<外部编号>`（`jira:PROJ-128`、`zentao:3412`），可以用界面上的
 「外部编号」手工绑，也可以让外部系统推事件时自动绑。对接 Jira / 禅道 / 自研只需写一个报文适配器，
@@ -183,7 +203,12 @@ cd frontend && pnpm lint             # 前端风格检查（oxlint + eslint）
 ```bash
 cd backend && uv run python -m app.weekly_report --days 7               # 打印近 7 天周报
 cd backend && uv run python -m app.weekly_report --days 30 --out /tmp/report.md
+cd backend && uv run python -m app.weekly_report --days 7 --push        # 生成后推到 DIGEST_WEBHOOK_URL
 ```
+
+配置 `DIGEST_WEBHOOK_URL` 后可直接把摘要推到群机器人或内部网关；`DIGEST_WEBHOOK_FORMAT=markdown`
+发送 `{"text": "..."}`，`json` 发送完整结构化报表。请求头带 `X-TraceHub-Token`（对应
+`DIGEST_WEBHOOK_TOKEN`）。推送失败会返回非零退出码，cron 能据此告警；本地 Markdown 仍会照常生成。
 
 写代码只用官方支持的写法：后端 `Annotated` 依赖注入、SQLAlchemy 2.0 `Mapped`/`select()`、Alembic 迁移（不用 `create_all`）；
 前端 Vue 3 `<script setup>` + Composition API，并遵守底座 SoybeanAdmin 自带的目录约定与路由生成机制。

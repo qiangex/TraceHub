@@ -81,6 +81,20 @@ export function formatDateTimeSeconds(value?: string | null, fallback = '-'): st
   return value ? parseDateTime(value).format('YYYY-MM-DD HH:mm:ss') : fallback;
 }
 
+/** 后台任务用相对时间说明等待了多久，避免用户反复猜测是否卡住。 */
+export function formatElapsed(value?: string | null): string {
+  if (!value) return '-';
+
+  const minutes = Math.max(0, dayjs().diff(parseDateTime(value), 'minute'));
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟前`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+
+  return formatDateTime(value);
+}
+
 /** 调用耗时统一按秒展示，避免毫秒大数字影响横向比较。 */
 export function formatLatencySeconds(value?: number | null, digits = 2): string {
   return `${(Math.max(Number(value) || 0, 0) / 1000).toFixed(digits)} s`;

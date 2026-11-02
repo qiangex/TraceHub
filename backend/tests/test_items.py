@@ -30,6 +30,48 @@ def test_update_item_logs_field_change(client, auth_headers):
     updated = response.json()
     assert updated["title"] == "改过的标题"
     assert any(log["kind"] == "field_change" for log in updated["logs"])
+    change = updated["logs"][0]["meta"]["changes"][0]
+    assert change == {
+        "field": "title",
+        "label": "标题",
+        "from": "登录页报错",
+        "to": "改过的标题",
+        "truncated": False,
+    }
+
+
+def test_update_item_audit_resolves_people_and_dates(client, auth_headers, admin_user, project):
+    item = create_item(client, auth_headers)
+    response = client.patch(
+        f"/api/v1/items/{item['id']}",
+        json={
+            "project_id": project.id,
+            "assignee_id": admin_user.id,
+            "due_date": "2026-12-31",
+            "estimated_days": 2.5,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    changes = {entry["field"]: entry for entry in response.json()["logs"][0]["meta"]["changes"]}
+    assert changes["project_id"]["from"] is None
+    assert changes["project_id"]["to"] == project.name
+    assert changes["assignee_id"]["to"] == admin_user.display_name
+    assert changes["due_date"]["to"] == "2026-12-31"
+    assert changes["estimated_days"]["to"] == "2.5"
+
+
+def test_update_item_truncates_long_audit_values(client, auth_headers):
+    item = create_item(client, auth_headers, description="旧描述")
+    response = client.patch(
+        f"/api/v1/items/{item['id']}",
+        json={"description": "新" * 300},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    change = response.json()["logs"][0]["meta"]["changes"][0]
+    assert change["truncated"] is True
+    assert len(change["to"]) == 201
 
 
 def test_update_item_estimated_days(client, auth_headers):
