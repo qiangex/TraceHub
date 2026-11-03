@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.models import LibraryProcessingJob
-from app.services import library_service
+from app.services import import_tasks, library_service
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,11 @@ def run_job(db: Session, job: LibraryProcessingJob) -> None:
             library_service.process_upload(db, job.draft_id)
         elif job.kind == "reprocess" and job.version_id is not None:
             library_service.process_version(db, job.version_id)
+        elif job.kind == "import_parse":
+            task_id = int((job.payload or {}).get("task_id") or 0)
+            if task_id <= 0:
+                raise ValueError("导入任务缺少 task_id")
+            import_tasks.run_parse_task(db, task_id)
         else:
             raise ValueError("资料处理任务缺少目标")
     except Exception as exc:  # noqa: BLE001 - 任务失败要落库后继续处理下一条

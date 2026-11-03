@@ -19,6 +19,7 @@ STATIC_ROUTES: dict[str, dict[str, str]] = {
     "records_board": {"path": "/records/board", "component": "views/records/board/index.vue"},
     "search": {"path": "/search", "component": "views/search/index.vue"},
     "records_library": {"path": "/records/library", "component": "views/records/library/index.vue"},
+    "records_imports": {"path": "/records/imports", "component": "views/records/imports/index.vue"},
     "summary": {"path": "/summary", "component": ""},
     "summary_reports": {"path": "/summary/reports", "component": "views/summary/reports/index.vue"},
     "summary_worklogs": {"path": "/summary/worklogs", "component": "views/summary/worklogs/index.vue"},

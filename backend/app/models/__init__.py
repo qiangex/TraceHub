@@ -15,6 +15,7 @@ from app.models.enums import (
     Priority,
     WorklogKind,
 )
+from app.models.import_task import DocumentImportTask, DocumentImportTaskItem
 from app.models.item import Item, item_tags
 from app.models.library import (
     LibraryDocument,
@@ -41,6 +42,8 @@ __all__ = [
     "CodeRepository",
     "DataScope",
     "Dept",
+    "DocumentImportTask",
+    "DocumentImportTaskItem",
     "Item",
     "ItemStatus",
     "ItemType",

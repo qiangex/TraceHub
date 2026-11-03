@@ -9,7 +9,7 @@ from app.api.v1 import (
     calendar,
     code,
     depts,
-    documents,
+    imports,
     integrations,
     items,
     library,
@@ -42,5 +42,5 @@ api_router.include_router(calendar.router)
 api_router.include_router(code.router)
 api_router.include_router(integrations.router)
 api_router.include_router(worklogs.router)
-api_router.include_router(documents.router)
+api_router.include_router(imports.router)
 api_router.include_router(library.router)

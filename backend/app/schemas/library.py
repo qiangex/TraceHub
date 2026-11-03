@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from app.schemas.document import DocumentCommitRequest, DocumentParseResult
+from app.schemas.document import DocumentCommitRequest
 from app.schemas.project import ProjectOut
 from app.schemas.user import UserBrief
 
@@ -213,12 +213,6 @@ class LibraryImportCommitRequest(DocumentCommitRequest):
     relation_type: LibraryRelationType = "source"
     locator: dict | None = None
     quote: str | None = None
-
-
-class LibraryImportParseOut(BaseModel):
-    document_id: int
-    version_id: int
-    parse: DocumentParseResult
 
 
 class LibraryDocumentHit(BaseModel):

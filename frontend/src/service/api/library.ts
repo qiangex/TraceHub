@@ -185,25 +185,6 @@ export async function downloadLibraryVersion(versionId: number) {
   return result;
 }
 
-/** 从资料解析台账草稿 */
-export function parseLibraryImport(documentId: number, versionId?: number | null, mode: Api.Document.Mode = 'auto') {
-  return request<Api.Library.ImportParse>({
-    url: `/library/documents/${documentId}/imports/parse`,
-    method: 'post',
-    params: toQueryParams({ version_id: versionId, mode }),
-    timeout: 240000
-  });
-}
-
-/** 确认资料草稿并生成记录，同时绑定来源版本 */
-export function commitLibraryImport(documentId: number, payload: Api.Library.ImportCommitPayload) {
-  return request<Api.Document.CommitResult>({
-    url: `/library/documents/${documentId}/imports/commit`,
-    method: 'post',
-    data: payload
-  });
-}
-
 /** 记录详情的依据资料 */
 export function fetchItemLibraryLinks(itemId: number) {
   return request<Api.Library.Link[]>({ url: `/library/items/${itemId}/links`, method: 'get' });

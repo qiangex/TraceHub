@@ -71,6 +71,7 @@ const { columns, data, loading, pagination, mobilePagination, getData, getDataBy
         deleted: view.value === 'trash',
         rowNumberOf,
         onOpen: openDetail,
+        onOpenLinks: openLinks,
         onPreview: openPreview,
         onRecycle: recycleOne,
         onRestore: restoreOne
@@ -140,7 +141,7 @@ function buildRouteQuery() {
 }
 
 watch(queryKey, () => {
-  if (!autoReloadEnabled) return;
+  if (!autoReloadEnabled || route.name !== 'records_library') return;
   clearTimeout(filterTimer);
   filterTimer = setTimeout(() => {
     checkedIds.value = [];
@@ -150,7 +151,13 @@ watch(queryKey, () => {
 });
 
 watch(routeQueryKey, () => {
-  if (!autoReloadEnabled || routeQueryKey.value === queryKey.value) return;
+  if (
+    !autoReloadEnabled ||
+    route.name !== 'records_library' ||
+    routeQueryKey.value === queryKey.value
+  ) {
+    return;
+  }
   applyRouteQuery();
 });
 
@@ -169,6 +176,10 @@ function updateCheckedIds(keys: Array<string | number>) {
 
 function openDetail(document: Api.Library.Document) {
   router.push({ name: 'library', params: { id: document.id } });
+}
+
+function openLinks(document: Api.Library.Document) {
+  router.push({ name: 'library', params: { id: document.id }, hash: '#library-links' });
 }
 
 function openPreview(document: Api.Library.Document) {
@@ -346,13 +357,19 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
           {{ activePendingText }}
         </button>
         <div class="grid w-full grid-cols-2 gap-8px sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-          <NButton size="small" type="primary" class="max-sm:w-full sm:min-w-92px" @click="openUpload">
+          <NButton
+            v-if="view === 'active'"
+            size="small"
+            type="primary"
+            class="max-sm:w-full sm:min-w-92px"
+            @click="openUpload"
+          >
             <template #icon><SvgIcon icon="mdi:cloud-upload-outline" /></template>
             上传资料
           </NButton>
           <NButton
             size="small"
-            :type="view === 'trash' ? 'default' : 'error'"
+            :type="view === 'trash' ? 'success' : 'error'"
             class="max-sm:w-full sm:min-w-92px"
             :disabled="!checkedIds.length"
             :loading="batchPending"

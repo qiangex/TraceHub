@@ -192,17 +192,5 @@ declare namespace Api {
       note?: string | null;
     }
 
-    interface ImportParse {
-      document_id: number;
-      version_id: number;
-      parse: Api.Document.ParseResult;
-    }
-
-    interface ImportCommitPayload extends Api.Document.CommitPayload {
-      version_id?: number | null;
-      relation_type?: RelationType;
-      locator?: Record<string, unknown> | null;
-      quote?: string | null;
-    }
   }
 }

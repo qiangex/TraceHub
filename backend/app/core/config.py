@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     library_embedding_dimensions: int = 512
     library_embedding_cache_dir: Path | None = None
     library_embedding_threads: int = 2
+    # 语义召回只接受达到相关度下限的结果；“最近的向量”不等于“命中的证据”。
+    library_search_semantic_min_score: float = 0.55
     library_semantic_candidate_limit: int = 20
     library_worker_poll_seconds: float = 2.0
     library_worker_lease_seconds: int = 600

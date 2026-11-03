@@ -7,12 +7,20 @@ defineOptions({
   name: 'DocumentPreview'
 });
 
-const props = defineProps<{
-  result: Api.Document.ParseResult;
-  entries: EditableDocumentEntry[];
-  warningCount: number;
-  submitting: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    result: Api.Document.ParseResult;
+    entries: EditableDocumentEntry[];
+    warningCount: number;
+    submitting: boolean;
+    resetLabel?: string;
+    showReset?: boolean;
+  }>(),
+  {
+    resetLabel: '换一份',
+    showReset: true
+  }
+);
 
 const checkedKeys = defineModel<number[]>('checkedKeys', { required: true });
 
@@ -106,9 +114,9 @@ function requestReset() {
           </div>
         </div>
         <div class="ml-auto flex shrink-0 flex-wrap items-center gap-8px max-sm:ml-0 max-sm:w-full max-sm:justify-end">
-          <NButton :disabled="submitting" @click="requestReset">
+          <NButton v-if="showReset" :disabled="submitting" @click="requestReset">
             <template #icon><SvgIcon icon="mdi:restart" /></template>
-            换一份
+            {{ resetLabel }}
           </NButton>
           <NButton type="primary" :disabled="!checkedEntries.length" :loading="submitting" @click="emit('submit')">
             <template #icon><SvgIcon icon="mdi:database-arrow-right-outline" /></template>
@@ -182,7 +190,14 @@ function requestReset() {
                       : '可以换一种解析方式重试，或把正文直接贴进记录台账的快速记录。'
                   }}
                 </p>
-                <NButton v-if="!entries.length" size="small" class="mt-4px" @click="requestReset">换一份文件</NButton>
+                <NButton
+                  v-if="!entries.length && showReset"
+                  size="small"
+                  class="mt-4px"
+                  @click="requestReset"
+                >
+                  {{ resetLabel }}
+                </NButton>
               </div>
             </template>
           </NDataTable>

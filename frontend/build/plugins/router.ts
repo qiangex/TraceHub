@@ -27,6 +27,7 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   records_ledger: { icon: 'mdi:notebook-edit-outline', order: 2 },
   records_board: { icon: 'mdi:view-column-outline', order: 3 },
   records_library: { icon: 'mdi:bookshelf', order: 4 },
+  records_imports: { icon: 'mdi:file-import-outline', order: 5 },
 
   // 汇总：对外上报
   summary: { icon: 'mdi:chart-box-outline', order: 4 },
@@ -50,9 +51,6 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   sys_ai_models: { icon: 'mdi:head-cog-outline', order: 1 },
   sys_ai_logs: { icon: 'mdi:chart-timeline-variant', order: 2 },
 
-  // 文档导入是偶发操作，不占一级菜单：入口在「记录台账」的工具栏，
-  // 进来之后左侧菜单仍然停在"记录台账"上（和详情页一个用法）。
-  documents: { hideInMenu: true, activeMenu: 'records_ledger' },
   // 资料详情从资料库列表进入，菜单仍停在“资料库”。
   library: {
     hideInMenu: true,
@@ -67,7 +65,15 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
     hideInMenu: true,
     activeMenu: 'records_ledger',
     singleTab: true,
-    menuKeys: ['inbox', 'records_ledger', 'search', 'records_board', 'records_library', 'summary_worklogs']
+    menuKeys: [
+      'inbox',
+      'records_ledger',
+      'search',
+      'records_board',
+      'records_library',
+      'records_imports',
+      'summary_worklogs'
+    ]
   }
 };
 

@@ -7,11 +7,7 @@ import {
   fetchLibraryDocuments,
   fetchLibraryVersions
 } from '@/service/api';
-import {
-  LIBRARY_RELATION_OPTIONS,
-  formatLocator,
-  libraryRelationLabel
-} from '@/constants/library';
+import { LIBRARY_RELATION_OPTIONS, libraryRelationLabel } from '@/constants/library';
 
 defineOptions({ name: 'ItemLibraryPanel' });
 
@@ -147,12 +143,9 @@ onMounted(loadLinks);
         <span class="item-library-head__icon">
           <SvgIcon icon="mdi:bookshelf" />
         </span>
-        <div>
-          <div class="flex items-baseline gap-7px">
-            <h3>依据资料</h3>
-            <span>{{ links.length }} 份</span>
-          </div>
-          <p>固定引用资料版本，便于回溯原文。</p>
+        <div class="flex items-baseline gap-7px">
+          <h3>依据资料</h3>
+          <span>{{ links.length }} 份</span>
         </div>
       </div>
       <NButton v-if="canManage" size="tiny" type="primary" secondary @click="openLinkDialog">
@@ -172,10 +165,7 @@ onMounted(loadLinks);
           <span class="item-library-title">{{ link.document?.title ?? '已删除资料' }}</span>
           <span class="item-library-meta">
             V{{ link.version?.version_no ?? '?' }} · {{ libraryRelationLabel(link.relation_type) }}
-            <template v-if="formatLocator(link.locator)"> · {{ formatLocator(link.locator) }}</template>
           </span>
-          <span v-if="link.quote" class="item-library-quote">{{ link.quote }}</span>
-          <span v-if="link.note" class="item-library-note">{{ link.note }}</span>
         </button>
         <NButton
           v-if="canManage"
@@ -331,13 +321,7 @@ onMounted(loadLinks);
 
 .item-library-head span {
   color: var(--th-muted);
-  font-size: 10px;
-}
-
-.item-library-head p {
-  margin: 2px 0 0;
-  color: var(--th-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .item-library-empty {
@@ -407,20 +391,9 @@ onMounted(loadLinks);
   color: rgb(var(--primary-color));
 }
 
-.item-library-meta,
-.item-library-note {
+.item-library-meta {
   color: var(--th-muted);
   font-size: 10px;
-}
-
-.item-library-quote {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--th-ink-soft);
-  font-size: 10.5px;
-  line-height: 1.5;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .document-choice {

@@ -20,7 +20,7 @@ const metaStore = useMetaStore();
 
 <template>
   <div class="grid grid-cols-2 items-end gap-x-12px gap-y-10px border-b border-line px-16px py-12px lg:flex lg:flex-wrap">
-    <div class="col-span-2 min-w-0 lg:min-w-300px lg:flex-1">
+    <div class="col-span-2 min-w-0 lg:w-300px lg:shrink-0">
       <span class="field-label">关键词</span>
       <NInput
         :value="props.filters.keyword"
@@ -59,7 +59,7 @@ const metaStore = useMetaStore();
     </div>
 
     <NButton
-      class="col-span-2 justify-self-start lg:ml-auto"
+      class="col-span-2 justify-self-start"
       size="small"
       secondary
       :disabled="!props.canReset"

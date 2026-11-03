@@ -13,13 +13,10 @@ from app.core.deps import DbSession, require_menu_access
 from app.db.session import session_engine
 from app.models import LibraryItemLink, User
 from app.schemas.common import Message, Page
-from app.schemas.document import DocumentCommitResult
 from app.schemas.library import (
     LibraryDocumentBrief,
     LibraryDocumentDetail,
     LibraryDocumentUpdate,
-    LibraryImportCommitRequest,
-    LibraryImportParseOut,
     LibraryLinkCreate,
     LibraryLinkOut,
     LibraryPreviewOut,
@@ -36,13 +33,20 @@ router = APIRouter(prefix="/library", tags=["资料库"])
 
 LIBRARY_READ_MENUS = (
     "records_library",
+    "records_imports",
     "records_ledger",
     "search",
     "records_board",
     "inbox",
     "summary_worklogs",
 )
-LIBRARY_WRITE_MENUS = ("records_library", "records_ledger", "records_board", "inbox")
+LIBRARY_WRITE_MENUS = (
+    "records_library",
+    "records_imports",
+    "records_ledger",
+    "records_board",
+    "inbox",
+)
 PageParam = Annotated[int, Query(ge=1)]
 PageSizeParam = Annotated[int, Query(ge=1, le=200, alias="pageSize")]
 
@@ -408,51 +412,6 @@ def download_library_version(
         media_type=version.content_type or "application/octet-stream",
         filename=version.original_filename,
     )
-
-
-@router.post(
-    "/documents/{document_id}/imports/parse",
-    response_model=LibraryImportParseOut,
-    summary="从资料解析台账草稿",
-)
-def parse_library_import(
-    document_id: int,
-    db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
-    version_id: Annotated[int | None, Query(description="指定版本")] = None,
-    mode: Annotated[str, Query(pattern="^(auto|rule|ai)$", description="解析模式")] = "auto",
-) -> LibraryImportParseOut:
-    data_scope = resolve_data_scope(db, actor)
-    document = library_service.get_document(db, document_id, data_scope)
-    parse = library_service.parse_import(
-        db,
-        document,
-        version_id=version_id,
-        mode=mode,
-        actor=actor,
-        data_scope=data_scope,
-    )
-    version = library_service.get_version(db, version_id, data_scope) if version_id else document.current_version
-    if version is None:
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="资料还没有可导入版本")
-    return LibraryImportParseOut(document_id=document.id, version_id=version.id, parse=parse)
-
-
-@router.post(
-    "/documents/{document_id}/imports/commit",
-    response_model=DocumentCommitResult,
-    summary="确认从资料导入台账",
-)
-def commit_library_import(
-    document_id: int,
-    payload: LibraryImportCommitRequest,
-    db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
-) -> DocumentCommitResult:
-    data_scope = resolve_data_scope(db, actor)
-    document = library_service.get_document(db, document_id, data_scope)
-    result = library_service.commit_import(db, document, payload, actor, data_scope)
-    return DocumentCommitResult.model_validate(result)
 
 
 @router.get("/items/{item_id}/links", response_model=list[LibraryLinkOut], summary="记录的依据资料")

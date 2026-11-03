@@ -20,7 +20,6 @@ declare module "@elegant-router/types" {
     "403": "/403";
     "404": "/404";
     "500": "/500";
-    "documents": "/documents";
     "iframe-page": "/iframe-page/:url";
     "inbox": "/inbox";
     "item": "/item/:id";
@@ -28,6 +27,7 @@ declare module "@elegant-router/types" {
     "login": "/login/:module(pwd-login)?";
     "records": "/records";
     "records_board": "/records/board";
+    "records_imports": "/records/imports";
     "records_ledger": "/records/ledger";
     "records_library": "/records/library";
     "records_projects": "/records/projects";
@@ -82,7 +82,6 @@ declare module "@elegant-router/types" {
     | "403"
     | "404"
     | "500"
-    | "documents"
     | "iframe-page"
     | "inbox"
     | "item"
@@ -114,11 +113,11 @@ declare module "@elegant-router/types" {
     | "500"
     | "iframe-page"
     | "login"
-    | "documents"
     | "inbox"
     | "item"
     | "library"
     | "records_board"
+    | "records_imports"
     | "records_ledger"
     | "records_library"
     | "records_projects"

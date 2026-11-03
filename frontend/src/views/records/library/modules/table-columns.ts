@@ -1,13 +1,14 @@
 import { h } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
-import { formatFileSize, libraryCategoryColor, libraryCategoryLabel } from '@/constants/library';
+import { libraryCategoryColor, libraryCategoryLabel } from '@/constants/library';
 import { formatDateTime } from '@/utils/common';
 
 interface ColumnActions {
   deleted: boolean;
   rowNumberOf: (rowIndex: number) => number;
   onOpen: (document: Api.Library.Document) => void;
+  onOpenLinks: (document: Api.Library.Document) => void;
   onPreview: (document: Api.Library.Document) => void;
   onRecycle: (document: Api.Library.Document) => void;
   onRestore: (document: Api.Library.Document) => void;
@@ -30,35 +31,28 @@ export function createLibraryColumns(
         h('span', { class: 'text-12px tabular-nums text-muted' }, actions.rowNumberOf(index))
     },
     {
-      title: '资料',
+      title: '资料名称',
       key: 'title',
       minWidth: 250,
-      align: 'left',
-      titleAlign: 'left',
+      align: 'center',
+      titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex min-w-0 flex-col gap-2px' }, [
-          h(
-            'button',
-            {
-              type: 'button',
-              class:
-                'block max-w-full cursor-pointer truncate bg-transparent p-0 text-left text-14px font-550 text-ink hover:text-primary',
-              title: '查看资料详情',
-              onClick: () => actions.onOpen(row)
-            },
-            row.title
-          ),
-          h(
-            'span',
-            { class: 'truncate text-11px text-muted', title: row.current_version?.original_filename ?? '' },
-            row.current_version?.original_filename ?? '尚无当前版本'
-          )
-        ])
+        h(
+          'button',
+          {
+            type: 'button',
+            class:
+              'block w-full min-w-0 cursor-pointer truncate bg-transparent p-0 text-center text-14px font-550 text-ink hover:text-primary',
+            title: '查看资料详情',
+            onClick: () => actions.onOpen(row)
+          },
+          row.title
+        )
     },
     {
       title: '当前版本',
       key: 'current_version',
-      width: 126,
+      width: 96,
       align: 'center',
       titleAlign: 'center',
       render: row => {
@@ -66,14 +60,9 @@ export function createLibraryColumns(
 
         if (!version) return h('span', { class: 'text-12px text-muted' }, '-');
 
-        return h('div', { class: 'flex flex-col items-center gap-3px' }, [
-          h(NTag, { size: 'tiny', type: 'info', bordered: false }, { default: () => `V${version.version_no}` }),
-          h(
-            'span',
-            { class: 'text-10px tabular-nums text-muted' },
-            `${version.extension.replace('.', '').toUpperCase()} · ${formatFileSize(version.size)}`
-          )
-        ]);
+        return h(NTag, { size: 'tiny', type: 'info', bordered: false }, {
+          default: () => `V${version.version_no}`
+        });
       }
     },
     {
@@ -115,17 +104,28 @@ export function createLibraryColumns(
       render: row => h('span', { class: 'text-12px tabular-nums text-ink-soft' }, row.version_count)
     },
     {
-      title: '依据数',
+      title: '台账关联',
       key: 'link_count',
-      width: 80,
+      width: 100,
       align: 'center',
       titleAlign: 'center',
       render: row =>
-        h(
-          'span',
-          { class: ['text-12px tabular-nums', row.link_count ? 'font-600 text-primary' : 'text-muted'] },
-          row.link_count
-        )
+        row.link_count
+          ? h(
+              NButton,
+              {
+                size: 'tiny',
+                type: 'primary',
+                secondary: true,
+                title: `查看 ${row.link_count} 条关联记录`,
+                onClick: (event: MouseEvent) => {
+                  event.stopPropagation();
+                  actions.onOpenLinks(row);
+                }
+              },
+              { default: () => `${row.link_count} 条` }
+            )
+          : h('span', { class: 'text-12px text-muted' }, '未关联')
     },
     {
       title: '上传人',
@@ -172,7 +172,7 @@ export function createLibraryColumns(
             {
               size: 'small',
               quaternary: true,
-              type: actions.deleted ? 'primary' : 'error',
+              type: actions.deleted ? 'success' : 'error',
               title: actions.deleted ? '恢复资料' : '移入回收站',
               onClick: (event: MouseEvent) => {
                 event.stopPropagation();

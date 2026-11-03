@@ -109,13 +109,6 @@ function openRecords() {
         <span class="project-identity__separator">·</span>
         <span>共 {{ summary.total }} 条记录</span>
       </p>
-
-      <p v-if="project?.description" class="project-identity__description">
-        {{ project.description }}
-      </p>
-      <p v-else-if="isGhost" class="project-identity__description">
-        这些记录还没有归入项目，可在台账中逐条补充归属。
-      </p>
     </div>
   </div>
 
@@ -301,18 +294,6 @@ function openRecords() {
 
 .project-identity__separator {
   color: var(--th-line-strong);
-}
-
-.project-identity__description {
-  display: -webkit-box;
-  margin: 5px 0 0;
-  overflow: hidden;
-  color: var(--th-ink-soft);
-  font-size: 11.5px;
-  line-height: 17px;
-  text-align: center;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .project-health {

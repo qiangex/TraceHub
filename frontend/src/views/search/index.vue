@@ -328,7 +328,7 @@ onBeforeUnmount(() => {
                   <strong>{{ answer.document_total }}</strong>
                   <span>份资料</span>
                 </div>
-                <p v-if="!answer.total" class="qa-answer-stats__note">
+                <p v-if="!answer.total && answer.documents.length" class="qa-answer-stats__note">
                   本次未命中记录，可继续核对下方资料原文线索。
                 </p>
                 <NButton

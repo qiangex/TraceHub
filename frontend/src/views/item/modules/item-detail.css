@@ -361,11 +361,13 @@
 }
 
 .record-rail .worklog-panel,
+.record-rail .item-library-panel,
 .record-rail .attachment-panel {
   background: color-mix(in srgb, var(--th-sunken) 48%, var(--th-panel));
 }
 
 .record-panel__section.worklog-panel,
+.record-panel__section.item-library-panel,
 .record-panel__section.attachment-panel {
   padding: 0;
 }

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { LIBRARY_WRITE_MENU_KEYS } from '@/constants/menu-access';
 import {
+  createImportTasks,
   downloadLibraryVersion,
   fetchLibraryDocument,
   fetchLibraryDocumentLinks,
@@ -46,6 +47,7 @@ const detectingVersions = ref(false);
 const mergingDocumentId = ref<number | null>(null);
 const saving = ref(false);
 const actionPending = ref<number | null>(null);
+const creatingImport = ref(false);
 let requestSequence = 0;
 
 const documentId = computed(() => Number(route.params.id));
@@ -134,6 +136,14 @@ async function load() {
   } finally {
     if (sequence === requestSequence) endLoading();
   }
+}
+
+function scrollToLinks() {
+  if (route.hash !== '#library-links' || !document.value) return;
+
+  window.setTimeout(() => {
+    window.document.getElementById('library-links')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 320);
 }
 
 function preview(versionId?: number | null) {
@@ -328,12 +338,36 @@ function download(version?: Api.Library.Version | null) {
 
 function importToLedger(version?: Api.Library.Version | null) {
   const target = version ?? currentVersion.value;
-  if (!target) return;
-  router.push({
-    name: 'documents',
-    query: {
-      library_document_id: String(documentId.value),
-      version_id: String(target.id)
+  if (!target || !document.value || creatingImport.value) return;
+
+  window.$dialog?.warning({
+    title: '导入到记录台账',
+    content: `确认从「${document.value.title}」V${target.version_no} 创建导入任务？解析会进入后台队列，完成后可逐条核对再生成记录；来源会固定在这一版。`,
+    positiveText: '继续导入',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      creatingImport.value = true;
+      try {
+        const { data, error } = await createImportTasks({
+          version_ids: [target.id],
+          mode: 'auto',
+          project_id: document.value?.project_id ?? null,
+          create_worklogs: true
+        });
+        if (error || !data) return;
+
+        window.$message?.success('导入任务已创建，解析完成后可继续核对');
+        const task = data.tasks[0];
+        await router.push({
+          name: 'records_imports',
+          query: {
+            batch_id: data.batch_id,
+            ...(task ? { task_id: String(task.id) } : {})
+          }
+        });
+      } finally {
+        creatingImport.value = false;
+      }
     }
   });
 }
@@ -349,7 +383,10 @@ watch(documentId, () => {
 onMounted(async () => {
   await metaStore.load();
   await load();
+  scrollToLinks();
 });
+
+watch(() => route.hash, scrollToLinks);
 </script>
 
 <template>
@@ -413,10 +450,7 @@ onMounted(async () => {
         <main class="library-main">
           <section class="card library-section">
             <div class="library-section__head">
-              <div>
-                <span class="library-kicker">VERSIONS</span>
-                <h2>版本历史</h2>
-              </div>
+              <h2>版本历史</h2>
               <span class="text-11px text-muted">记录关联固定到具体版本，不随“当前版本”变化</span>
             </div>
 
@@ -493,10 +527,7 @@ onMounted(async () => {
 
           <section class="card library-section">
             <div class="library-section__head">
-              <div>
-                <span class="library-kicker">AUDIT</span>
-                <h2>资料动态</h2>
-              </div>
+              <h2>资料动态</h2>
               <span class="text-11px text-muted">{{ document.events.length }} 条记录</span>
             </div>
 
@@ -519,10 +550,7 @@ onMounted(async () => {
         <aside class="library-rail">
           <section class="card library-section current-card">
             <div class="library-section__head">
-              <div>
-                <span class="library-kicker">CURRENT</span>
-                <h2>当前版本</h2>
-              </div>
+              <h2>当前版本</h2>
             </div>
             <template v-if="currentVersion">
               <div class="current-version-title">V{{ currentVersion.version_no }}</div>
@@ -540,6 +568,7 @@ onMounted(async () => {
                 size="small"
                 secondary
                 type="primary"
+                :loading="creatingImport"
                 @click="importToLedger(currentVersion)"
               >
                 <template #icon><SvgIcon icon="mdi:database-arrow-right-outline" /></template>
@@ -549,12 +578,9 @@ onMounted(async () => {
             <div v-else class="library-empty">还没有可用版本。</div>
           </section>
 
-          <section class="card library-section">
+          <section id="library-links" class="card library-section scroll-mt-16px">
             <div class="library-section__head">
-              <div>
-                <span class="library-kicker">EVIDENCE</span>
-                <h2>关联台账</h2>
-              </div>
+              <h2>关联台账</h2>
               <span class="text-11px text-muted">{{ links.length }}</span>
             </div>
 
@@ -708,7 +734,7 @@ onMounted(async () => {
   justify-content: space-between;
   gap: 18px;
   overflow: hidden;
-  padding: 24px;
+  padding: 18px 22px 17px;
   background:
     radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--library-accent) 12%, transparent), transparent 38%),
     var(--th-panel);
@@ -755,17 +781,17 @@ onMounted(async () => {
 
 .library-hero h1 {
   max-width: 880px;
-  margin: 11px 0 0;
+  margin: 8px 0 0;
   color: var(--th-ink);
-  font-size: clamp(22px, 3vw, 32px);
-  font-weight: 680;
-  letter-spacing: -0.035em;
-  line-height: 1.25;
+  font-size: clamp(20px, 2vw, 24px);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.38;
 }
 
 .library-description {
   max-width: 760px;
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   color: var(--th-ink-soft);
   font-size: 13px;
   line-height: 1.75;
@@ -776,7 +802,7 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
-  margin-top: 16px;
+  margin-top: 10px;
   color: var(--th-muted);
   font-size: 11px;
 }
@@ -818,25 +844,19 @@ onMounted(async () => {
 .library-section__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 15px 18px 12px;
+  gap: 8px 12px;
+  padding: 11px 16px 10px;
   border-bottom: 1px solid var(--th-line);
 }
 
 .library-section__head h2 {
-  margin: 2px 0 0;
+  margin: 0;
   color: var(--th-ink);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
-}
-
-.library-kicker {
-  color: var(--library-accent);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  line-height: 1.35;
 }
 
 .version-list {

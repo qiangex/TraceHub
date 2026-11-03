@@ -1,12 +1,21 @@
-"""文档导入：Markdown / Word / Excel 解析成草稿，确认后入库。"""
+"""资料导入：Markdown / Word / Excel 解析成草稿，确认后入库。"""
 
 import base64
 import io
+import json
 import zipfile
 
-PARSE_API = "/api/v1/documents/parse"
-COMMIT_API = "/api/v1/documents/commit"
-OPTIONS_API = "/api/v1/documents/options"
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from app.core.data_scope import resolve_data_scope
+from app.db.session import get_db
+from app.main import app as fastapi_app
+from app.models import User
+from app.schemas.document import DocumentCommitRequest, DocumentCommitResult
+from app.services.documents import commit_entries, parse_document
+
+OPTIONS_API = "/api/v1/imports/options"
 TINY_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Wl6sAAAAASUVORK5CYII="
 )
@@ -34,12 +43,58 @@ SAMPLE_MD = """# 1、问题记录
 """
 
 
+class ServiceResponse:
+    def __init__(self, status_code: int, body: dict):
+        self.status_code = status_code
+        self.body = body
+
+    @property
+    def text(self) -> str:
+        return json.dumps(self.body, ensure_ascii=False)
+
+    def json(self) -> dict:
+        return self.body
+
+
+def _db_and_actor(client):
+    db = next(fastapi_app.dependency_overrides[get_db]())
+    actor = db.execute(select(User).where(User.username == "admin")).scalar_one()
+    return db, actor
+
+
 def _upload(client, headers, content: bytes, filename: str, **params):
-    return client.post(
-        PARSE_API,
-        files={"file": (filename, io.BytesIO(content), "application/octet-stream")},
-        params=params,
-        headers=headers,
+    del headers
+    db, actor = _db_and_actor(client)
+    try:
+        result = parse_document(
+            db,
+            filename,
+            content,
+            params.get("project_id"),
+            mode=params.get("mode", "auto"),
+            data_scope=resolve_data_scope(db, actor),
+            user_id=actor.id,
+        )
+    except HTTPException as exc:
+        return ServiceResponse(exc.status_code, {"detail": exc.detail})
+    return ServiceResponse(200, result.model_dump(mode="json"))
+
+
+def _commit(client, headers, payload: dict):
+    del headers
+    db, actor = _db_and_actor(client)
+    try:
+        result = commit_entries(
+            db,
+            DocumentCommitRequest.model_validate(payload),
+            actor,
+            data_scope=resolve_data_scope(db, actor),
+        )
+    except HTTPException as exc:
+        return ServiceResponse(exc.status_code, {"detail": exc.detail})
+    return ServiceResponse(
+        200,
+        DocumentCommitResult.model_validate(result).model_dump(mode="json"),
     )
 
 
@@ -235,10 +290,10 @@ def test_docx_images_are_committed_as_attachments(client, auth_headers, tmp_path
     assert parsed["entries"][0]["images"][0]["content_type"] == "image/png"
     image_key = parsed["entries"][0]["images"][0]["key"]
 
-    commit = client.post(
-        COMMIT_API,
-        headers=auth_headers,
-        json={
+    commit = _commit(
+        client,
+        auth_headers,
+        {
             "import_id": parsed["import_id"],
             "entries": [
                 {
@@ -309,10 +364,10 @@ def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_pa
     assert "[图片：" in parsed["entries"][0]["raw_text"]
     assert parsed["import_id"]
 
-    commit = client.post(
-        COMMIT_API,
-        headers=auth_headers,
-        json={
+    commit = _commit(
+        client,
+        auth_headers,
+        {
             "import_id": parsed["import_id"],
             "entries": [
                 {
@@ -714,7 +769,7 @@ def test_commit_creates_items_and_worklogs(client, auth_headers, project):
             {"title": "不需要报工时的一条", "estimated_days": 1},
         ],
     }
-    response = client.post(COMMIT_API, json=payload, headers=auth_headers)
+    response = _commit(client, auth_headers, payload)
     assert response.status_code == 200, response.text
     body = response.json()
 
@@ -736,10 +791,10 @@ def test_commit_creates_items_and_worklogs(client, auth_headers, project):
 
 def test_commit_keeps_content_and_raw_text_separate(client, auth_headers):
     raw_text = "- [x] 3、修复归档接口日志输出\n- 保留完整原文，不做摘要"
-    response = client.post(
-        COMMIT_API,
-        headers=auth_headers,
-        json={
+    response = _commit(
+        client,
+        auth_headers,
+        {
             "entries": [
                 {
                     "title": "修复归档接口日志输出",
@@ -769,7 +824,7 @@ def test_parse_then_commit_roundtrip(client, auth_headers):
         }
         for entry in parsed["entries"]
     ]
-    response = client.post(COMMIT_API, json={"entries": entries}, headers=auth_headers)
+    response = _commit(client, auth_headers, {"entries": entries})
     assert response.status_code == 200, response.text
     assert response.json()["created"] == 3
     assert response.json()["worklogs"] == 3

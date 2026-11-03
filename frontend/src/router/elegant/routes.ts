@@ -40,18 +40,6 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
-    name: 'documents',
-    path: '/documents',
-    component: 'layout.base$view.documents',
-    meta: {
-      title: 'documents',
-      i18nKey: 'route.documents',
-      hideInMenu: true,
-      activeMenu: 'records_ledger',
-      menuKey: 'records_ledger'
-    }
-  },
-  {
     name: 'iframe-page',
     path: '/iframe-page/:url',
     component: 'layout.base$view.iframe-page',
@@ -87,7 +75,15 @@ export const generatedRoutes: GeneratedRoute[] = [
       hideInMenu: true,
       activeMenu: 'records_ledger',
       singleTab: true,
-      menuKeys: ['inbox', 'records_ledger', 'search', 'records_board', 'records_library', 'summary_worklogs'],
+      menuKeys: [
+        'inbox',
+        'records_ledger',
+        'search',
+        'records_board',
+        'records_library',
+        'records_imports',
+        'summary_worklogs'
+      ],
       menuKey: 'records_ledger'
     }
   },
@@ -140,6 +136,18 @@ export const generatedRoutes: GeneratedRoute[] = [
           icon: 'mdi:view-column-outline',
           order: 3,
           menuKey: 'records_board'
+        }
+      },
+      {
+        name: 'records_imports',
+        path: '/records/imports',
+        component: 'view.records_imports',
+        meta: {
+          title: 'records_imports',
+          i18nKey: 'route.records_imports',
+          menuKey: 'records_imports',
+          icon: 'mdi:file-import-outline',
+          order: 5
         }
       },
       {

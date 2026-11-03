@@ -970,6 +970,8 @@ def commit_import(
     payload: LibraryImportCommitRequest,
     actor: User,
     data_scope: DataScope | None,
+    *,
+    import_task_id: int | None = None,
 ):
     version = get_version(db, payload.version_id, data_scope) if payload.version_id else document.current_version
     if version is None or version.document_id != document.id:
@@ -1009,7 +1011,7 @@ def commit_import(
         f"从 V{version.version_no} 导入 {result['created']} 条记录",
         actor_id=actor.id,
         version_id=version.id,
-        meta={"created": result["created"]},
+        meta={"created": result["created"], "import_task_id": import_task_id},
     )
     db.commit()
     return result

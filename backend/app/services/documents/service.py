@@ -1,4 +1,4 @@
-"""文档导入：分发解析引擎，并把确认后的草稿写成记录。
+"""资料导入：分发解析引擎，并把确认后的草稿写成记录。
 
 入口固定两步：`parse_document` 只出草稿，`commit_entries` 才落库。
 两步分开是因为文档排版没法保证切得准，入库前必须有人过一眼。
@@ -554,7 +554,7 @@ def commit_entries(
                     days=Decimal(str(entry.work_days)),
                     kind=WorklogKind.ACTUAL,
                     content=item.title,
-                    note="由文档导入生成",
+                    note="由资料导入生成",
                 )
             )
             worklog_count += 1
@@ -580,7 +580,7 @@ def commit_entries(
             item_service.add_log(
                 db,
                 item,
-                f"从导入文档附带 {len(entry_images)} 张图片",
+                f"从导入资料附带 {len(entry_images)} 张图片",
                 actor,
                 kind="system",
             )

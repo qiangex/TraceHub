@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import Float, bindparam, cast, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import settings
 from app.core.data_scope import DataScope, apply_library_scope
 from app.models import LibraryDocument, LibraryDocumentChunk, LibraryDocumentVersion
 from app.models.library import VectorType
@@ -245,6 +246,8 @@ def _semantic_hits(
     hits: list[DocumentHitData] = []
     for chunk, version, document, value in db.execute(stmt).all():
         similarity = max(0.0, 1.0 - float(value))
+        if similarity < settings.library_search_semantic_min_score:
+            continue
         hits.append(
             DocumentHitData(
                 document=document,

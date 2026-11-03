@@ -266,16 +266,6 @@ itemChangedBus.on(reload);
             <template #icon><SvgIcon icon="mdi:file-excel-outline" /></template>
             导出表格
           </NButton>
-          <NButton
-            v-if="canManageRecords"
-            size="small"
-            type="primary"
-            class="max-sm:w-full sm:min-w-92px"
-            @click="router.push({ name: 'documents' })"
-          >
-            <template #icon><SvgIcon icon="mdi:file-import-outline" /></template>
-            导入文档
-          </NButton>
         </div>
       </div>
 

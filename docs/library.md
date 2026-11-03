@@ -2,7 +2,7 @@
 
 ## 一、定位
 
-资料库是台账的证据底座，不是第二个“文档导入”按钮。
+资料库是台账的证据底座，不是第二个“资料导入”入口。
 
 原始文件先归档成逻辑资料和不可变版本，再生成可检索文本、定位分块和预览产物。台账记录引用的是具体
 `version_id`，所以资料后续上传 V2、V3 不会偷偷改变旧记录的依据。
@@ -16,10 +16,8 @@
 - LibreOffice 转换、扫描 PDF OCR、Word / Excel 内嵌图片 OCR
 - 中文关键词 + 语义混合检索
 - 相似文件识别、V1/V2 版本管理、人工确认和拆分
-- 从资料库导入台账，并固定绑定来源版本
+- 从资料库批量导入台账：每份资料独立任务，进度、草稿、失败原因和生成记录留档，并固定绑定来源版本
 - 记录详情反向展示引用资料，资料详情反向展示引用记录
-
-旧「文档导入」入口暂时保留，等资料库使用稳定、历史数据迁移完成后再移除。
 
 ## 二、架构
 
@@ -54,6 +52,8 @@ API 和 Worker 共享同一份文件卷，但使用不同的运行环境。Libre
 | `library_processing_jobs` | PostgreSQL 任务队列：租约、心跳、重试、错误 |
 | `library_document_item_links` | 台账依据：固定 `version_id`、关系类型、定位和引用 |
 | `library_document_events` | 资料审计流水：归并、拆分、删除、恢复、重新处理 |
+| `document_import_tasks` | 导入任务：批次、来源资料/版本快照、状态、持久化草稿、失败原因和生成数量 |
+| `document_import_task_items` | 任务生成的记录快照：记录编号、标题和关联记录 ID |
 
 文件本身存 `STORAGE_DIR/library/<document_id>/v<version>/...`，数据库保存元数据和路径，不用大字段存二进制。
 
@@ -121,6 +121,11 @@ processing
 
 台账检索返回资料命中时，会带版本、片段、定位信息和 OCR 标记；前端打开预览时跳到对应版本和页码。
 
+导入台账时，用户在「记录管理 → 导入任务」选择一个或多个已处理完成的 `version_id`。
+每份资料创建一条独立任务并进入同一个 PostgreSQL 队列；解析完成后草稿保存在任务表里，
+关闭页面、刷新或稍后回来都能继续核对。确认入库后生成记录、附件和可选工时，并写入
+`library_document_item_links.relation_type=source`；任务历史不会被删除，生成记录被彻底删除后仍保留快照。
+
 ## 六、预览与 OCR
 
 | 格式 | 预览方式 | 文本来源 |
@@ -149,7 +154,8 @@ PaddleOCR，而不是改上传和版本主流程。
 1. `pg_trgm` / `ILIKE`：标题、文件名、正文分块，适合编号、错误码、专有名词。
 2. pgvector：`bge-small-zh-v1.5` 语义召回，补同义表达和自然语言问法。
 
-两路结果使用 RRF 融合。默认只搜索当前版本；开启 `include_history=true` 后按
+语义召回会先按 `LIBRARY_SEARCH_SEMANTIC_MIN_SCORE`（默认 `0.55`）过滤，低于下限的最近邻不参与融合；
+避免无关问题因为“总有一个最接近的向量”而返回资料。两路结果再使用 RRF 融合。默认只搜索当前版本；开启 `include_history=true` 后按
 “资料 ID + 版本 ID”合并，历史版本不会被当前版本覆盖。
 
 台账检索和 AI 问答也复用同一套资料命中，返回记录、资料版本和引用片段，不允许模型引入库外资料。
@@ -208,6 +214,7 @@ Worker 用 PostgreSQL `SKIP LOCKED` 领取任务：
 | `LIBRARY_OCR_ENGINE` | `tesseract` | OCR 适配器 |
 | `LIBRARY_OCR_LANGUAGES` | `chi_sim+eng` | Tesseract 语言包 |
 | `LIBRARY_EMBEDDING_MODEL` | `BAAI/bge-small-zh-v1.5` | 512 维本地向量模型 |
+| `LIBRARY_SEARCH_SEMANTIC_MIN_SCORE` | `0.55` | 语义检索最低余弦相似度 |
 | `LIBRARY_WORKER_CPUS` | `2` | Worker CPU 上限 |
 | `LIBRARY_WORKER_MEMORY_LIMIT` | `2g` | Worker 内存上限 |
 

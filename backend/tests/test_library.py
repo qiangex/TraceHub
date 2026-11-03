@@ -72,6 +72,41 @@ def _document(client, headers: dict[str, str], document_id: int) -> dict:
     return response.json()
 
 
+def _create_import_task(
+    client,
+    headers: dict[str, str],
+    version_id: int,
+    **payload,
+) -> dict:
+    response = client.post(
+        "/api/v1/imports",
+        json={"version_ids": [version_id], "mode": "rule", **payload},
+        headers=headers,
+    )
+    assert response.status_code == 202, response.text
+    return response.json()["tasks"][0]
+
+
+def _import_task(client, headers: dict[str, str], task_id: int) -> dict:
+    response = client.get(f"/api/v1/imports/{task_id}", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _commit_import_task(
+    client,
+    headers: dict[str, str],
+    task_id: int,
+    entries: list[dict],
+    **payload,
+):
+    return client.post(
+        f"/api/v1/imports/{task_id}/commit",
+        json={"entries": entries, **payload},
+        headers=headers,
+    )
+
+
 def test_markdown_upload_preview_search_and_recycle(
     client,
     auth_headers,
@@ -164,15 +199,19 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
     version_id = _document(client, auth_headers, document_id)["current_version"]["id"]
 
-    imported = client.post(
-        f"{DOCUMENTS_API}/{document_id}/imports/commit",
-        json={
-            "version_id": version_id,
-            "project_id": project.id,
-            "create_worklogs": False,
-            "entries": [{"title": "被资料引用的记录", "type": "requirement", "status": "pending"}],
-        },
-        headers=auth_headers,
+    task = _create_import_task(
+        client,
+        auth_headers,
+        version_id,
+        project_id=project.id,
+        create_worklogs=False,
+    )
+    assert _import_task(client, auth_headers, task["id"])["status"] == "awaiting_confirmation"
+    imported = _commit_import_task(
+        client,
+        auth_headers,
+        task["id"],
+        [{"title": "被资料引用的记录", "type": "requirement", "status": "pending"}],
     )
     assert imported.status_code == 200, imported.text
     linked_item_id = imported.json()["items"][0]["id"]
@@ -478,13 +517,10 @@ def test_legacy_xls_uses_worker_cached_workbook_for_preview_and_import(
     assert preview.json()["sheets"][0]["rows"][1] == ["缓存转换结果", "Worker 只转换一次", "1"]
     assert conversion_calls == 1
 
-    parsed = client.post(
-        f"{DOCUMENTS_API}/{document_id}/imports/parse",
-        params={"version_id": version_id, "mode": "rule"},
-        headers=auth_headers,
-    )
-    assert parsed.status_code == 200, parsed.text
-    assert parsed.json()["parse"]["entry_count"] >= 1
+    task = _create_import_task(client, auth_headers, version_id)
+    parsed = _import_task(client, auth_headers, task["id"])
+    assert parsed["status"] == "awaiting_confirmation", parsed["error"]
+    assert parsed["draft"]["entry_count"] >= 1
     assert conversion_calls == 1
 
 
@@ -504,30 +540,29 @@ def test_import_creates_record_and_evidence_stays_on_original_version(
     document = _document(client, auth_headers, document_id)
     version_id = document["current_version"]["id"]
 
-    parsed = client.post(
-        f"{DOCUMENTS_API}/{document_id}/imports/parse",
-        params={"version_id": version_id, "mode": "rule"},
-        headers=auth_headers,
+    task = _create_import_task(
+        client,
+        auth_headers,
+        version_id,
+        project_id=project.id,
+        create_worklogs=False,
     )
-    assert parsed.status_code == 200, parsed.text
-    assert parsed.json()["parse"]["entry_count"] == 1
+    parsed = _import_task(client, auth_headers, task["id"])
+    assert parsed["status"] == "awaiting_confirmation", parsed["error"]
+    assert parsed["draft"]["entry_count"] == 1
 
-    committed = client.post(
-        f"{DOCUMENTS_API}/{document_id}/imports/commit",
-        json={
-            "version_id": version_id,
-            "project_id": project.id,
-            "create_worklogs": False,
-            "entries": [
-                {
-                    "title": "登录失败时展示可读提示并保留错误码",
-                    "type": "issue",
-                    "status": "pending",
-                    "priority": "high",
-                }
-            ],
-        },
-        headers=auth_headers,
+    committed = _commit_import_task(
+        client,
+        auth_headers,
+        task["id"],
+        [
+            {
+                "title": "登录失败时展示可读提示并保留错误码",
+                "type": "issue",
+                "status": "pending",
+                "priority": "high",
+            }
+        ],
     )
     assert committed.status_code == 200, committed.text
     item_id = committed.json()["items"][0]["id"]
@@ -956,6 +991,72 @@ def test_pgvector_semantic_search_returns_scalar_distance(
     assert hits[0].match_type == "semantic"
     assert hits[0].document.id == document.id
     assert isinstance(hits[0].score, float)
+
+
+def test_semantic_search_drops_unrelated_nearest_vectors(
+    client,
+    auth_headers,
+    db_session,
+    admin_user,
+    project,
+    monkeypatch,
+):
+    """向量最近邻不等于命中；无关问题不能把资料当原文线索返回。"""
+    document = LibraryDocument(
+        title="语义检索资料",
+        project_id=project.id,
+        dept_id=admin_user.dept_id,
+        category="requirement",
+        status="active",
+        uploader_id=admin_user.id,
+    )
+    db_session.add(document)
+    db_session.flush()
+    version = LibraryDocumentVersion(
+        document_id=document.id,
+        version_no=1,
+        original_filename="semantic.md",
+        storage_key="1/v1/original.md",
+        extension=".md",
+        size=10,
+        sha256="b" * 64,
+        status="ready",
+        preview_status="ready",
+        ocr_status="not_needed",
+        index_status="semantic",
+    )
+    db_session.add(version)
+    db_session.flush()
+    db_session.add(
+        LibraryDocumentChunk(
+            version_id=version.id,
+            seq=0,
+            content="权限校验失败时应保留原始错误码。",
+            embedding=[1.0] + [0.0] * 511,
+            embedding_model=settings.library_embedding_model,
+        )
+    )
+    document.current_version_id = version.id
+    db_session.commit()
+
+    unrelated_query = [0.0, 1.0] + [0.0] * 510
+    monkeypatch.setattr(library_embeddings, "embed_query", lambda _text: unrelated_query)
+
+    hits = library_search.search_documents(db_session, "你大爷", limit=5)
+    assert hits == []
+
+    search = client.get("/api/v1/search", params={"q": "你大爷"}, headers=auth_headers)
+    assert search.status_code == 200, search.text
+    assert search.json()["document_total"] == 0
+
+    ask = client.post(
+        "/api/v1/ai/ask",
+        json={"question": "你大爷", "use_llm": False},
+        headers=auth_headers,
+    )
+    assert ask.status_code == 200, ask.text
+    assert ask.json()["document_total"] == 0
+    assert ask.json()["documents"] == []
 
 
 def test_pdf_ocr_marks_only_low_text_pages(db_session, monkeypatch):
