@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import dayjs from 'dayjs';
 
 defineOptions({
   name: 'WorkbenchHero'
@@ -8,32 +7,12 @@ defineOptions({
 
 const props = defineProps<{
   summary: Api.Reminder.Summary;
-  overview: Api.Stats.Overview | null;
-  trend: Api.Stats.TrendPoint[];
   scopeLabel: string;
 }>();
 
 const emit = defineEmits<{
   focusQueue: [];
 }>();
-
-const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'];
-
-const createdTotal = computed(() => props.trend.reduce((total, point) => total + point.created, 0));
-const completedTotal = computed(() => props.trend.reduce((total, point) => total + point.completed, 0));
-const chartMax = computed(() =>
-  Math.max(1, ...props.trend.flatMap(point => [point.created, point.completed]))
-);
-
-const trendBars = computed(() =>
-  props.trend.map(point => ({
-    day: point.day,
-    label: weekdayLabels[dayjs(point.day).day()],
-    title: `${point.day}：新增 ${point.created}，收口 ${point.completed}`,
-    createdHeight: `${(point.created / chartMax.value) * 100}%`,
-    completedHeight: `${(point.completed / chartMax.value) * 100}%`
-  }))
-);
 
 const headline = computed(() =>
   props.summary.total ? `先推进 ${props.summary.total} 条` : '今天的行动面很干净'
@@ -65,65 +44,27 @@ const description = computed(() => {
           <template #icon><SvgIcon icon="mdi:format-list-checks" /></template>
           进入行动队列
         </NButton>
-        <RouterLink
-          class="workbench-hero__ledger-link"
-          :to="{ name: 'records_ledger', query: { status: ['pending', 'in_progress', 'on_hold'] } }"
-        >
-          查看全部未闭环
-          <SvgIcon icon="mdi:arrow-top-right" />
-        </RouterLink>
-      </div>
-
-      <div class="workbench-hero__rail">
-        <span class="workbench-hero__rail-item" data-kind="overdue">
-          <i />
-          超期 <strong>{{ summary.overdue }}</strong>
-        </span>
-        <span class="workbench-hero__rail-item" data-kind="due_today">
-          <i />
-          今日 <strong>{{ summary.due_today }}</strong>
-        </span>
-        <span class="workbench-hero__rail-item" data-kind="due_soon">
-          <i />
-          3 天内 <strong>{{ summary.due_soon }}</strong>
-        </span>
-        <span class="workbench-hero__rail-item" data-kind="stale">
-          <i />
-          停滞 <strong>{{ summary.stale }}</strong>
-        </span>
       </div>
     </div>
 
-    <aside class="workbench-hero__trend">
-      <header class="workbench-hero__trend-head">
-        <div>
-          <span class="workbench-hero__trend-kicker">团队流转</span>
-          <strong>近 7 天</strong>
-        </div>
-        <span class="workbench-hero__open-total">{{ overview?.open_total ?? 0 }} 条未闭环</span>
-      </header>
-
-      <div class="workbench-hero__trend-totals">
-        <span>
-          <i class="is-created" />
-          新增 <strong>{{ createdTotal }}</strong>
-        </span>
-        <span>
-          <i class="is-completed" />
-          收口 <strong>{{ completedTotal }}</strong>
-        </span>
+    <div class="workbench-hero__metrics" aria-label="今日关注统计">
+      <div class="workbench-hero__metric" data-kind="overdue">
+        <span><i />超期</span>
+        <strong>{{ summary.overdue }}</strong>
       </div>
-
-      <div class="workbench-hero__chart" aria-label="近七天新增与收口趋势">
-        <div v-for="bar in trendBars" :key="bar.day" class="workbench-hero__bar-group" :title="bar.title">
-          <div class="workbench-hero__bars">
-            <span class="workbench-hero__bar is-created" :style="{ height: bar.createdHeight }" />
-            <span class="workbench-hero__bar is-completed" :style="{ height: bar.completedHeight }" />
-          </div>
-          <span class="workbench-hero__bar-label">{{ bar.label }}</span>
-        </div>
+      <div class="workbench-hero__metric" data-kind="due_today">
+        <span><i />今日到期</span>
+        <strong>{{ summary.due_today }}</strong>
       </div>
-    </aside>
+      <div class="workbench-hero__metric" data-kind="due_soon">
+        <span><i />3 天内</span>
+        <strong>{{ summary.due_soon }}</strong>
+      </div>
+      <div class="workbench-hero__metric" data-kind="stale">
+        <span><i />长期停滞</span>
+        <strong>{{ summary.stale }}</strong>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -131,8 +72,9 @@ const description = computed(() => {
 .workbench-hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.8fr);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 0.62fr);
+  align-items: stretch;
+  gap: 24px;
   overflow: hidden;
   padding: 24px;
   border-color: var(--th-wb-hero-border);
@@ -165,13 +107,9 @@ const description = computed(() => {
   pointer-events: none;
 }
 
-.workbench-hero__copy,
-.workbench-hero__trend {
+.workbench-hero__copy {
   position: relative;
   z-index: 1;
-}
-
-.workbench-hero__copy {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -183,7 +121,7 @@ const description = computed(() => {
   align-items: center;
   gap: 7px;
   color: var(--th-wb-hero-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.12em;
 }
@@ -230,196 +168,76 @@ const description = computed(() => {
   margin-top: 18px;
 }
 
-.workbench-hero__ledger-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--th-wb-hero-muted);
-  font-size: 12px;
-  text-decoration: none;
-  transition: color 0.16s ease;
+.workbench-hero__metrics {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 10px;
+  border-left: 1px solid var(--th-wb-accent-line);
+  padding-left: 24px;
 }
 
-.workbench-hero__ledger-link:hover {
-  color: rgb(var(--primary-color));
-}
-
-.workbench-hero__rail {
+.workbench-hero__metric {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: auto;
-  padding-top: 20px;
-  color: var(--th-wb-hero-muted);
-  font-size: 11px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--th-wb-accent-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--th-panel) 54%, transparent);
 }
 
-.workbench-hero__rail-item {
+.workbench-hero__metric span {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  color: var(--th-wb-hero-muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-.workbench-hero__rail-item i {
+.workbench-hero__metric i {
   width: 5px;
   height: 5px;
+  flex: none;
   border-radius: 50%;
   background: var(--th-wb-hero-muted);
 }
 
-.workbench-hero__rail-item strong {
-  color: var(--th-wb-hero-ink);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.workbench-hero__rail-item[data-kind='overdue'] i {
+.workbench-hero__metric[data-kind='overdue'] i {
   background: var(--th-danger);
 }
 
-.workbench-hero__rail-item[data-kind='due_today'] i {
+.workbench-hero__metric[data-kind='due_today'] i {
   background: var(--th-warn);
 }
 
-.workbench-hero__rail-item[data-kind='due_soon'] i {
+.workbench-hero__metric[data-kind='due_soon'] i {
   background: rgb(var(--primary-color));
 }
 
-.workbench-hero__rail-item[data-kind='stale'] i {
+.workbench-hero__metric[data-kind='stale'] i {
   background: var(--th-muted);
 }
 
-.workbench-hero__trend {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  justify-content: center;
-  border-left: 1px solid var(--th-wb-divider);
-  padding-left: 28px;
-}
-
-.workbench-hero__trend-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.workbench-hero__trend-head > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.workbench-hero__trend-kicker {
-  color: var(--th-wb-hero-muted);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-}
-
-.workbench-hero__trend-head strong {
+.workbench-hero__metric strong {
   color: var(--th-wb-hero-ink);
-  font-size: 16px;
-}
-
-.workbench-hero__open-total {
-  border-radius: 999px;
-  padding: 3px 8px;
-  color: var(--th-wb-hero-muted);
-  background: var(--th-wb-soft);
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.workbench-hero__trend-totals {
-  display: flex;
-  gap: 16px;
-  margin-top: 12px;
-  color: var(--th-wb-hero-muted);
-  font-size: 11px;
-}
-
-.workbench-hero__trend-totals span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.workbench-hero__trend-totals i {
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-}
-
-.workbench-hero__trend-totals strong {
-  color: var(--th-wb-hero-ink);
+  font-size: 24px;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
-.is-created {
-  background: var(--th-wb-created);
-}
-
-.is-completed {
-  background: var(--th-wb-completed);
-}
-
-.workbench-hero__chart {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 9px;
-  height: 128px;
-  margin-top: 12px;
-  border-bottom: 1px solid var(--th-wb-divider);
-}
-
-.workbench-hero__bar-group {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.workbench-hero__bars {
-  display: flex;
-  height: 98px;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 3px;
-}
-
-.workbench-hero__bar {
-  display: block;
-  width: min(12px, 42%);
-  min-height: 2px;
-  border-radius: 4px 4px 1px 1px;
-  opacity: 0.88;
-  transform-origin: bottom;
-  animation: bar-rise 0.48s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-.workbench-hero__bar-label {
-  padding-bottom: 7px;
-  color: var(--th-wb-hero-muted);
-  font-size: 10px;
-  text-align: center;
-}
-
-@keyframes bar-rise {
-  from {
-    transform: scaleY(0);
-  }
-}
-
-@media (max-width: 960px) {
+@media (max-width: 860px) {
   .workbench-hero {
-    grid-template-columns: 1fr;
-    gap: 20px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
   }
 
-  .workbench-hero__trend {
-    border-top: 1px solid var(--th-wb-divider);
+  .workbench-hero__metrics {
+    border-top: 1px solid var(--th-wb-accent-line);
     border-left: 0;
     padding-top: 18px;
     padding-left: 0;
@@ -436,14 +254,13 @@ const description = computed(() => {
     flex-direction: column;
   }
 
-  .workbench-hero__rail {
-    gap: 8px 14px;
+  .workbench-hero__metric {
+    padding: 10px 12px;
+  }
+
+  .workbench-hero__metric strong {
+    font-size: 20px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .workbench-hero__bar {
-    animation: none;
-  }
-}
 </style>

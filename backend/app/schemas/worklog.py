@@ -14,7 +14,8 @@ from app.schemas.user import UserBrief
 
 class WorklogCreate(BaseModel):
     item_id: int | None = Field(default=None, description="关联记录 ID，可不传")
-    content: str | None = Field(default=None, max_length=255, description="工作内容；未关联记录时必填")
+    title: str | None = Field(default=None, max_length=255, description="工时标题；不传时用关联记录标题")
+    content: str | None = Field(default=None, max_length=255, description="工作内容明细；不传时与标题相同")
     project_id: int | None = Field(default=None, description="项目 ID，可为空")
     dept_id: int | None = Field(default=None, description="归属部门；默认按关联记录、项目或报工人部门")
     work_date: date = Field(description="报工归属日期，决定这笔工时落在哪个月")
@@ -25,13 +26,16 @@ class WorklogCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_identity(self):
-        """至少要有工作内容或一条关联记录，避免出现无法识别用途的工时。"""
-        if not self.item_id and not (self.content and self.content.strip()):
-            raise ValueError("工作内容和关联记录至少填写一项")
+        """至少要有标题、工作内容或一条关联记录，避免出现无法识别用途的工时。"""
+        if not self.item_id and not any(
+            value and value.strip() for value in (self.title, self.content)
+        ):
+            raise ValueError("标题、工作内容和关联记录至少填写一项")
         return self
 
 
 class WorklogUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=255)
     content: str | None = Field(default=None, max_length=255)
     project_id: int | None = None
     dept_id: int | None = None
@@ -42,6 +46,15 @@ class WorklogUpdate(BaseModel):
     user_id: int | None = None
 
 
+class WorklogBatchDeleteRequest(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200, description="要删除的报工 ID")
+
+
+class WorklogBatchDeleteResult(BaseModel):
+    deleted: int = Field(description="实际删除的报工数")
+    missing: list[int] = Field(default_factory=list, description="不存在或无权访问的报工 ID")
+
+
 class WorklogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -49,6 +62,7 @@ class WorklogOut(BaseModel):
     item_id: int | None = None
     item_code: str
     item_title: str
+    title: str
     content: str
     project_id: int | None = None
     project_name: str | None = None

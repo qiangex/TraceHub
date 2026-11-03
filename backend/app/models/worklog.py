@@ -43,6 +43,7 @@ class Worklog(Base, TimestampMixin):
     # 人天，精度到 0.5（半日）
     days: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), default=WorklogKind.ACTUAL, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(String(255), nullable=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 

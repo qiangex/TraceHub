@@ -31,8 +31,8 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
 
   // 汇总：对外上报
   summary: { icon: 'mdi:chart-box-outline', order: 4 },
-  summary_reports: { icon: 'mdi:calendar-week-outline', order: 1 },
-  summary_worklogs: { icon: 'mdi:clock-edit-outline', order: 2 },
+  summary_worklogs: { icon: 'mdi:clock-edit-outline', order: 1 },
+  summary_reports: { icon: 'mdi:calendar-week-outline', order: 2 },
 
   // 代码仓库是独立的研发过程入口，放在报表之后、系统管理之前
   repositories: { icon: 'mdi:source-repository', order: 5 },

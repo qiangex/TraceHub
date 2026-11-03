@@ -2,10 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import dayjs from 'dayjs';
-import { useBoolean, useLoading } from '@sa/hooks';
-import { OPEN_STATUSES } from '@/constants/business';
+import { useLoading } from '@sa/hooks';
 import { itemChangedBus } from '@/utils/event-bus';
-import { fetchOverview, fetchProjectSummary, fetchReminders, fetchTrend } from '@/service/api';
+import { fetchProjectSummary, fetchReminders } from '@/service/api';
 import ActionQueue from './modules/action-queue.vue';
 import ProjectRadar from './modules/project-radar.vue';
 import WorkbenchHero from './modules/workbench-hero.vue';
@@ -20,14 +19,11 @@ import '@/views/inbox/modules/workbench-theme.css';
  * 具体修改仍在台账、看板或详情页完成。
  */
 const router = useRouter();
-const { bool: formVisible, setTrue: openForm } = useBoolean();
 const { loading, startLoading, endLoading } = useLoading();
 const { loading: scopeLoading, startLoading: startScopeLoading, endLoading: endScopeLoading } = useLoading();
 
 const scope = ref<'mine' | 'all'>('mine');
 const activeKind = ref<QueueKind>('all');
-const overview = ref<Api.Stats.Overview | null>(null);
-const trend = ref<Api.Stats.TrendPoint[]>([]);
 const projectSummaries = ref<Api.Project.Summary[]>([]);
 const reminders = ref<Api.Reminder.List>({
   summary: { total: 0, overdue: 0, due_today: 0, due_soon: 0, stale: 0 },
@@ -42,11 +38,6 @@ const todayLabel = computed(() => {
   return `${today.format('M 月 D 日')} · 周${weekday}`;
 });
 
-const ledgerLink = computed(() => ({
-  name: 'records_ledger',
-  query: { status: OPEN_STATUSES }
-}));
-
 async function loadReminders() {
   const { data } = await fetchReminders(scope.value);
 
@@ -56,16 +47,12 @@ async function loadReminders() {
 async function load() {
   startLoading();
   try {
-    const [overviewRes, reminderRes, trendRes, projectRes] = await Promise.all([
-      fetchOverview(),
+    const [reminderRes, projectRes] = await Promise.all([
       fetchReminders(scope.value),
-      fetchTrend(7),
       fetchProjectSummary()
     ]);
 
-    overview.value = overviewRes.data;
     if (reminderRes.data) reminders.value = reminderRes.data;
-    trend.value = trendRes.data ?? [];
     projectSummaries.value = projectRes.data ?? [];
   } finally {
     endLoading();
@@ -105,19 +92,8 @@ onUnmounted(() => itemChangedBus.off(load));
           <NRadioButton value="mine">我的关注</NRadioButton>
           <NRadioButton value="all">全部关注</NRadioButton>
         </NRadioGroup>
-        <span class="text-11px text-muted">{{ todayLabel }} · {{ scopeLabel }}</span>
+        <span class="text-12px text-muted">{{ todayLabel }} · {{ scopeLabel }}</span>
         <NSpin v-if="scopeLoading" :size="12" />
-      </template>
-
-      <template #actions>
-        <NButton size="small" secondary @click="router.push(ledgerLink)">
-          <template #icon><SvgIcon icon="mdi:notebook-edit-outline" /></template>
-          记录台账
-        </NButton>
-        <NButton size="small" type="primary" @click="openForm">
-          <template #icon><SvgIcon icon="mdi:plus" /></template>
-          新建记录
-        </NButton>
       </template>
     </PageHeader>
 
@@ -125,63 +101,40 @@ onUnmounted(() => itemChangedBus.off(load));
       <div class="flex flex-col gap-14px">
         <WorkbenchHero
           :summary="reminders.summary"
-          :overview="overview"
-          :trend="trend"
           :scope-label="scopeLabel"
           @focus-queue="focusQueue"
         />
 
-        <div class="workbench-grid">
+        <div class="flex flex-col gap-14px">
           <ActionQueue
             v-model:active-kind="activeKind"
             :items="reminders.items"
             :summary="reminders.summary"
             :loading="scopeLoading"
-            :scope-label="scopeLabel"
             @open="openItem"
           />
 
-          <aside class="workbench-side">
+          <div class="workbench-bottom">
             <ProjectRadar :summaries="projectSummaries" />
             <WorkbenchLinks />
-          </aside>
+          </div>
         </div>
       </div>
     </NSpin>
-
-    <ItemFormDialog v-model:visible="formVisible" @saved="load" />
   </div>
 </template>
 
 <style scoped>
-.workbench-grid {
+.workbench-bottom {
   display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(280px, 0.82fr);
-  align-items: start;
-  gap: 14px;
-}
-
-.workbench-side {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.72fr);
+  align-items: stretch;
   gap: 14px;
 }
 
 @media (max-width: 980px) {
-  .workbench-grid {
+  .workbench-bottom {
     grid-template-columns: 1fr;
-  }
-
-  .workbench-side {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.72fr);
-  }
-}
-
-@media (max-width: 640px) {
-  .workbench-side {
-    display: flex;
   }
 }
 </style>

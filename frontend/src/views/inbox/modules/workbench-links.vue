@@ -57,13 +57,13 @@ const links = [
 
 .workbench-links__head span {
   color: var(--th-ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 680;
 }
 
 .workbench-links__head small {
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .workbench-links__row {
@@ -105,14 +105,14 @@ const links = [
 
 .workbench-links__copy strong {
   color: var(--th-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 620;
 }
 
 .workbench-links__copy small {
   overflow: hidden;
   color: var(--th-muted);
-  font-size: 9.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

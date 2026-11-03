@@ -1,5 +1,5 @@
 import { ref } from 'vue';
-import { createWorklog, deleteWorklog, updateWorklog } from '@/service/api';
+import { batchDeleteWorklogs, createWorklog, deleteWorklog, updateWorklog } from '@/service/api';
 
 /**
  * 报工写操作的共享入口。
@@ -10,6 +10,7 @@ import { createWorklog, deleteWorklog, updateWorklog } from '@/service/api';
 export function useWorklogMutations() {
   const saving = ref(false);
   const removing = ref(false);
+  const batchRemoving = ref(false);
 
   async function saveWorklog(
     id: number | null,
@@ -41,10 +42,26 @@ export function useWorklogMutations() {
     }
   }
 
+  async function removeWorklogs(ids: number[]) {
+    if (!ids.length) return null;
+
+    batchRemoving.value = true;
+
+    try {
+      const { data, error } = await batchDeleteWorklogs({ ids });
+
+      return error ? null : data;
+    } finally {
+      batchRemoving.value = false;
+    }
+  }
+
   return {
     saving,
     removing,
+    batchRemoving,
     saveWorklog,
-    removeWorklog
+    removeWorklog,
+    removeWorklogs
   };
 }

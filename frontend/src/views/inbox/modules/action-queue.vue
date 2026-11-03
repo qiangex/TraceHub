@@ -12,7 +12,6 @@ const props = defineProps<{
   items: Api.Reminder.Item[];
   summary: Api.Reminder.Summary;
   loading: boolean;
-  scopeLabel: string;
 }>();
 
 const activeKind = defineModel<QueueKind>('activeKind', { required: true });
@@ -21,7 +20,6 @@ const emit = defineEmits<{
   open: [item: Api.Item.ListItem];
 }>();
 
-const activeFilter = computed(() => QUEUE_FILTERS.find(filter => filter.key === activeKind.value) ?? QUEUE_FILTERS[0]);
 const filteredItems = computed(() =>
   activeKind.value === 'all' ? props.items : props.items.filter(entry => entry.kind === activeKind.value)
 );
@@ -35,14 +33,6 @@ function countOf(filter: QueueFilter): number {
 
   return props.summary[filter.key];
 }
-
-function emptyHint() {
-  if (activeKind.value === 'all') {
-    return `${props.scopeLabel}目前没有超期、临期或长期停滞的记录。`;
-  }
-
-  return `“${activeFilter.value.label}”下暂时没有记录，可以切回全部关注继续查看。`;
-}
 </script>
 
 <template>
@@ -50,10 +40,7 @@ function emptyHint() {
     <header class="action-queue__head">
       <div class="action-queue__heading">
         <span class="action-queue__icon"><SvgIcon icon="mdi:source-branch" /></span>
-        <div>
-          <h2>行动队列</h2>
-          <p>按紧迫程度排序，再逐条打开补齐下一步进展</p>
-        </div>
+        <h2>行动队列</h2>
       </div>
       <RouterLink class="action-queue__ledger" :to="allRecordsLink">
         打开台账
@@ -61,7 +48,7 @@ function emptyHint() {
       </RouterLink>
     </header>
 
-    <div class="action-queue__tabs" role="tablist" aria-label="行动队列筛选">
+    <div v-if="summary.total" class="action-queue__tabs" role="tablist" aria-label="行动队列筛选">
       <button
         v-for="filter in QUEUE_FILTERS"
         :key="filter.key"
@@ -77,12 +64,6 @@ function emptyHint() {
       </button>
     </div>
 
-    <div class="action-queue__context">
-      <span>{{ activeFilter.label }}</span>
-      <strong>{{ filteredItems.length }} 条</strong>
-      <span>同一条记录只归入最先触发的规则</span>
-    </div>
-
     <NSpin :show="loading" class="action-queue__spin">
       <div v-if="filteredItems.length" class="action-queue__list">
         <ActionQueueItem
@@ -94,17 +75,14 @@ function emptyHint() {
       </div>
 
       <div v-else class="action-queue__empty">
-        <span class="action-queue__empty-icon">
-          <SvgIcon :icon="activeKind === 'all' ? 'mdi:check-circle-outline' : 'mdi:filter-remove-outline'" />
-        </span>
-        <div>
-          <h3>{{ activeKind === 'all' ? '暂时没有需要优先处理的记录' : '这个分组是空的' }}</h3>
-          <p>{{ emptyHint() }}</p>
-        </div>
-        <NButton v-if="activeKind !== 'all'" size="small" secondary @click="activeKind = 'all'">
+        <SvgIcon :icon="summary.total ? 'mdi:filter-remove-outline' : 'mdi:check-circle-outline'" />
+        <span>{{ summary.total ? '当前筛选下没有记录' : '当前没有需要优先处理的记录' }}</span>
+        <NButton v-if="summary.total && activeKind !== 'all'" size="tiny" secondary @click="activeKind = 'all'">
           查看全部关注
         </NButton>
-        <RouterLink v-else class="action-queue__empty-link" :to="allRecordsLink">去台账找记录</RouterLink>
+        <RouterLink v-else-if="!summary.total" class="action-queue__empty-link" :to="allRecordsLink">
+          去台账查看
+        </RouterLink>
       </div>
     </NSpin>
   </section>
@@ -152,19 +130,13 @@ function emptyHint() {
   font-weight: 680;
 }
 
-.action-queue__heading p {
-  margin: 2px 0 0;
-  color: var(--th-muted);
-  font-size: 10.5px;
-}
-
 .action-queue__ledger {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 3px;
   color: var(--th-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-decoration: none;
 }
 
@@ -195,7 +167,7 @@ function emptyHint() {
   padding: 5px 8px;
   color: var(--th-muted);
   background: transparent;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   transition:
     color 0.16s ease,
@@ -222,30 +194,13 @@ function emptyHint() {
   border-radius: 999px;
   padding: 0 5px;
   background: color-mix(in srgb, currentColor 8%, transparent);
-  font-size: 9px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-}
-
-.action-queue__context {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 7px;
-  padding: 8px 16px;
-  color: var(--th-muted);
-  background: color-mix(in srgb, var(--th-sunken) 54%, transparent);
-  font-size: 10px;
-}
-
-.action-queue__context strong {
-  color: var(--th-ink);
   font-size: 11px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
 }
 
 .action-queue__spin {
   display: block;
-  min-height: 180px;
 }
 
 .action-queue__list {
@@ -257,37 +212,19 @@ function emptyHint() {
 
 .action-queue__empty {
   display: flex;
-  min-height: 210px;
+  min-height: 118px;
   flex-wrap: wrap;
   align-items: center;
-  gap: 13px;
-  padding: 28px 20px;
+  justify-content: center;
+  gap: 7px;
+  padding: 20px 16px;
+  color: var(--th-muted);
+  font-size: 12px;
 }
 
-.action-queue__empty-icon {
-  display: grid;
-  width: 42px;
-  height: 42px;
+.action-queue__empty > svg {
   flex: none;
-  place-items: center;
-  border: 1px dashed var(--th-line-strong);
-  border-radius: 12px;
-  color: var(--th-muted);
-  background: var(--th-sunken);
-  font-size: 21px;
-}
-
-.action-queue__empty h3 {
-  margin: 0;
-  color: var(--th-ink);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.action-queue__empty p {
-  margin: 3px 0 0;
-  color: var(--th-muted);
-  font-size: 11px;
+  font-size: 18px;
 }
 
 .action-queue__empty .n-button,
@@ -297,7 +234,7 @@ function emptyHint() {
 
 .action-queue__empty-link {
   color: rgb(var(--primary-color));
-  font-size: 11px;
+  font-size: 12px;
   text-decoration: none;
 }
 
@@ -314,14 +251,9 @@ function emptyHint() {
     max-height: none;
   }
 
-  .action-queue__empty {
-    align-items: flex-start;
-    padding: 22px 18px;
-  }
-
   .action-queue__empty .n-button,
   .action-queue__empty-link {
-    margin-inline-start: 55px;
+    margin-inline-start: 0;
   }
 }
 </style>

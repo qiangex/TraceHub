@@ -9,12 +9,8 @@
   --th-wb-hero-muted: #667892;
   --th-wb-glow: rgb(37 99 235 / 0.12);
   --th-wb-dot: rgb(37 99 235 / 0.11);
-  --th-wb-divider: rgb(15 27 45 / 0.08);
-  --th-wb-soft: rgb(255 255 255 / 0.58);
   --th-wb-accent-soft: rgb(37 99 235 / 0.07);
   --th-wb-accent-line: rgb(37 99 235 / 0.12);
-  --th-wb-created: #94a3b8;
-  --th-wb-completed: #2563eb;
   --th-wb-shadow: 0 1px 2px rgb(15 27 45 / 0.035), 0 20px 45px -34px rgb(15 27 45 / 0.45);
   --th-wb-card-shadow: 0 1px 2px rgb(15 27 45 / 0.035), 0 12px 30px -26px rgb(15 27 45 / 0.4);
 }
@@ -26,12 +22,8 @@
   --th-wb-hero-muted: #a6b4c7;
   --th-wb-glow: rgb(96 165 250 / 0.19);
   --th-wb-dot: rgb(147 197 253 / 0.09);
-  --th-wb-divider: rgb(255 255 255 / 0.08);
-  --th-wb-soft: rgb(255 255 255 / 0.055);
   --th-wb-accent-soft: rgb(96 165 250 / 0.1);
   --th-wb-accent-line: rgb(96 165 250 / 0.15);
-  --th-wb-created: #64748b;
-  --th-wb-completed: #60a5fa;
   --th-wb-shadow: 0 1px 2px rgb(0 0 0 / 0.42), 0 20px 45px -34px rgb(0 0 0 / 0.8);
   --th-wb-card-shadow: 0 1px 2px rgb(0 0 0 / 0.36), 0 12px 30px -26px rgb(0 0 0 / 0.8);
 }

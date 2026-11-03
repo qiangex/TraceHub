@@ -25,6 +25,11 @@ export function deleteWorklog(id: number) {
   return request<void>({ url: `/worklogs/${id}`, method: 'delete' });
 }
 
+/** 批量删除报工 */
+export function batchDeleteWorklogs(payload: Api.Worklog.BatchDeletePayload) {
+  return request<Api.Worklog.BatchDeleteResult>({ url: '/worklogs/batch-delete', method: 'post', data: payload });
+}
+
 /** 按月份 / 人 / 项目汇总 */
 export function fetchWorklogSummary(filters: Api.Worklog.Filters = {}) {
   return request<Api.Worklog.Summary>({
@@ -35,7 +40,7 @@ export function fetchWorklogSummary(filters: Api.Worklog.Filters = {}) {
 }
 
 /** 生成上报清单 */
-export function fetchWorklogReport(filters: Api.Worklog.Filters = {}) {
+export function fetchWorklogReport(filters: Api.Worklog.ReportFilters = {}) {
   return request<Api.Worklog.Report>({
     url: '/worklogs/report',
     method: 'get',
@@ -43,7 +48,7 @@ export function fetchWorklogReport(filters: Api.Worklog.Filters = {}) {
   });
 }
 
-/** 导出报工 CSV，文件名用后端 Content-Disposition 里给的那个 */
+/** 导出报工 Excel，文件名用后端 Content-Disposition 里给的那个 */
 export async function exportWorklogs(filters: Api.Worklog.Filters = {}) {
   const { data, error, response } = await request<Blob, 'blob'>({
     url: '/worklogs/export',
@@ -58,6 +63,6 @@ export async function exportWorklogs(filters: Api.Worklog.Filters = {}) {
 
   return {
     blob: data,
-    filename: parseFilename(response?.headers?.['content-disposition']) ?? 'worklog.csv'
+    filename: parseFilename(response?.headers?.['content-disposition']) ?? 'worklog.xlsx'
   };
 }

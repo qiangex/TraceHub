@@ -33,10 +33,10 @@ export function openCount(summary: Api.Project.Summary): number {
   return summary.total - summary.done - summary.wont_do;
 }
 
-/** 工作台只看有未闭环记录的项目：超期优先，其次停滞，再按在办量。 */
+/** 风险雷达只收有超期或停滞的项目：超期优先，其次停滞，再按在办量。 */
 export function attentionProjects(summaries: Api.Project.Summary[]): Api.Project.Summary[] {
   return [...summaries]
-    .filter(summary => openCount(summary) > 0)
+    .filter(summary => summary.overdue > 0 || summary.stale > 0)
     .sort(
       (a, b) =>
         b.overdue - a.overdue ||

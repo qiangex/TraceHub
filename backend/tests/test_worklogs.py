@@ -1,5 +1,9 @@
 """工时（人天）报工：明细、汇总、上报清单与导出。"""
 
+from io import BytesIO
+
+from openpyxl import load_workbook
+
 from app.core.security import hash_password
 from app.models import User
 
@@ -27,6 +31,7 @@ def test_create_and_list_worklog(client, auth_headers):
     assert created["days"] == 1.5
     assert created["item_code"] == item["code"]
     assert created["item_title"] == item["title"]
+    assert created["title"] == item["title"]
     assert created["content"] == item["title"]
     assert created["kind"] == "actual"
     assert created["user"]["username"] == "admin"
@@ -49,6 +54,48 @@ def test_worklog_filters_by_month_and_item(client, auth_headers):
     assert by_item["total"] == 2
 
 
+def test_worklog_filters_by_item_link_status(client, auth_headers):
+    item = _create_item(client, auth_headers)
+    linked = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-01")
+    standalone = client.post(
+        API,
+        json={"title": "培训分享", "work_date": "2026-04-02", "days": 0.5},
+        headers=auth_headers,
+    )
+    assert standalone.status_code == 201, standalone.text
+
+    linked_only = client.get(API, params={"has_item": "true"}, headers=auth_headers).json()
+    assert linked_only["total"] == 1
+    assert linked_only["items"][0]["id"] == linked["id"]
+
+    unlinked_only = client.get(API, params={"has_item": "false"}, headers=auth_headers).json()
+    assert unlinked_only["total"] == 1
+    assert unlinked_only["items"][0]["id"] == standalone.json()["id"]
+
+
+def test_worklog_list_supports_table_sorting(client, auth_headers):
+    item = _create_item(client, auth_headers)
+    _add_worklog(client, auth_headers, item["id"], 2, "2026-04-01")
+    _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-03")
+    _add_worklog(client, auth_headers, item["id"], 1, "2026-04-02")
+
+    by_days = client.get(API, params={"sort": "days"}, headers=auth_headers).json()
+    assert [row["days"] for row in by_days["items"]] == [0.5, 1.0, 2.0]
+
+    by_days_desc = client.get(API, params={"sort": "-days"}, headers=auth_headers).json()
+    assert [row["days"] for row in by_days_desc["items"]] == [2.0, 1.0, 0.5]
+
+    by_date = client.get(API, params={"sort": "work_date"}, headers=auth_headers).json()
+    assert [row["work_date"] for row in by_date["items"]] == ["2026-04-01", "2026-04-02", "2026-04-03"]
+
+    default_sort = client.get(API, headers=auth_headers).json()
+    assert [row["work_date"] for row in default_sort["items"]] == ["2026-04-03", "2026-04-02", "2026-04-01"]
+
+    for field in ("title", "kind", "user_name", "project_name", "dept_name"):
+        response = client.get(API, params={"sort": field}, headers=auth_headers)
+        assert response.status_code == 200, response.text
+
+
 def test_standalone_worklog_without_item(client, auth_headers, project):
     response = client.post(
         API,
@@ -63,6 +110,7 @@ def test_standalone_worklog_without_item(client, auth_headers, project):
     assert response.status_code == 201, response.text
     created = response.json()
     assert created["item_id"] is None
+    assert created["title"] == "梳理档案借阅流程"
     assert created["content"] == "梳理档案借阅流程"
     assert created["item_code"] == ""
     assert created["project_name"] == project.name
@@ -75,7 +123,10 @@ def test_standalone_worklog_without_item(client, auth_headers, project):
     ]
 
     export = client.get(f"{API}/export", params={"month": "2026-04"}, headers=auth_headers)
-    assert "梳理档案借阅流程" in export.content.decode("utf-8-sig")
+    assert export.status_code == 200
+    worksheet = load_workbook(BytesIO(export.content)).active
+    rows = list(worksheet.iter_rows(min_row=2, values_only=True))
+    assert any(row[4] == "梳理档案借阅流程" and row[5] == "梳理档案借阅流程" for row in rows)
 
 
 def test_worklog_requires_content_or_item(client, auth_headers):
@@ -118,7 +169,7 @@ def test_summary_groups_by_month_user_and_project(client, auth_headers, db_sessi
     assert by_project == {project.name: 6.5}
 
 
-def test_report_and_csv_export(client, auth_headers):
+def test_report_and_excel_export(client, auth_headers):
     item = _create_item(client, auth_headers, title="回收站加清空按钮")
     _add_worklog(client, auth_headers, item["id"], 2, "2026-04-02")
 
@@ -132,12 +183,46 @@ def test_report_and_csv_export(client, auth_headers):
 
     export = client.get(f"{API}/export", params={"month": "2026-04"}, headers=auth_headers)
     assert export.status_code == 200
-    assert export.headers["content-type"].startswith("text/csv")
-    # UTF-8 BOM，Excel 直接打开不乱码
-    assert export.content.startswith(b"\xef\xbb\xbf")
-    body = export.content.decode("utf-8-sig")
-    assert "报工日期" in body
-    assert "回收站加清空按钮" in body
+    assert export.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    worksheet = load_workbook(BytesIO(export.content)).active
+    headers = [cell.value for cell in worksheet[1]]
+    assert headers == [
+        "报工日期",
+        "月份",
+        "报工人",
+        "记录编号",
+        "标题",
+        "工作内容",
+        "项目",
+        "归属部门",
+        "人天",
+        "类别",
+        "说明",
+    ]
+    rows = list(worksheet.iter_rows(min_row=2, values_only=True))
+    assert any(row[4] == "回收站加清空按钮" and row[8] == 2 for row in rows)
+
+
+def test_worklog_title_is_separate_from_content(client, auth_headers):
+    created = client.post(
+        API,
+        json={
+            "title": "借阅流程联调",
+            "content": "补齐借阅审批与归还状态同步",
+            "work_date": "2026-04-11",
+            "days": 1,
+        },
+        headers=auth_headers,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["title"] == "借阅流程联调"
+    assert body["content"] == "补齐借阅审批与归还状态同步"
+
+    report = client.get(f"{API}/report", params={"month": "2026-04"}, headers=auth_headers).json()
+    assert report["groups"][0]["entries"][0]["title"] == "借阅流程联调"
 
 
 def test_item_detail_exposes_estimate_and_actual(client, auth_headers):
@@ -161,6 +246,47 @@ def test_update_and_delete_worklog(client, auth_headers):
     removed = client.delete(f"{API}/{worklog['id']}", headers=auth_headers)
     assert removed.status_code == 204
     assert client.get(API, headers=auth_headers).json()["total"] == 0
+
+
+def test_batch_delete_worklogs(client, auth_headers):
+    item = _create_item(client, auth_headers)
+    first = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-09")
+    second = _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-10")
+    _add_worklog(client, auth_headers, item["id"], 1.5, "2026-04-11")
+
+    response = client.post(
+        f"{API}/batch-delete",
+        json={"ids": [first["id"], second["id"], 999999]},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"deleted": 2, "missing": [999999]}
+    listed = client.get(API, headers=auth_headers).json()
+    assert listed["total"] == 1
+    assert listed["items"][0]["work_date"] == "2026-04-11"
+
+
+def test_report_can_limit_to_selected_worklogs(client, auth_headers):
+    item = _create_item(client, auth_headers)
+    first = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-09")
+    second = _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-10")
+    _add_worklog(client, auth_headers, item["id"], 2, "2026-04-11")
+
+    report = client.get(
+        f"{API}/report",
+        params=[
+            ("ids", first["id"]),
+            ("ids", second["id"]),
+            ("month", "2026-04"),
+        ],
+        headers=auth_headers,
+    ).json()
+
+    assert report["total_days"] == 1.5
+    assert report["total_items"] == 1
+    assert report["groups"][0]["days"] == 1.5
+    assert report["groups"][0]["entries"][0]["worklog_count"] == 2
 
 
 def test_worklog_rejects_unknown_item_and_bad_month(client, auth_headers):

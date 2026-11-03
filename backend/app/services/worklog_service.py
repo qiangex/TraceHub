@@ -4,15 +4,17 @@
 上报清单按记录或独立工作内容聚合成「做了什么 + 多少人天」，这是交给领导看的那一份。
 """
 
-import csv
 import io
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException, status
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from sqlalchemy import Select, String, func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.data_scope import (
     DataScope,
@@ -31,6 +33,26 @@ from app.services import item_service
 # 明细一次最多导出/列出多少条，和记录导出上限保持一个量级
 EXPORT_LIMIT = 5000
 
+USER_SORT = aliased(User)
+PROJECT_SORT = aliased(Project)
+DEPT_SORT = aliased(Dept)
+
+SORT_FIELDS = {
+    "title": Worklog.title,
+    "work_date": Worklog.work_date,
+    "days": Worklog.days,
+    "kind": Worklog.kind,
+    "user_name": USER_SORT.display_name,
+    "project_name": PROJECT_SORT.name,
+    "dept_name": DEPT_SORT.dept_name,
+}
+SORT_JOINS = {
+    "user_name": (USER_SORT, Worklog.user_id == USER_SORT.id),
+    "project_name": (PROJECT_SORT, Worklog.project_id == PROJECT_SORT.id),
+    "dept_name": (DEPT_SORT, Worklog.dept_id == DEPT_SORT.id),
+}
+DEFAULT_SORT = "-work_date"
+
 
 @dataclass
 class WorklogFilters:
@@ -38,11 +60,13 @@ class WorklogFilters:
 
     user_id: int | None = None
     item_id: int | None = None
+    has_item: bool | None = None
     project_id: int | None = None
     kind: str | None = None
     date_from: date | None = None
     date_to: date | None = None
     month: str | None = None
+    sort: str = DEFAULT_SORT
 
 
 def month_bounds(month: str) -> tuple[date, date]:
@@ -77,6 +101,8 @@ def apply_filters(
         stmt = stmt.where(Worklog.user_id == filters.user_id)
     if filters.item_id is not None:
         stmt = stmt.where(Worklog.item_id == filters.item_id)
+    if filters.has_item is not None:
+        stmt = stmt.where(Worklog.item_id.is_not(None) if filters.has_item else Worklog.item_id.is_(None))
     if filters.project_id is not None:
         stmt = stmt.where(Worklog.project_id == filters.project_id)
     if filters.kind:
@@ -95,6 +121,18 @@ def _base_query(filters: WorklogFilters, data_scope: DataScope | None = None) ->
     return apply_filters(stmt, filters, data_scope)
 
 
+def apply_sort(stmt: Select, sort: str) -> Select:
+    """表头排序只接受已知字段，未知值回落到默认的报工日期倒序。"""
+    descending = sort.startswith("-")
+    key = sort.lstrip("-+")
+    column = SORT_FIELDS.get(key, Worklog.work_date)
+    join = SORT_JOINS.get(key)
+    if join is not None:
+        stmt = stmt.outerjoin(*join)
+    order = column.desc() if descending else column.asc()
+    return stmt.order_by(order, Worklog.id.desc())
+
+
 def list_worklogs(
     db: Session,
     filters: WorklogFilters,
@@ -106,8 +144,7 @@ def list_worklogs(
         apply_filters(select(func.count(Worklog.id)), filters, data_scope)
     ).scalar_one()
     stmt = (
-        _base_query(filters, data_scope)
-        .order_by(Worklog.work_date.desc(), Worklog.id.desc())
+        apply_sort(_base_query(filters, data_scope), filters.sort)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -119,12 +156,15 @@ def fetch_all(
     filters: WorklogFilters,
     limit: int = EXPORT_LIMIT,
     data_scope: DataScope | None = None,
+    ids: list[int] | None = None,
 ) -> list[Worklog]:
-    stmt = (
-        _base_query(filters, data_scope)
-        .order_by(Worklog.work_date.desc(), Worklog.id.desc())
-        .limit(limit)
-    )
+    stmt = apply_sort(_base_query(filters, data_scope), filters.sort)
+    if ids is not None:
+        unique_ids = list(dict.fromkeys(ids))
+        if not unique_ids:
+            return []
+        stmt = stmt.where(Worklog.id.in_(unique_ids))
+    stmt = stmt.limit(limit)
     return list(db.execute(stmt).unique().scalars())
 
 
@@ -146,7 +186,10 @@ def create_worklog(
     data_scope: DataScope | None = None,
 ) -> Worklog:
     item = item_service.get_item(db, payload.item_id, data_scope=data_scope) if payload.item_id else None
-    content = (payload.content or (item.title if item else "")).strip()
+    title = (payload.title or (item.title if item else "") or payload.content or "").strip()
+    content = (payload.content or title).strip()
+    if not title:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请填写标题")
     if not content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请填写工作内容")
 
@@ -164,6 +207,7 @@ def create_worklog(
     )
 
     data = payload.model_dump()
+    data["title"] = title
     data["content"] = content
     data["project_id"] = project_id
     data["user_id"] = reporting_user.id
@@ -197,10 +241,15 @@ def update_worklog(
     data = payload.model_dump(exclude_unset=True)
     if "user_id" in data:
         _ensure_user_in_scope(db, data["user_id"], data_scope)
+    if "title" in data:
+        title = (data["title"] or "").strip()
+        if not title:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请填写标题")
+        data["title"] = title
     if "content" in data:
         content = (data["content"] or "").strip()
         if not content:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请填写工作内容")
+            content = data.get("title") or worklog.title
         data["content"] = content
     if "project_id" in data:
         _get_project(db, data["project_id"], data_scope)
@@ -287,6 +336,21 @@ def _first_active_dept_id(db: Session) -> int | None:
 def delete_worklog(db: Session, worklog: Worklog) -> None:
     db.delete(worklog)
     db.commit()
+
+
+def batch_delete_worklogs(
+    db: Session,
+    worklog_ids: list[int],
+    data_scope: DataScope | None = None,
+) -> tuple[int, list[int]]:
+    unique_ids = list(dict.fromkeys(worklog_ids))
+    stmt = apply_worklog_scope(select(Worklog).where(Worklog.id.in_(unique_ids)), data_scope)
+    found = list(db.execute(stmt).scalars())
+    missing = sorted(set(unique_ids) - {worklog.id for worklog in found})
+    for worklog in found:
+        db.delete(worklog)
+    db.commit()
+    return len(found), missing
 
 
 def _round(value: object) -> float:
@@ -433,9 +497,10 @@ def report(
     end: date | None = None,
     title: str | None = None,
     data_scope: DataScope | None = None,
+    ids: list[int] | None = None,
 ) -> dict:
     """生成上报清单：按人分组、组内按记录聚合成「做了什么 + 多少人天」。"""
-    worklogs = fetch_all(db, filters, data_scope=data_scope)
+    worklogs = fetch_all(db, filters, data_scope=data_scope, ids=ids)
     if not worklogs:
         return {
             "start": start,
@@ -459,7 +524,7 @@ def report(
             {
                 "item_id": worklog.item_id,
                 "code": worklog.item_code,
-                "title": worklog.content,
+                "title": worklog.title,
                 "project_name": worklog.project_name,
                 "days": Decimal("0"),
                 "worklog_count": 0,
@@ -525,31 +590,72 @@ def render_report_text(
 
 
 # (表头, 取值函数)
-CSV_COLUMNS = [
-    ("报工日期", lambda log: log.work_date.isoformat()),
+EXPORT_COLUMNS = [
+    ("报工日期", lambda log: log.work_date),
     ("月份", lambda log: log.work_date.strftime("%Y-%m")),
     ("报工人", lambda log: log.user.display_name if log.user else ""),
     ("记录编号", lambda log: log.item_code),
+    ("标题", lambda log: log.title),
     ("工作内容", lambda log: log.content),
     ("项目", lambda log: log.project_name or "未归类"),
-    ("人天", lambda log: f"{float(log.days):g}"),
+    ("归属部门", lambda log: log.dept_name or ""),
+    ("人天", lambda log: float(log.days)),
     ("类别", lambda log: WORKLOG_KIND_LABELS.get(log.kind, log.kind)),
     ("说明", lambda log: log.note or ""),
 ]
 
+EXPORT_COLUMN_WIDTHS = [12, 10, 12, 14, 36, 46, 18, 16, 8, 12, 30]
 
-def to_csv(worklogs: list[Worklog]) -> bytes:
-    """CSV 字节流，带 UTF-8 BOM —— 和记录导出同一套写法，Excel 直接打开不乱码。"""
-    buffer = io.StringIO(newline="")
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow([header for header, _getter in CSV_COLUMNS])
+EXPORT_BORDER = Border(
+    left=Side(style="thin", color="D1D5DB"),
+    right=Side(style="thin", color="D1D5DB"),
+    top=Side(style="thin", color="D1D5DB"),
+    bottom=Side(style="thin", color="D1D5DB"),
+)
+
+def to_xlsx(worklogs: list[Worklog]) -> bytes:
+    """生成可继续排序、筛选和二次加工的 Excel 工作簿。"""
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "工时明细"
+    worksheet.freeze_panes = "A2"
+    worksheet.sheet_view.showGridLines = False
+
+    header_fill = PatternFill("solid", fgColor="2563EB")
+    header_font = Font(color="FFFFFF", bold=True)
+    header_alignment = Alignment(horizontal="center", vertical="center")
+
+    worksheet.append([header for header, _getter in EXPORT_COLUMNS])
+    for index, width in enumerate(EXPORT_COLUMN_WIDTHS, start=1):
+        worksheet.column_dimensions[get_column_letter(index)].width = width
+        cell = worksheet.cell(row=1, column=index)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = header_alignment
+        cell.border = EXPORT_BORDER
+
     for worklog in worklogs:
-        writer.writerow([str(getter(worklog)) for _header, getter in CSV_COLUMNS])
-    return buffer.getvalue().encode("utf-8-sig")
+        worksheet.append([getter(worklog) for _header, getter in EXPORT_COLUMNS])
+
+    for row in worksheet.iter_rows(min_row=2):
+        for index, cell in enumerate(row, start=1):
+            cell.alignment = Alignment(vertical="top", wrap_text=index in {5, 6, 7, 10})
+            cell.border = EXPORT_BORDER
+            if index == 1:
+                cell.number_format = "yyyy-mm-dd"
+            elif index == 8:
+                cell.number_format = "0.##"
+
+    worksheet.auto_filter.ref = worksheet.dimensions
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    return buffer.getvalue()
 
 
-def csv_filename(prefix: str = "worklog") -> str:
-    return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M')}.csv"
+def xlsx_filename(prefix: str = "worklog") -> str:
+    return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M')}.xlsx"
 
 
 __all__ = [
@@ -557,7 +663,6 @@ __all__ = [
     "WorklogFilters",
     "WorklogKind",
     "create_worklog",
-    "csv_filename",
     "delete_worklog",
     "fetch_all",
     "get_worklog",
@@ -566,6 +671,7 @@ __all__ = [
     "period_bounds",
     "report",
     "summary",
-    "to_csv",
+    "to_xlsx",
     "update_worklog",
+    "xlsx_filename",
 ]

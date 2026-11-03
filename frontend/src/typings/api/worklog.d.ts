@@ -16,6 +16,8 @@ declare namespace Api {
       /** 记录编号 TH-128 */
       item_code: string;
       item_title: string;
+      /** 工时标题 */
+      title: string;
       /** 工作内容；未关联记录时作为主要展示内容 */
       content: string;
       project_id?: number | null;
@@ -32,6 +34,7 @@ declare namespace Api {
 
     interface Payload {
       item_id?: number | null;
+      title?: string | null;
       content?: string | null;
       project_id?: number | null;
       dept_id?: number | null;
@@ -44,6 +47,7 @@ declare namespace Api {
     }
 
     interface UpdatePayload {
+      title?: string | null;
       content?: string | null;
       project_id?: number | null;
       dept_id?: number | null;
@@ -54,17 +58,35 @@ declare namespace Api {
       user_id?: number | null;
     }
 
+    interface BatchDeletePayload {
+      ids: number[];
+    }
+
+    interface BatchDeleteResult {
+      deleted: number;
+      missing: number[];
+    }
+
     interface Filters {
       user_id?: number | null;
       item_id?: number | null;
+      /** true 只看已关联记录，false 只看未关联记录 */
+      has_item?: boolean | null;
       project_id?: number | null;
       kind?: Kind | null;
       /** YYYY-MM；给了它就不要再传 date_from / date_to */
       month?: string | null;
       date_from?: string | null;
       date_to?: string | null;
+      /** 排序字段，前缀 - 表示倒序 */
+      sort?: string;
       page?: number;
       pageSize?: number;
+    }
+
+    interface ReportFilters extends Filters {
+      /** 只上报勾选的报工 ID */
+      ids?: number[];
     }
 
     interface SummaryRow {

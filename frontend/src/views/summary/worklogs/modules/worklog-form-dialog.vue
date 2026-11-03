@@ -2,8 +2,9 @@
 import { reactive, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import type { TreeSelectOption } from 'naive-ui';
-import { fetchItemList } from '@/service/api';
+import { fetchItemList, fetchWorklogs } from '@/service/api';
 import { useWorklogMutations } from '@/hooks/business/worklog';
+import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
 
 defineOptions({
@@ -28,21 +29,25 @@ interface ItemOption {
 }
 
 const metaStore = useMetaStore();
+const authStore = useAuthStore();
 const { saving, saveWorklog } = useWorklogMutations();
 
 const itemOptions = ref<ItemOption[]>([]);
 const deptOptions = ref<TreeSelectOption[]>([]);
+const currentUserId = Number(authStore.userInfo.userId) || null;
+const currentDeptId = authStore.userInfo.deptId ?? null;
 
 const form = reactive({
   item_id: null as number | null,
+  title: '',
   content: '',
   project_id: null as number | null,
-  dept_id: null as number | null,
+  dept_id: currentDeptId,
   work_date: dayjs().format('YYYY-MM-DD'),
   days: 1,
   kind: 'actual' as Api.Worklog.Kind,
   note: '',
-  user_id: null as number | null
+  user_id: currentUserId
 });
 
 const kindOptions = [
@@ -56,14 +61,15 @@ function resetForm() {
   if (!worklog) {
     Object.assign(form, {
       item_id: null,
+      title: '',
       content: '',
       project_id: null,
-      dept_id: null,
+      dept_id: currentDeptId,
       work_date: dayjs().format('YYYY-MM-DD'),
       days: 1,
       kind: 'actual',
       note: '',
-      user_id: null
+      user_id: currentUserId
     });
     itemOptions.value = [];
     return;
@@ -71,6 +77,7 @@ function resetForm() {
 
   Object.assign(form, {
     item_id: worklog.item_id ?? null,
+    title: worklog.title,
     content: worklog.content,
     project_id: worklog.project_id ?? null,
     dept_id: worklog.dept_id,
@@ -120,15 +127,16 @@ function selectItem(itemId: number | null) {
 
   if (!item) return;
 
-  form.content = item.title;
+  form.title = item.title;
   form.project_id = item.projectId;
 }
 
 async function save() {
-  if (!form.content.trim()) return;
+  if (!form.title.trim()) return;
 
   const createPayload: Api.Worklog.Payload = {
     item_id: form.item_id,
+    title: form.title.trim(),
     content: form.content.trim(),
     project_id: form.project_id,
     dept_id: form.dept_id,
@@ -139,6 +147,7 @@ async function save() {
     user_id: form.user_id
   };
   const updatePayload: Api.Worklog.UpdatePayload = {
+    title: createPayload.title,
     content: createPayload.content,
     project_id: createPayload.project_id,
     dept_id: createPayload.dept_id,
@@ -158,21 +167,64 @@ async function save() {
   emit('saved');
 }
 
-function submit() {
-  if (!form.content.trim()) {
-    window.$message?.warning('请填写工作内容');
+function formatDays(value: number) {
+  return Number(value.toFixed(2)).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+}
+
+async function loadSameDayDays(): Promise<number | null> {
+  const effectiveUserId = form.user_id ?? (Number(authStore.userInfo.userId) || null);
+
+  if (!effectiveUserId) return 0;
+
+  const { data, error } = await fetchWorklogs({
+    user_id: effectiveUserId,
+    date_from: form.work_date,
+    date_to: form.work_date,
+    page: 1,
+    pageSize: 200
+  });
+
+  if (error) return null;
+
+  return (data?.items ?? [])
+    .filter(row => row.id !== props.worklog?.id)
+    .reduce((total, row) => total + Number(row.days), 0);
+}
+
+async function submit() {
+  if (!form.title.trim()) {
+    window.$message?.warning('请填写标题');
     return;
   }
 
-  if (!props.worklog) {
+  if (!form.work_date) {
+    window.$message?.warning('请选择报工日期');
+    return;
+  }
+
+  const days = Number(form.days);
+  if (!Number.isFinite(days) || days <= 0) {
+    window.$message?.warning('请填写有效的人天');
+    return;
+  }
+
+  const sameDayDays = await loadSameDayDays();
+  if (sameDayDays === null) return;
+
+  const totalDays = Number((sameDayDays + days).toFixed(2));
+  const exceedsOneDay = totalDays > 1;
+
+  if (!props.worklog && !exceedsOneDay) {
     void save();
     return;
   }
 
   window.$dialog?.warning({
-    title: '确认保存修改',
-    content: `确认把 ${form.work_date} 的报工修改为 ${form.days} 人天？`,
-    positiveText: '确认保存',
+    title: exceedsOneDay ? '确认超出单日工时' : '确认保存修改',
+    content: exceedsOneDay
+      ? `该成员 ${form.work_date} 已记录 ${formatDays(sameDayDays)} 人天，本次 ${formatDays(days)} 人天，累计将达到 ${formatDays(totalDays)} 人天。确认继续保存？`
+      : `确认把 ${form.work_date} 的报工修改为 ${formatDays(days)} 人天？`,
+    positiveText: exceedsOneDay ? '仍然保存' : '确认保存',
     negativeText: '取消',
     onPositiveClick: async () => {
       await save();
@@ -198,89 +250,105 @@ watch(
     preset="card"
     content-scrollable
     :title="worklog ? '修改报工' : '记一笔工时'"
-    style="width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+    style="width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
     <div class="flex flex-col gap-14px">
       <div>
+        <label class="field-label">标题</label>
+        <NInput
+          v-model:value="form.title"
+          maxlength="255"
+          show-count
+          placeholder="例如：档案借阅接口联调"
+        />
+      </div>
+
+      <div>
         <label class="field-label">工作内容</label>
-        <NInput v-model:value="form.content" maxlength="255" show-count placeholder="例如：档案借阅接口联调" />
-      </div>
-
-      <div>
-        <label class="field-label">关联记录（可选）</label>
-        <NSelect
-          v-model:value="form.item_id"
-          filterable
-          remote
-          clearable
-          :options="itemOptions"
-          :disabled="!!worklog"
-          placeholder="需要时再搜索关联记录"
-          @search="searchItems"
-          @update:value="selectItem"
-        />
-        <p class="mt-4px mb-0 text-11px leading-relaxed text-muted">
-          不关联记录也能直接统计；选择后会带出台账中的工作内容和项目。
-        </p>
-      </div>
-
-      <div>
-        <label class="field-label">项目（可选）</label>
-        <NSelect
-          v-model:value="form.project_id"
-          clearable
-          filterable
-          :options="metaStore.projectOptions"
-          placeholder="未归类"
+        <NInput
+          v-model:value="form.content"
+          type="textarea"
+          :rows="3"
+          maxlength="255"
+          show-count
+          placeholder="补充具体做了什么（可选）"
         />
       </div>
 
-      <div>
-        <label class="field-label">归属部门</label>
-        <NTreeSelect
-          v-model:value="form.dept_id"
-          :options="deptOptions"
-          clearable
-          filterable
-          default-expand-all
-          placeholder="默认按记录、项目或报工人部门"
-        />
-      </div>
+      <div class="grid gap-x-14px gap-y-12px sm:grid-cols-2">
+        <div>
+          <label class="field-label">关联记录</label>
+          <NSelect
+            v-model:value="form.item_id"
+            filterable
+            remote
+            clearable
+            :options="itemOptions"
+            :disabled="!!worklog"
+            placeholder="需要时再搜索关联记录"
+            @search="searchItems"
+            @update:value="selectItem"
+          />
+        </div>
 
-      <div>
-        <label class="field-label">报工日期</label>
-        <NDatePicker v-model:formatted-value="form.work_date" class="w-full" value-format="yyyy-MM-dd" type="date" />
-      </div>
+        <div>
+          <label class="field-label">项目</label>
+          <NSelect
+            v-model:value="form.project_id"
+            clearable
+            filterable
+            :options="metaStore.projectOptions"
+            placeholder="未归类"
+          />
+        </div>
 
-      <div>
-        <label class="field-label">人天</label>
-        <NInputNumber v-model:value="form.days" class="w-full" :min="0.5" :step="0.5" :precision="1" />
-      </div>
+        <div>
+          <label class="field-label">归属部门</label>
+          <NTreeSelect
+            v-model:value="form.dept_id"
+            :options="deptOptions"
+            clearable
+            filterable
+            default-expand-all
+            placeholder="请选择归属部门"
+          />
+        </div>
 
-      <div>
-        <label class="field-label">报工人</label>
-        <NSelect
-          v-model:value="form.user_id"
-          clearable
-          :options="metaStore.userOptions"
-          placeholder="默认记在自己头上"
-        />
-      </div>
+        <div>
+          <label class="field-label">报工日期</label>
+          <NDatePicker v-model:formatted-value="form.work_date" class="w-full" value-format="yyyy-MM-dd" type="date" />
+        </div>
 
-      <div>
-        <label class="field-label">类别</label>
-        <NSelect v-model:value="form.kind" :options="kindOptions" />
-      </div>
+        <div>
+          <label class="field-label">人天</label>
+          <NInputNumber v-model:value="form.days" class="w-full" :min="0.5" :step="0.5" :precision="1" />
+        </div>
 
-      <div>
-        <label class="field-label">说明</label>
-        <NInput v-model:value="form.note" type="textarea" :rows="3" placeholder="补充说明（可选）" />
+        <div>
+          <label class="field-label">报工人</label>
+          <NSelect
+            v-model:value="form.user_id"
+            clearable
+            :options="metaStore.userOptions"
+            placeholder="请选择报工人"
+          />
+        </div>
+
+        <div>
+          <label class="field-label">类别</label>
+          <NSelect v-model:value="form.kind" :options="kindOptions" />
+        </div>
+
+        <div>
+          <label class="field-label">说明</label>
+          <NInput v-model:value="form.note" type="textarea" :rows="2" placeholder="补充说明" />
+        </div>
       </div>
     </div>
 
     <template #footer>
       <div class="flex justify-end gap-8px">
-        <NButton @click="visible = false">取消</NButton>
+        <NButton secondary type="warning" @click="visible = false">取消</NButton>
         <NButton type="primary" :loading="saving" @click="submit">保存</NButton>
       </div>
     </template>

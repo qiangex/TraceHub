@@ -553,6 +553,7 @@ def commit_entries(
                     work_date=entry.work_date or entry.occurred_on or item.created_at.date(),
                     days=Decimal(str(entry.work_days)),
                     kind=WorklogKind.ACTUAL,
+                    title=item.title,
                     content=item.title,
                     note="由资料导入生成",
                 )

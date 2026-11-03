@@ -65,7 +65,6 @@ function ledgerLink(summary: Api.Project.Summary) {
         <span class="project-radar__signals">
           <span v-if="project.overdue" class="is-danger">超期 {{ project.overdue }}</span>
           <span v-if="project.stale" class="is-warn">停滞 {{ project.stale }}</span>
-          <span v-if="!project.overdue && !project.stale" class="is-steady">推进中</span>
         </span>
         <SvgIcon class="project-radar__arrow" icon="mdi:chevron-right" />
       </RouterLink>
@@ -73,13 +72,16 @@ function ledgerLink(summary: Api.Project.Summary) {
 
     <div v-else class="project-radar__empty">
       <SvgIcon icon="mdi:check-decagram-outline" />
-      当前没有未闭环项目
+      当前没有风险项目
     </div>
   </section>
 </template>
 
 <style scoped>
 .project-radar {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -115,14 +117,14 @@ function ledgerLink(summary: Api.Project.Summary) {
 .project-radar h2 {
   margin: 0;
   color: var(--th-ink);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 680;
 }
 
 .project-radar p {
   margin: 1px 0 0;
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .project-radar__head > a {
@@ -131,7 +133,7 @@ function ledgerLink(summary: Api.Project.Summary) {
   align-items: center;
   gap: 2px;
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 11px;
   text-decoration: none;
 }
 
@@ -184,7 +186,7 @@ function ledgerLink(summary: Api.Project.Summary) {
 .project-radar__identity strong {
   overflow: hidden;
   color: var(--th-ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 620;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -194,7 +196,7 @@ function ledgerLink(summary: Api.Project.Summary) {
   overflow: hidden;
   margin-top: 1px;
   color: var(--th-muted);
-  font-size: 9.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -215,19 +217,19 @@ function ledgerLink(summary: Api.Project.Summary) {
 
 .project-radar__count small {
   color: var(--th-muted);
-  font-size: 9px;
-  line-height: 13px;
+  font-size: 10px;
+  line-height: 14px;
 }
 
 .project-radar__signals {
   display: flex;
-  width: 76px;
+  width: 88px;
   flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 3px;
-  font-size: 9px;
-  line-height: 16px;
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .project-radar__signals span {
@@ -245,11 +247,6 @@ function ledgerLink(summary: Api.Project.Summary) {
   background: var(--th-warn-soft);
 }
 
-.project-radar__signals .is-steady {
-  color: rgb(var(--primary-color));
-  background: var(--th-wb-accent-soft);
-}
-
 .project-radar__arrow {
   flex: none;
   color: var(--th-line-strong);
@@ -258,12 +255,13 @@ function ledgerLink(summary: Api.Project.Summary) {
 
 .project-radar__empty {
   display: flex;
-  min-height: 150px;
+  flex: 1;
+  min-height: 84px;
   align-items: center;
   justify-content: center;
   gap: 6px;
   color: var(--th-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 @media (max-width: 520px) {

@@ -137,8 +137,8 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   padding: 1px 7px;
   color: var(--queue-accent);
   background: color-mix(in srgb, var(--queue-accent) 8%, transparent);
-  font-size: 10px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 19px;
   font-weight: 650;
 }
 
@@ -149,7 +149,7 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
 .queue-item__code {
   color: var(--th-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -158,8 +158,8 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   padding: 0 5px;
   color: var(--type-color);
   background: color-mix(in srgb, var(--type-color) 8%, transparent);
-  font-size: 10px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 19px;
 }
 
 .queue-item__priority {
@@ -167,7 +167,7 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   align-items: center;
   gap: 4px;
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .queue-item__priority i {
@@ -181,8 +181,8 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   overflow: hidden;
   margin: 5px 0 4px;
   color: var(--th-ink);
-  font-size: 13px;
-  line-height: 21px;
+  font-size: 14px;
+  line-height: 22px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -194,7 +194,7 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   align-items: center;
   gap: 5px 13px;
   color: var(--th-muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .queue-item__meta span {
@@ -222,7 +222,7 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   align-items: center;
   gap: 3px;
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 

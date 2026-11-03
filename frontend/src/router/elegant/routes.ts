@@ -270,7 +270,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'summary_reports',
           i18nKey: 'route.summary_reports',
           icon: 'mdi:calendar-week-outline',
-          order: 1,
+          order: 2,
           menuKey: 'summary_reports'
         }
       },
@@ -282,7 +282,7 @@ export const generatedRoutes: GeneratedRoute[] = [
           title: 'summary_worklogs',
           i18nKey: 'route.summary_worklogs',
           icon: 'mdi:clock-edit-outline',
-          order: 2,
+          order: 1,
           menuKey: 'summary_worklogs'
         }
       }
