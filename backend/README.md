@@ -189,18 +189,6 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | GET | `/ai/weekly-report` | 周期报表草稿，1–90 天，可按项目 | 登录 |
 | POST | `/ai/ask` | 问答式检索，回答附检索条件与支撑记录 | 登录 |
 
-### 代码仓库 `/code`
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| GET | `/code/repositories` | 仓库列表与最近同步状态 | 代码仓库任一二级菜单 |
-| POST | `/code/repositories` | 新增 SVN 仓库 | `repositories:add` |
-| PATCH | `/code/repositories/{repository_id}` | 更新仓库和路径规则 | `repositories:edit` |
-| DELETE | `/code/repositories/{repository_id}` | 删除仓库及其提交事实 | `repositories:remove` |
-| POST | `/code/repositories/{repository_id}/sync` | 启动异步任务，连续增量拉取到当前 HEAD | `repositories:sync` |
-| GET | `/code/repositories/{repository_id}/sync` | 查询拉取状态、进度和统计 | `repositories:sync` |
-| GET | `/code/commits` | 提交记录，支持仓库、项目、日期和关键词筛选 | 代码仓库任一二级菜单 |
-
 ### 日历订阅 `/calendar`
 
 | 方法 | 路径 | 作用 | 鉴权 |
@@ -220,7 +208,7 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | POST | `/integrations/items` | 通用记录写入，供脚本与自动化使用 |
 | POST | `/integrations/im/{channel}/webhook` | IM 机器人消息接入 |
 | POST | `/integrations/email/webhook` | 邮件转记录（主题 + 正文一起解析） |
-| POST | `/integrations/git/webhook` | 代码仓库事件接入，解析提交信息里的 `TH-123` 回写时间线 |
+| POST | `/integrations/git/webhook` | 代码提交事件接入，解析提交信息里的 `TH-123` 回写时间线 |
 | POST | `/integrations/tickets/webhook` | 外部工单事件，按编号绑 `external_ref` 并同步状态 |
 
 反过来`TICKET_SYNC_URL` 配好之后，本系统这边的状态变化会推给外部系统。
@@ -255,13 +243,6 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | `INGEST_TOKEN` | `dev-ingest-token` | 外部写入共享令牌，放在 `X-TraceHub-Token` 头里 |
 | `CALENDAR_TOKEN` | 空 | 日历订阅令牌签名密钥；留空则 `/calendar/items.ics` 关闭 |
 | `TICKET_SYNC_URL` / `TICKET_SYNC_TOKEN` | 空 | 外部工单同步地址与令牌；不配则只接收、不推送 |
-| `SVN_PASSWORD_ENCRYPTION_KEY` | 空 | SVN 密码的 Fernet 密钥来源；留空时从 `SECRET_KEY` 派生 |
-| `SVN_BINARY` | `svn` | 手动拉取使用的官方 SVN 客户端命令 |
-| `SVN_TIMEOUT_SECONDS` | `20` | 单次 SVN 命令超时 |
-| `SVN_SYNC_BATCH_SIZE` | `10` | 后台任务内部每个小批次的 revision 数；任务会连续处理到 HEAD |
-| `SVN_COLLECT_DIFF` | `true` | 是否逐 revision 统计增删行数 |
-| `SVN_DIFF_MAX_PATHS` | `1000` | 单个 revision 超过该路径数时跳过逐行统计；`0` 表示不限制 |
-
 生产环境至少要把 `SECRET_KEY` 和 `INGEST_TOKEN` 换成随机值：
 
 ```bash
@@ -282,8 +263,8 @@ uv run alembic downgrade -1                                  # 回退一步
 ```
 
 - 迁移脚本读取的是应用配置里的 `DATABASE_URL`，`alembic.ini` 不单独维护连接串。
-- `0003_current_schema.py` 是**合并后的一次性表结构和初始化数据**，
-  后续变更一律从 `0004` 开始追加新版本，不要再改基线文件。
+- `0001_initial_schema.py` 是**合并后的一次性表结构和初始化数据**，
+  后续变更一律从 `0002` 开始追加新版本，不要再改基线文件。
 - 基线已在 PostgreSQL 16 上实测通过（`upgrade head` → `alembic check` 无差异 → `downgrade base` 可完整回退）；
   `ai_meta` / `meta` 落成真正的 `jsonb`，时间列是 `timestamp without time zone`（UTC，见第 6 节）。
 - 迁移只按 PostgreSQL 方言生成和验证，没有 `render_as_batch` 之类的跨方言兜底。

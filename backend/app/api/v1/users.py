@@ -41,9 +41,6 @@ def user_options(
                 "records_board",
                 "summary_reports",
                 "summary_worklogs",
-                "repositories_manage",
-                "repositories_commits",
-                "repositories_status",
                 "sys_dept",
                 "sys_user",
             )

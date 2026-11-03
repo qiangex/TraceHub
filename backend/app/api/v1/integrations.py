@@ -1,4 +1,4 @@
-"""外部系统接入：IM 机器人、邮件、代码仓库、外部工单。
+"""外部系统接入：IM 机器人、邮件、代码提交、外部工单。
 
 外部系统用共享令牌鉴权（请求头 X-TraceHub-Token），不占用成员账号。
 """
@@ -108,7 +108,7 @@ def _ingest_message(db: Session, text: str, *, source: str, project_id: int | No
     }
 
 
-@router.post("/git/webhook", response_model=dict, summary="代码仓库事件接入")
+@router.post("/git/webhook", response_model=dict, summary="代码提交事件接入")
 def git_webhook(
     db: DbSession,
     _: IngestGuard,

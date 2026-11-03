@@ -711,66 +711,6 @@
   font-weight: 400;
 }
 
-.report-diff {
-  padding-top: 13px;
-}
-
-.report-diff__head,
-.report-diff__legend {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--report-muted);
-  font-size: 9px;
-}
-
-.report-diff__track {
-  display: flex;
-  height: 5px;
-  margin-top: 9px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--report-line);
-}
-
-.report-diff__added {
-  height: 100%;
-  background: var(--report-green);
-}
-
-.report-diff__deleted {
-  height: 100%;
-  background: var(--report-accent);
-}
-
-.report-diff__legend {
-  justify-content: flex-start;
-  margin-top: 8px;
-  font-variant-numeric: tabular-nums;
-}
-
-.report-diff__legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.report-diff__legend span + span {
-  margin-left: 10px;
-}
-
-.report-diff__legend i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--report-green);
-}
-
-.report-diff__legend span:last-child i {
-  background: var(--report-accent);
-}
-
 .report-pulse__empty {
   display: flex;
   min-height: 220px;
@@ -854,10 +794,6 @@
 
 .report-ledger__section--completed > header > svg {
   color: var(--report-green);
-}
-
-.report-ledger__section--development > header > svg {
-  color: var(--report-gold);
 }
 
 .report-ledger__section--overdue > header > svg {
@@ -1006,11 +942,6 @@
 
   .report-pulse__facts {
     margin-top: 18px;
-  }
-
-  .report-diff {
-    grid-column: 2;
-    padding-top: 12px;
   }
 
   .report-ledger__grid {
@@ -1165,10 +1096,6 @@
 
   .report-pulse__facts {
     margin-top: 0;
-  }
-
-  .report-diff {
-    padding-top: 17px;
   }
 
   .report-ledger {

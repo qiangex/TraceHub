@@ -38,6 +38,19 @@ class Item(Base, TimestampMixin):
         Index("ix_items_assignee_status", "assignee_id", "status"),
         Index("ix_items_due_date", "due_date"),
         Index("ix_items_last_activity", "last_activity_at"),
+        Index("ix_items_title_trgm", "title", postgresql_using="gin", postgresql_ops={"title": "gin_trgm_ops"}),
+        Index(
+            "ix_items_description_trgm",
+            "description",
+            postgresql_using="gin",
+            postgresql_ops={"description": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_items_raw_text_trgm",
+            "raw_text",
+            postgresql_using="gin",
+            postgresql_ops={"raw_text": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

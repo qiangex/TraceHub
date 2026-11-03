@@ -26,9 +26,6 @@ BUSINESS_MENUS = (
     "records_board",
     "summary_reports",
     "summary_worklogs",
-    "repositories_manage",
-    "repositories_commits",
-    "repositories_status",
 )
 
 

@@ -1,0 +1,1212 @@
+"""TraceHub 初始结构与初始化数据。
+
+Revision ID: 0001
+Revises:
+Create Date: 2026-11-03 16:44:27.488201
+
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.types import UserDefinedType
+
+from alembic import op
+
+
+class VectorType(UserDefinedType):
+    """与 pgvector 的向量列类型保持一致，避免迁移依赖应用模型实现。"""
+
+    cache_ok = True
+
+    def __init__(self, dimensions: int):
+        self.dimensions = dimensions
+
+    def get_col_spec(self, **_: object) -> str:
+        return f"vector({self.dimensions})"
+
+
+# revision identifiers, used by Alembic.
+revision: str = "0001"
+down_revision: str | Sequence[str] | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    """Upgrade schema."""
+    op.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+
+    op.create_table(
+        "ai_provider",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=128), nullable=False),
+        sa.Column("provider_type", sa.String(length=16), nullable=False),
+        sa.Column("base_url", sa.String(length=512), nullable=False),
+        sa.Column("api_key_encrypted", sa.Text(), nullable=True),
+        sa.Column("current_model", sa.String(length=200), nullable=True),
+        sa.Column("available_models", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("role", sa.String(length=16), nullable=True),
+        sa.Column("timeout_seconds", sa.Float(), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("last_test_at", sa.DateTime(), nullable=True),
+        sa.Column("last_test_ok", sa.Boolean(), nullable=True),
+        sa.Column("last_test_latency_ms", sa.Integer(), nullable=True),
+        sa.Column("last_test_message", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_ai_provider_is_active"), "ai_provider", ["is_active"], unique=False)
+    op.create_index(op.f("ix_ai_provider_name"), "ai_provider", ["name"], unique=True)
+    op.create_index(op.f("ix_ai_provider_role"), "ai_provider", ["role"], unique=False)
+    op.create_index(
+        "uq_ai_provider_role_default",
+        "ai_provider",
+        ["role"],
+        unique=True,
+        postgresql_where=sa.text("role = 'default'"),
+    )
+    op.create_index(
+        "uq_ai_provider_role_fallback",
+        "ai_provider",
+        ["role"],
+        unique=True,
+        postgresql_where=sa.text("role = 'fallback'"),
+    )
+    op.create_table(
+        "sys_dept",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("parent_id", sa.Integer(), nullable=True),
+        sa.Column("ancestors", sa.String(length=500), nullable=False),
+        sa.Column("dept_name", sa.String(length=64), nullable=False),
+        sa.Column("order_num", sa.Integer(), nullable=False),
+        sa.Column("leader_id", sa.Integer(), nullable=True),
+        sa.Column("phone_number", sa.String(length=32), nullable=True),
+        sa.Column("status", sa.String(length=1), nullable=False),
+        sa.Column("remark", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["parent_id"], ["sys_dept.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_sys_dept_parent_id"), "sys_dept", ["parent_id"], unique=False)
+    op.create_index(op.f("ix_sys_dept_status"), "sys_dept", ["status"], unique=False)
+    op.create_table(
+        "sys_menu",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("parent_id", sa.Integer(), nullable=True),
+        sa.Column("menu_name", sa.String(length=64), nullable=False),
+        sa.Column("order_num", sa.Integer(), nullable=False),
+        sa.Column("path", sa.String(length=200), nullable=True),
+        sa.Column("route_name", sa.String(length=100), nullable=True),
+        sa.Column("component", sa.String(length=255), nullable=True),
+        sa.Column("query_param", sa.String(length=255), nullable=True),
+        sa.Column("is_cache", sa.String(length=1), nullable=False),
+        sa.Column("menu_type", sa.String(length=1), nullable=False),
+        sa.Column("visible", sa.String(length=1), nullable=False),
+        sa.Column("status", sa.String(length=1), nullable=False),
+        sa.Column("perms", sa.String(length=100), nullable=True),
+        sa.Column("icon", sa.String(length=100), nullable=True),
+        sa.Column("active_menu", sa.String(length=255), nullable=True),
+        sa.Column("remark", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["parent_id"], ["sys_menu.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_sys_menu_menu_type"), "sys_menu", ["menu_type"], unique=False)
+    op.create_index(op.f("ix_sys_menu_parent_id"), "sys_menu", ["parent_id"], unique=False)
+    op.create_index(op.f("ix_sys_menu_perms"), "sys_menu", ["perms"], unique=False)
+    op.create_index(op.f("ix_sys_menu_route_name"), "sys_menu", ["route_name"], unique=True)
+    op.create_index(op.f("ix_sys_menu_status"), "sys_menu", ["status"], unique=False)
+    op.create_table(
+        "sys_role",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("role_name", sa.String(length=64), nullable=False),
+        sa.Column("role_key", sa.String(length=64), nullable=False),
+        sa.Column("role_sort", sa.Integer(), nullable=False),
+        sa.Column("data_scope", sa.String(length=1), nullable=False),
+        sa.Column("menu_check_strictly", sa.Boolean(), nullable=False),
+        sa.Column("dept_check_strictly", sa.Boolean(), nullable=False),
+        sa.Column("status", sa.String(length=1), nullable=False),
+        sa.Column("remark", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_sys_role_role_key"), "sys_role", ["role_key"], unique=True)
+    op.create_index(op.f("ix_sys_role_status"), "sys_role", ["status"], unique=False)
+    op.create_table(
+        "tags",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=64), nullable=False),
+        sa.Column("color", sa.String(length=16), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_tags_name"), "tags", ["name"], unique=True)
+    op.create_table(
+        "sys_role_dept",
+        sa.Column("role_id", sa.Integer(), nullable=False),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["role_id"], ["sys_role.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("role_id", "dept_id"),
+    )
+    op.create_table(
+        "sys_role_menu",
+        sa.Column("role_id", sa.Integer(), nullable=False),
+        sa.Column("menu_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(["menu_id"], ["sys_menu.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["role_id"], ["sys_role.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("role_id", "menu_id"),
+    )
+    op.create_table(
+        "sys_user",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("username", sa.String(length=64), nullable=False),
+        sa.Column("email", sa.String(length=255), nullable=True),
+        sa.Column("display_name", sa.String(length=64), nullable=False),
+        sa.Column("hashed_password", sa.String(length=255), nullable=False),
+        sa.Column("dept_id", sa.Integer(), nullable=True),
+        sa.Column("phone_number", sa.String(length=32), nullable=True),
+        sa.Column("job_title", sa.String(length=64), nullable=True),
+        sa.Column("avatar_url", sa.String(length=512), nullable=True),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("login_date", sa.DateTime(), nullable=True),
+        sa.Column("remark", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("email"),
+    )
+    op.create_index(op.f("ix_sys_user_dept_id"), "sys_user", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_sys_user_username"), "sys_user", ["username"], unique=True)
+    op.create_table(
+        "ai_call_log",
+        sa.Column("id", sa.BigInteger(), nullable=False),
+        sa.Column("request_id", sa.String(length=40), nullable=False),
+        sa.Column("attempt", sa.Integer(), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=True),
+        sa.Column("usage_scene", sa.String(length=64), nullable=False),
+        sa.Column("provider_id", sa.Integer(), nullable=True),
+        sa.Column("provider_name", sa.String(length=128), nullable=False),
+        sa.Column("requested_model", sa.String(length=200), server_default="", nullable=False),
+        sa.Column("model", sa.String(length=200), nullable=False),
+        sa.Column("request_url", sa.String(length=1024), nullable=True),
+        sa.Column("request_method", sa.String(length=8), nullable=True),
+        sa.Column("http_status", sa.Integer(), nullable=True),
+        sa.Column("upstream_request_id", sa.String(length=128), nullable=True),
+        sa.Column("is_stream", sa.Boolean(), server_default="false", nullable=False),
+        sa.Column("finish_reason", sa.String(length=64), nullable=True),
+        sa.Column("request_body", sa.Text(), nullable=True),
+        sa.Column("response_body", sa.Text(), nullable=True),
+        sa.Column("cost_amount", sa.Numeric(precision=18, scale=8), nullable=True),
+        sa.Column("cost_currency", sa.String(length=8), nullable=True),
+        sa.Column("call_type", sa.String(length=24), nullable=False),
+        sa.Column("success", sa.Boolean(), nullable=False),
+        sa.Column("latency_ms", sa.Integer(), nullable=False),
+        sa.Column("input_tokens", sa.Integer(), nullable=False),
+        sa.Column("output_tokens", sa.Integer(), nullable=False),
+        sa.Column("total_tokens", sa.Integer(), nullable=False),
+        sa.Column("fallback_used", sa.Boolean(), nullable=False),
+        sa.Column("error_type", sa.String(length=32), nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["provider_id"], ["ai_provider.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_ai_call_log_call_type"), "ai_call_log", ["call_type"], unique=False)
+    op.create_index("ix_ai_call_log_created_at", "ai_call_log", ["created_at"], unique=False)
+    op.create_index("ix_ai_call_log_model_created", "ai_call_log", ["model", "created_at"], unique=False)
+    op.create_index("ix_ai_call_log_provider_created", "ai_call_log", ["provider_id", "created_at"], unique=False)
+    op.create_index("ix_ai_call_log_request_attempt", "ai_call_log", ["request_id", "attempt"], unique=False)
+    op.create_index(
+        "ix_ai_call_log_requested_model_created", "ai_call_log", ["requested_model", "created_at"], unique=False
+    )
+    op.create_index("ix_ai_call_log_success_created", "ai_call_log", ["success", "created_at"], unique=False)
+    op.create_index("ix_ai_call_log_upstream_request_id", "ai_call_log", ["upstream_request_id"], unique=False)
+    op.create_index(op.f("ix_ai_call_log_usage_scene"), "ai_call_log", ["usage_scene"], unique=False)
+    op.create_index(op.f("ix_ai_call_log_user_id"), "ai_call_log", ["user_id"], unique=False)
+    op.create_table(
+        "projects",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=128), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
+        sa.Column("owner_id", sa.Integer(), nullable=True),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("sort_order", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["owner_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_projects_dept_id"), "projects", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_projects_name"), "projects", ["name"], unique=True)
+    op.create_table(
+        "sys_user_role",
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.Column("role_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(["role_id"], ["sys_role.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["sys_user.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("user_id", "role_id"),
+    )
+    op.create_table(
+        "items",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("type", sa.String(length=16), nullable=False),
+        sa.Column("title", sa.String(length=255), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
+        sa.Column("source", sa.String(length=255), nullable=True),
+        sa.Column("raw_text", sa.Text(), nullable=True),
+        sa.Column("reporter_id", sa.Integer(), nullable=True),
+        sa.Column("assignee_id", sa.Integer(), nullable=True),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("priority", sa.String(length=8), nullable=False),
+        sa.Column("due_date", sa.Date(), nullable=True),
+        sa.Column("completed_at", sa.DateTime(), nullable=True),
+        sa.Column("estimated_days", sa.Numeric(precision=6, scale=2), nullable=True),
+        sa.Column("external_ref", sa.String(length=128), nullable=True),
+        sa.Column("ai_meta", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("last_activity_at", sa.DateTime(), nullable=False),
+        sa.Column("deleted_at", sa.DateTime(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["assignee_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["reporter_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_items_assignee_id"), "items", ["assignee_id"], unique=False)
+    op.create_index("ix_items_assignee_status", "items", ["assignee_id", "status"], unique=False)
+    op.create_index(op.f("ix_items_deleted_at"), "items", ["deleted_at"], unique=False)
+    op.create_index(op.f("ix_items_dept_id"), "items", ["dept_id"], unique=False)
+    op.create_index("ix_items_due_date", "items", ["due_date"], unique=False)
+    op.create_index(op.f("ix_items_external_ref"), "items", ["external_ref"], unique=False)
+    op.create_index("ix_items_last_activity", "items", ["last_activity_at"], unique=False)
+    op.create_index(op.f("ix_items_priority"), "items", ["priority"], unique=False)
+    op.create_index(op.f("ix_items_project_id"), "items", ["project_id"], unique=False)
+    op.create_index("ix_items_project_status", "items", ["project_id", "status"], unique=False)
+    op.create_index(op.f("ix_items_status"), "items", ["status"], unique=False)
+    op.create_index(op.f("ix_items_type"), "items", ["type"], unique=False)
+    op.create_table(
+        "library_documents",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("title", sa.String(length=255), nullable=False),
+        sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
+        sa.Column("category", sa.String(length=32), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("uploader_id", sa.Integer(), nullable=True),
+        sa.Column("current_version_id", sa.Integer(), nullable=True),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("deleted_at", sa.DateTime(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["uploader_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_library_documents_deleted_at"), "library_documents", ["deleted_at"], unique=False)
+    op.create_index(op.f("ix_library_documents_dept_id"), "library_documents", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_library_documents_project_id"), "library_documents", ["project_id"], unique=False)
+    op.create_index(op.f("ix_library_documents_status"), "library_documents", ["status"], unique=False)
+    op.create_index(op.f("ix_library_documents_uploader_id"), "library_documents", ["uploader_id"], unique=False)
+    op.create_table(
+        "attachments",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("item_id", sa.Integer(), nullable=False),
+        sa.Column("uploader_id", sa.Integer(), nullable=True),
+        sa.Column("filename", sa.String(length=255), nullable=False),
+        sa.Column("storage_key", sa.String(length=512), nullable=False),
+        sa.Column("content_type", sa.String(length=128), nullable=True),
+        sa.Column("size", sa.BigInteger(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["uploader_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_attachments_item_id"), "attachments", ["item_id"], unique=False)
+    op.create_table(
+        "item_tags",
+        sa.Column("item_id", sa.Integer(), nullable=False),
+        sa.Column("tag_id", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["tag_id"], ["tags.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("item_id", "tag_id"),
+    )
+    op.create_table(
+        "library_document_versions",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("document_id", sa.Integer(), nullable=False),
+        sa.Column("version_no", sa.Integer(), nullable=False),
+        sa.Column("original_filename", sa.String(length=255), nullable=False),
+        sa.Column("storage_key", sa.String(length=512), nullable=False),
+        sa.Column("preview_key", sa.String(length=512), nullable=True),
+        sa.Column("searchable_pdf_key", sa.String(length=512), nullable=True),
+        sa.Column("content_type", sa.String(length=128), nullable=True),
+        sa.Column("extension", sa.String(length=24), nullable=False),
+        sa.Column("size", sa.BigInteger(), nullable=False),
+        sa.Column("sha256", sa.String(length=64), nullable=False),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("preview_status", sa.String(length=24), nullable=False),
+        sa.Column("ocr_status", sa.String(length=24), nullable=False),
+        sa.Column("index_status", sa.String(length=24), nullable=False),
+        sa.Column("match_score", sa.Float(), nullable=True),
+        sa.Column("match_reason", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("version_note", sa.Text(), nullable=True),
+        sa.Column("uploaded_by", sa.Integer(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["document_id"], ["library_documents.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["uploaded_by"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("document_id", "version_no", name="uq_library_version_no"),
+    )
+    op.create_index(
+        op.f("ix_library_document_versions_document_id"), "library_document_versions", ["document_id"], unique=False
+    )
+    op.create_index(op.f("ix_library_document_versions_sha256"), "library_document_versions", ["sha256"], unique=False)
+    op.create_index(op.f("ix_library_document_versions_status"), "library_document_versions", ["status"], unique=False)
+    op.create_index(
+        "ix_library_versions_doc_created", "library_document_versions", ["document_id", "created_at"], unique=False
+    )
+    op.create_foreign_key(
+        "fk_library_documents_current_version",
+        "library_documents",
+        "library_document_versions",
+        ["current_version_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+    op.create_table(
+        "update_logs",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("item_id", sa.Integer(), nullable=False),
+        sa.Column("author_id", sa.Integer(), nullable=True),
+        sa.Column("kind", sa.String(length=24), nullable=False),
+        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column("meta", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("occurred_at", sa.DateTime(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["author_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_update_logs_item_id"), "update_logs", ["item_id"], unique=False)
+    op.create_index(op.f("ix_update_logs_occurred_at"), "update_logs", ["occurred_at"], unique=False)
+    op.create_table(
+        "worklogs",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("item_id", sa.Integer(), nullable=True),
+        sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=True),
+        sa.Column("work_date", sa.Date(), nullable=False),
+        sa.Column("days", sa.Numeric(precision=6, scale=2), nullable=False),
+        sa.Column("kind", sa.String(length=16), nullable=False),
+        sa.Column("title", sa.String(length=255), nullable=False),
+        sa.Column("content", sa.String(length=255), nullable=False),
+        sa.Column("note", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_worklogs_dept_id"), "worklogs", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_worklogs_item_id"), "worklogs", ["item_id"], unique=False)
+    op.create_index(op.f("ix_worklogs_project_id"), "worklogs", ["project_id"], unique=False)
+    op.create_index("ix_worklogs_user_date", "worklogs", ["user_id", "work_date"], unique=False)
+    op.create_index(op.f("ix_worklogs_user_id"), "worklogs", ["user_id"], unique=False)
+    op.create_index("ix_worklogs_work_date", "worklogs", ["work_date"], unique=False)
+    op.create_table(
+        "document_import_tasks",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("batch_id", sa.String(length=40), nullable=False),
+        sa.Column("document_id", sa.Integer(), nullable=True),
+        sa.Column("version_id", sa.Integer(), nullable=True),
+        sa.Column("document_title", sa.String(length=255), nullable=False),
+        sa.Column("version_no", sa.Integer(), nullable=False),
+        sa.Column("filename", sa.String(length=255), nullable=False),
+        sa.Column("file_type", sa.String(length=24), nullable=False),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
+        sa.Column("status", sa.String(length=32), nullable=False),
+        sa.Column("mode", sa.String(length=16), nullable=False),
+        sa.Column("parse_source", sa.String(length=16), nullable=True),
+        sa.Column("create_worklogs", sa.Boolean(), nullable=False),
+        sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("assignee_id", sa.Integer(), nullable=True),
+        sa.Column("requested_by", sa.Integer(), nullable=True),
+        sa.Column("entry_count", sa.Integer(), nullable=False),
+        sa.Column("created_count", sa.Integer(), nullable=False),
+        sa.Column("worklog_count", sa.Integer(), nullable=False),
+        sa.Column("attachment_count", sa.Integer(), nullable=False),
+        sa.Column("warnings", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("draft", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("started_at", sa.DateTime(), nullable=True),
+        sa.Column("finished_at", sa.DateTime(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["assignee_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["document_id"], ["library_documents.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["requested_by"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_document_import_tasks_batch", "document_import_tasks", ["batch_id", "created_at"], unique=False)
+    op.create_index(op.f("ix_document_import_tasks_batch_id"), "document_import_tasks", ["batch_id"], unique=False)
+    op.create_index(op.f("ix_document_import_tasks_dept_id"), "document_import_tasks", ["dept_id"], unique=False)
+    op.create_index(
+        op.f("ix_document_import_tasks_document_id"), "document_import_tasks", ["document_id"], unique=False
+    )
+    op.create_index(op.f("ix_document_import_tasks_project_id"), "document_import_tasks", ["project_id"], unique=False)
+    op.create_index(
+        op.f("ix_document_import_tasks_requested_by"), "document_import_tasks", ["requested_by"], unique=False
+    )
+    op.create_index(op.f("ix_document_import_tasks_status"), "document_import_tasks", ["status"], unique=False)
+    op.create_index(
+        "ix_document_import_tasks_status_created", "document_import_tasks", ["status", "created_at"], unique=False
+    )
+    op.create_index(op.f("ix_document_import_tasks_version_id"), "document_import_tasks", ["version_id"], unique=False)
+    op.create_table(
+        "library_document_chunks",
+        sa.Column("id", sa.BigInteger(), nullable=False),
+        sa.Column("version_id", sa.Integer(), nullable=False),
+        sa.Column("seq", sa.Integer(), nullable=False),
+        sa.Column("content", sa.Text(), nullable=False),
+        sa.Column("locator", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("page", sa.Integer(), nullable=True),
+        sa.Column("sheet_name", sa.String(length=255), nullable=True),
+        sa.Column("row_from", sa.Integer(), nullable=True),
+        sa.Column("row_to", sa.Integer(), nullable=True),
+        sa.Column("ocr_used", sa.Boolean(), nullable=False),
+        sa.Column("embedding_model", sa.String(length=128), nullable=True),
+        sa.Column("embedding", VectorType(512), nullable=True),
+        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("version_id", "seq", name="uq_library_chunk_seq"),
+    )
+    op.create_index("ix_library_chunks_version", "library_document_chunks", ["version_id"], unique=False)
+    op.create_index(op.f("ix_library_document_chunks_page"), "library_document_chunks", ["page"], unique=False)
+    op.create_table(
+        "library_document_events",
+        sa.Column("id", sa.BigInteger(), nullable=False),
+        sa.Column("document_id", sa.Integer(), nullable=False),
+        sa.Column("version_id", sa.Integer(), nullable=True),
+        sa.Column("actor_id", sa.Integer(), nullable=True),
+        sa.Column("kind", sa.String(length=32), nullable=False),
+        sa.Column("message", sa.Text(), nullable=False),
+        sa.Column("meta", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.ForeignKeyConstraint(["actor_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["document_id"], ["library_documents.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "ix_library_events_document", "library_document_events", ["document_id", "created_at"], unique=False
+    )
+    op.create_table(
+        "library_document_item_links",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("document_id", sa.Integer(), nullable=False),
+        sa.Column("version_id", sa.Integer(), nullable=False),
+        sa.Column("item_id", sa.Integer(), nullable=False),
+        sa.Column("relation_type", sa.String(length=24), nullable=False),
+        sa.Column("locator", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("quote", sa.Text(), nullable=True),
+        sa.Column("note", sa.Text(), nullable=True),
+        sa.Column("created_by", sa.Integer(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["created_by"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["document_id"], ["library_documents.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("version_id", "item_id", "relation_type", name="uq_library_item_link"),
+    )
+    op.create_index(
+        op.f("ix_library_document_item_links_document_id"), "library_document_item_links", ["document_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_library_document_item_links_version_id"), "library_document_item_links", ["version_id"], unique=False
+    )
+    op.create_index("ix_library_item_links_item", "library_document_item_links", ["item_id"], unique=False)
+    op.create_table(
+        "library_upload_drafts",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("batch_id", sa.String(length=40), nullable=False),
+        sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("dept_id", sa.Integer(), nullable=False),
+        sa.Column("uploader_id", sa.Integer(), nullable=True),
+        sa.Column("filename", sa.String(length=255), nullable=False),
+        sa.Column("storage_key", sa.String(length=512), nullable=False),
+        sa.Column("content_type", sa.String(length=128), nullable=True),
+        sa.Column("extension", sa.String(length=24), nullable=False),
+        sa.Column("size", sa.BigInteger(), nullable=False),
+        sa.Column("sha256", sa.String(length=64), nullable=False),
+        sa.Column("title", sa.String(length=255), nullable=False),
+        sa.Column("category", sa.String(length=32), nullable=False),
+        sa.Column("version_note", sa.Text(), nullable=True),
+        sa.Column("extracted_text", sa.Text(), nullable=True),
+        sa.Column("chunks", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("preview_key", sa.String(length=512), nullable=True),
+        sa.Column("searchable_pdf_key", sa.String(length=512), nullable=True),
+        sa.Column("status", sa.String(length=32), nullable=False),
+        sa.Column("candidate_document_id", sa.Integer(), nullable=True),
+        sa.Column("resolved_document_id", sa.Integer(), nullable=True),
+        sa.Column("resolved_version_id", sa.Integer(), nullable=True),
+        sa.Column("match_score", sa.Float(), nullable=True),
+        sa.Column("match_reason", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("resolved_at", sa.DateTime(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["candidate_document_id"], ["library_documents.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["resolved_document_id"], ["library_documents.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["resolved_version_id"], ["library_document_versions.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["uploader_id"], ["sys_user.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_library_upload_drafts_batch_id"), "library_upload_drafts", ["batch_id"], unique=False)
+    op.create_index(op.f("ix_library_upload_drafts_dept_id"), "library_upload_drafts", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_library_upload_drafts_project_id"), "library_upload_drafts", ["project_id"], unique=False)
+    op.create_index(op.f("ix_library_upload_drafts_sha256"), "library_upload_drafts", ["sha256"], unique=False)
+    op.create_index(op.f("ix_library_upload_drafts_status"), "library_upload_drafts", ["status"], unique=False)
+    op.create_table(
+        "document_import_task_items",
+        sa.Column("id", sa.BigInteger(), nullable=False),
+        sa.Column("task_id", sa.Integer(), nullable=False),
+        sa.Column("item_id", sa.Integer(), nullable=True),
+        sa.Column("item_code", sa.String(length=32), nullable=False),
+        sa.Column("item_title", sa.String(length=255), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["task_id"], ["document_import_tasks.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("task_id", "item_id", name="uq_import_task_item"),
+    )
+    op.create_index(
+        op.f("ix_document_import_task_items_item_id"), "document_import_task_items", ["item_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_document_import_task_items_task_id"), "document_import_task_items", ["task_id"], unique=False
+    )
+    op.create_table(
+        "library_processing_jobs",
+        sa.Column("id", sa.BigInteger(), nullable=False),
+        sa.Column("kind", sa.String(length=32), nullable=False),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("draft_id", sa.Integer(), nullable=True),
+        sa.Column("version_id", sa.Integer(), nullable=True),
+        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("attempts", sa.Integer(), nullable=False),
+        sa.Column("max_attempts", sa.Integer(), nullable=False),
+        sa.Column("available_at", sa.DateTime(), nullable=False),
+        sa.Column("locked_by", sa.String(length=128), nullable=True),
+        sa.Column("lease_until", sa.DateTime(), nullable=True),
+        sa.Column("started_at", sa.DateTime(), nullable=True),
+        sa.Column("finished_at", sa.DateTime(), nullable=True),
+        sa.Column("last_error", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["draft_id"], ["library_upload_drafts.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_library_jobs_lease", "library_processing_jobs", ["status", "lease_until"], unique=False)
+    op.create_index("ix_library_jobs_ready", "library_processing_jobs", ["status", "available_at"], unique=False)
+    op.create_index(op.f("ix_library_processing_jobs_draft_id"), "library_processing_jobs", ["draft_id"], unique=False)
+    op.create_index(
+        op.f("ix_library_processing_jobs_version_id"), "library_processing_jobs", ["version_id"], unique=False
+    )
+
+    for column in ("title", "description", "raw_text"):
+        op.execute(f"CREATE INDEX ix_items_{column}_trgm ON items USING gin ({column} gin_trgm_ops)")
+    op.execute(
+        "CREATE INDEX ix_library_chunks_embedding_hnsw "
+        "ON library_document_chunks USING hnsw (embedding vector_cosine_ops)"
+    )
+    op.execute(
+        "CREATE INDEX ix_library_chunks_content_trgm ON library_document_chunks USING gin (content gin_trgm_ops)"
+    )
+
+    _seed_initial_data()
+
+
+def _seed_initial_data() -> None:
+    """写入当前部门、角色、用户、菜单和 RBAC 关系。"""
+    bind = op.get_bind()
+
+    dept_rows = [
+        ("元果科技", None, 0, "系统根部门"),
+        ("研发部", "元果科技", 1, None),
+        ("实施部", "元果科技", 2, None),
+    ]
+    dept_ids: dict[str, int] = {}
+    dept_ancestors: dict[str, str] = {}
+    for dept_name, parent_name, order_num, remark in dept_rows:
+        parent_id = dept_ids.get(parent_name) if parent_name else None
+        ancestors = "0" if parent_id is None else f"{dept_ancestors[parent_name]},{parent_id}"
+        dept_id = bind.execute(
+            sa.text(
+                """
+                INSERT INTO sys_dept (parent_id, ancestors, dept_name, order_num, status, remark)
+                VALUES (:parent_id, :ancestors, :dept_name, :order_num, '0', :remark)
+                RETURNING id
+                """
+            ),
+            {
+                "parent_id": parent_id,
+                "ancestors": ancestors,
+                "dept_name": dept_name,
+                "order_num": order_num,
+                "remark": remark,
+            },
+        ).scalar_one()
+        dept_ids[dept_name] = dept_id
+        dept_ancestors[dept_name] = ancestors
+
+    menu_rows = [
+        ("inbox", None, "今日行动", 1, "/inbox", "inbox", "C", "mdi:timeline-clock-outline", None, None),
+        (
+            "search",
+            None,
+            "台账检索",
+            2,
+            "/search",
+            "search",
+            "C",
+            "mdi:file-search-outline",
+            "views/search/index.vue",
+            None,
+        ),
+        ("records", None, "记录管理", 3, "/records", None, "M", "mdi:archive-arrow-down-outline", None, None),
+        (
+            "records_projects",
+            "records",
+            "项目管理",
+            1,
+            "/records/projects",
+            "records_projects",
+            "C",
+            "mdi:briefcase-variant-outline",
+            None,
+            None,
+        ),
+        (
+            "records_ledger",
+            "records",
+            "记录台账",
+            2,
+            "/records/ledger",
+            "records_ledger",
+            "C",
+            "mdi:notebook-edit-outline",
+            None,
+            None,
+        ),
+        (
+            "records_board",
+            "records",
+            "记录看板",
+            3,
+            "/records/board",
+            "records_board",
+            "C",
+            "mdi:view-column-outline",
+            None,
+            None,
+        ),
+        (
+            "records_library",
+            "records",
+            "资料库",
+            4,
+            "/records/library",
+            "records_library",
+            "C",
+            "mdi:bookshelf",
+            "views/records/library/index.vue",
+            "项目资料、版本和记录依据",
+        ),
+        (
+            "records_imports",
+            "records",
+            "导入任务",
+            5,
+            "/records/imports",
+            "records_imports",
+            "C",
+            "mdi:file-import-outline",
+            "views/records/imports/index.vue",
+            "批量导入资料版本，跟踪解析进度和生成记录",
+        ),
+        ("summary", None, "报表中心", 4, "/summary", None, "M", "mdi:chart-box-outline", None, None),
+        (
+            "summary_worklogs",
+            "summary",
+            "工时统计",
+            1,
+            "/summary/worklogs",
+            "summary_worklogs",
+            "C",
+            "mdi:clock-edit-outline",
+            None,
+            None,
+        ),
+        (
+            "summary_reports",
+            "summary",
+            "周报汇总",
+            2,
+            "/summary/reports",
+            "summary_reports",
+            "C",
+            "mdi:calendar-week-outline",
+            None,
+            None,
+        ),
+        ("sys", None, "系统管理", 5, "/system", None, "M", "mdi:application-cog-outline", None, None),
+        (
+            "sys_dept",
+            "sys",
+            "部门管理",
+            1,
+            "/system/dept",
+            "sys_dept",
+            "C",
+            "mdi:sitemap-outline",
+            None,
+            None,
+        ),
+        (
+            "sys_user",
+            "sys",
+            "用户管理",
+            2,
+            "/system/user",
+            "sys_user",
+            "C",
+            "mdi:account-multiple-outline",
+            None,
+            None,
+        ),
+        (
+            "sys_role",
+            "sys",
+            "角色管理",
+            3,
+            "/system/role",
+            "sys_role",
+            "C",
+            "mdi:shield-account-outline",
+            None,
+            None,
+        ),
+        (
+            "sys_menu",
+            "sys",
+            "菜单管理",
+            4,
+            "/system/menu",
+            "sys_menu",
+            "C",
+            "mdi:file-tree-outline",
+            None,
+            None,
+        ),
+        ("sys_tag", "sys", "标签管理", 5, "/system/tag", "sys_tag", "C", "mdi:tag-outline", None, None),
+        ("sys_ai", "sys", "AI 能力", 7, "/system/ai", "sys_ai", "M", "mdi:head-cog-outline", None, None),
+        (
+            "sys_ai_models",
+            "sys_ai",
+            "模型配置",
+            1,
+            "/system/ai/models",
+            "sys_ai_models",
+            "C",
+            "mdi:head-cog-outline",
+            None,
+            None,
+        ),
+        (
+            "sys_ai_logs",
+            "sys_ai",
+            "调用记录",
+            2,
+            "/system/ai/logs",
+            "sys_ai_logs",
+            "C",
+            "mdi:chart-timeline-variant",
+            None,
+            None,
+        ),
+    ]
+
+    menu_ids: dict[str, int] = {}
+    for (
+        key,
+        parent_key,
+        menu_name,
+        order_num,
+        path,
+        route_name,
+        menu_type,
+        icon,
+        component,
+        remark,
+    ) in menu_rows:
+        parent_id = menu_ids.get(parent_key) if parent_key else None
+        menu_ids[key] = bind.execute(
+            sa.text(
+                """
+                INSERT INTO sys_menu (
+                    parent_id, menu_name, order_num, path, route_name, component, menu_type,
+                    is_cache, visible, status, perms, icon, remark
+                )
+                VALUES (
+                    :parent_id, :menu_name, :order_num, :path, :route_name, :component, :menu_type,
+                    'Y', '0', '0', NULL, :icon, :remark
+                )
+                RETURNING id
+                """
+            ),
+            {
+                "parent_id": parent_id,
+                "menu_name": menu_name,
+                "order_num": order_num,
+                "path": path,
+                "route_name": route_name,
+                "component": component,
+                "menu_type": menu_type,
+                "icon": icon,
+                "remark": remark or (f"{menu_name}目录" if menu_type == "M" else f"静态路由 {route_name}"),
+            },
+        ).scalar_one()
+
+    button_rows = [
+        ("sys_user", "用户新增", "system:user:add", 1),
+        ("sys_user", "用户修改", "system:user:edit", 2),
+        ("sys_user", "用户删除", "system:user:remove", 3),
+        ("sys_role", "角色新增", "system:role:add", 1),
+        ("sys_role", "角色修改", "system:role:edit", 2),
+        ("sys_role", "角色删除", "system:role:remove", 3),
+        ("sys_role", "分配权限", "system:role:assign", 4),
+        ("sys_role", "分配用户", "system:role:member", 5),
+        ("sys_menu", "菜单新增", "system:menu:add", 1),
+        ("sys_menu", "菜单修改", "system:menu:edit", 2),
+        ("sys_menu", "菜单删除", "system:menu:remove", 3),
+        ("sys_dept", "部门新增", "system:dept:add", 1),
+        ("sys_dept", "部门修改", "system:dept:edit", 2),
+        ("sys_dept", "部门删除", "system:dept:remove", 3),
+        ("sys_ai_models", "新增配置", "ai:provider:add", 1),
+        ("sys_ai_models", "编辑配置", "ai:provider:edit", 2),
+        ("sys_ai_models", "删除配置", "ai:provider:remove", 3),
+        ("sys_ai_models", "测试与拉取", "ai:provider:test", 4),
+    ]
+    button_ids: dict[str, int] = {}
+    for parent_key, menu_name, perms, order_num in button_rows:
+        button_ids[perms] = bind.execute(
+            sa.text(
+                """
+                INSERT INTO sys_menu (
+                    parent_id, menu_name, order_num, menu_type, is_cache,
+                    visible, status, perms, remark
+                )
+                VALUES (
+                    :parent_id, :menu_name, :order_num, 'F', 'Y',
+                    '0', '0', :perms, '按钮权限'
+                )
+                RETURNING id
+                """
+            ),
+            {
+                "parent_id": menu_ids[parent_key],
+                "menu_name": menu_name,
+                "order_num": order_num,
+                "perms": perms,
+            },
+        ).scalar_one()
+
+    role_rows = [
+        (
+            "admin",
+            "系统管理员",
+            1,
+            "1",
+            True,
+            True,
+            "0",
+            "首次初始化创建，可在角色管理中动态调整",
+        ),
+        ("xoeiq", "成员", 2, "1", True, True, "0", None),
+    ]
+    role_ids: dict[str, int] = {}
+    for role_key, role_name, role_sort, data_scope, menu_strict, dept_strict, status, remark in role_rows:
+        role_ids[role_key] = bind.execute(
+            sa.text(
+                """
+                INSERT INTO sys_role (
+                    role_name, role_key, role_sort, data_scope,
+                    menu_check_strictly, dept_check_strictly, status, remark
+                )
+                VALUES (
+                    :role_name, :role_key, :role_sort, :data_scope,
+                    :menu_strict, :dept_strict, :status, :remark
+                )
+                RETURNING id
+                """
+            ),
+            {
+                "role_name": role_name,
+                "role_key": role_key,
+                "role_sort": role_sort,
+                "data_scope": data_scope,
+                "menu_strict": menu_strict,
+                "dept_strict": dept_strict,
+                "status": status,
+                "remark": remark,
+            },
+        ).scalar_one()
+
+    user_rows = [
+        (
+            "admin",
+            "管理员",
+            "元果科技",
+            "$2b$12$yVeyhcJbTIWX88izyzYmUOjDsnn.eYmkjWXNpW4LkR4Tfx/0m6diS",
+        ),
+        (
+            "aqiang",
+            "阿强",
+            "研发部",
+            "$2b$12$2EfrNPbRfGVxvaPWO4rLL.OaSBdpvcdu2QFp07v.eX7WMEViWghwy",
+        ),
+    ]
+    user_ids: dict[str, int] = {}
+    for username, display_name, dept_name, hashed_password in user_rows:
+        user_ids[username] = bind.execute(
+            sa.text(
+                """
+                INSERT INTO sys_user (
+                    username, display_name, hashed_password, dept_id, is_active
+                )
+                VALUES (
+                    :username, :display_name, :hashed_password, :dept_id, true
+                )
+                RETURNING id
+                """
+            ),
+            {
+                "username": username,
+                "display_name": display_name,
+                "hashed_password": hashed_password,
+                "dept_id": dept_ids[dept_name],
+            },
+        ).scalar_one()
+
+    user_role_rows = [
+        ("admin", "admin"),
+        ("aqiang", "xoeiq"),
+    ]
+    for username, role_key in user_role_rows:
+        bind.execute(
+            sa.text(
+                """
+                INSERT INTO sys_user_role (user_id, role_id)
+                VALUES (:user_id, :role_id)
+                """
+            ),
+            {
+                "user_id": user_ids[username],
+                "role_id": role_ids[role_key],
+            },
+        )
+
+    member_menu_keys = {
+        "inbox",
+        "search",
+        "records",
+        "records_projects",
+        "records_ledger",
+        "records_board",
+        "records_library",
+        "records_imports",
+        "summary",
+        "summary_worklogs",
+        "summary_reports",
+        "sys",
+        "sys_tag",
+        "sys_ai",
+        "sys_ai_models",
+        "sys_ai_logs",
+    }
+    member_button_perms = {
+        "ai:provider:add",
+        "ai:provider:edit",
+        "ai:provider:remove",
+        "ai:provider:test",
+    }
+    role_menu_ids = {
+        "admin": set(menu_ids.values()) | set(button_ids.values()),
+        "xoeiq": {menu_ids[key] for key in member_menu_keys}
+        | {button_ids[permission] for permission in member_button_perms},
+    }
+    for role_key, assigned_menu_ids in role_menu_ids.items():
+        for menu_id in sorted(assigned_menu_ids):
+            bind.execute(
+                sa.text(
+                    """
+                    INSERT INTO sys_role_menu (role_id, menu_id)
+                    VALUES (:role_id, :menu_id)
+                    """
+                ),
+                {
+                    "role_id": role_ids[role_key],
+                    "menu_id": menu_id,
+                },
+            )
+
+
+def downgrade() -> None:
+    """Downgrade schema."""
+    # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_index(op.f("ix_library_processing_jobs_version_id"), table_name="library_processing_jobs")
+    op.drop_index(op.f("ix_library_processing_jobs_draft_id"), table_name="library_processing_jobs")
+    op.drop_index("ix_library_jobs_ready", table_name="library_processing_jobs")
+    op.drop_index("ix_library_jobs_lease", table_name="library_processing_jobs")
+    op.drop_table("library_processing_jobs")
+    op.drop_index(op.f("ix_document_import_task_items_task_id"), table_name="document_import_task_items")
+    op.drop_index(op.f("ix_document_import_task_items_item_id"), table_name="document_import_task_items")
+    op.drop_table("document_import_task_items")
+    op.drop_index(op.f("ix_library_upload_drafts_status"), table_name="library_upload_drafts")
+    op.drop_index(op.f("ix_library_upload_drafts_sha256"), table_name="library_upload_drafts")
+    op.drop_index(op.f("ix_library_upload_drafts_project_id"), table_name="library_upload_drafts")
+    op.drop_index(op.f("ix_library_upload_drafts_dept_id"), table_name="library_upload_drafts")
+    op.drop_index(op.f("ix_library_upload_drafts_batch_id"), table_name="library_upload_drafts")
+    op.drop_table("library_upload_drafts")
+    op.drop_index("ix_library_item_links_item", table_name="library_document_item_links")
+    op.drop_index(op.f("ix_library_document_item_links_version_id"), table_name="library_document_item_links")
+    op.drop_index(op.f("ix_library_document_item_links_document_id"), table_name="library_document_item_links")
+    op.drop_table("library_document_item_links")
+    op.drop_index("ix_library_events_document", table_name="library_document_events")
+    op.drop_table("library_document_events")
+    op.drop_index(op.f("ix_library_document_chunks_page"), table_name="library_document_chunks")
+    op.drop_index("ix_library_chunks_version", table_name="library_document_chunks")
+    op.drop_table("library_document_chunks")
+    op.drop_index(op.f("ix_document_import_tasks_version_id"), table_name="document_import_tasks")
+    op.drop_index("ix_document_import_tasks_status_created", table_name="document_import_tasks")
+    op.drop_index(op.f("ix_document_import_tasks_status"), table_name="document_import_tasks")
+    op.drop_index(op.f("ix_document_import_tasks_requested_by"), table_name="document_import_tasks")
+    op.drop_index(op.f("ix_document_import_tasks_project_id"), table_name="document_import_tasks")
+    op.drop_index(op.f("ix_document_import_tasks_document_id"), table_name="document_import_tasks")
+    op.drop_index(op.f("ix_document_import_tasks_dept_id"), table_name="document_import_tasks")
+    op.drop_index(op.f("ix_document_import_tasks_batch_id"), table_name="document_import_tasks")
+    op.drop_index("ix_document_import_tasks_batch", table_name="document_import_tasks")
+    op.drop_table("document_import_tasks")
+    op.drop_index("ix_worklogs_work_date", table_name="worklogs")
+    op.drop_index(op.f("ix_worklogs_user_id"), table_name="worklogs")
+    op.drop_index("ix_worklogs_user_date", table_name="worklogs")
+    op.drop_index(op.f("ix_worklogs_project_id"), table_name="worklogs")
+    op.drop_index(op.f("ix_worklogs_item_id"), table_name="worklogs")
+    op.drop_index(op.f("ix_worklogs_dept_id"), table_name="worklogs")
+    op.drop_table("worklogs")
+    op.drop_index(op.f("ix_update_logs_occurred_at"), table_name="update_logs")
+    op.drop_index(op.f("ix_update_logs_item_id"), table_name="update_logs")
+    op.drop_table("update_logs")
+    op.drop_index("ix_library_versions_doc_created", table_name="library_document_versions")
+    op.drop_constraint("fk_library_documents_current_version", "library_documents", type_="foreignkey")
+    op.drop_index(op.f("ix_library_document_versions_status"), table_name="library_document_versions")
+    op.drop_index(op.f("ix_library_document_versions_sha256"), table_name="library_document_versions")
+    op.drop_index(op.f("ix_library_document_versions_document_id"), table_name="library_document_versions")
+    op.drop_table("library_document_versions")
+    op.drop_table("item_tags")
+    op.drop_index(op.f("ix_attachments_item_id"), table_name="attachments")
+    op.drop_table("attachments")
+    op.drop_index(op.f("ix_library_documents_uploader_id"), table_name="library_documents")
+    op.drop_index(op.f("ix_library_documents_status"), table_name="library_documents")
+    op.drop_index(op.f("ix_library_documents_project_id"), table_name="library_documents")
+    op.drop_index(op.f("ix_library_documents_dept_id"), table_name="library_documents")
+    op.drop_index(op.f("ix_library_documents_deleted_at"), table_name="library_documents")
+    op.drop_table("library_documents")
+    op.drop_index(op.f("ix_items_type"), table_name="items")
+    op.drop_index(op.f("ix_items_status"), table_name="items")
+    op.drop_index("ix_items_project_status", table_name="items")
+    op.drop_index(op.f("ix_items_project_id"), table_name="items")
+    op.drop_index(op.f("ix_items_priority"), table_name="items")
+    op.drop_index("ix_items_last_activity", table_name="items")
+    op.drop_index(op.f("ix_items_external_ref"), table_name="items")
+    op.drop_index("ix_items_due_date", table_name="items")
+    op.drop_index(op.f("ix_items_dept_id"), table_name="items")
+    op.drop_index(op.f("ix_items_deleted_at"), table_name="items")
+    op.drop_index("ix_items_assignee_status", table_name="items")
+    op.drop_index(op.f("ix_items_assignee_id"), table_name="items")
+    op.drop_table("items")
+    op.drop_table("sys_user_role")
+    op.drop_index(op.f("ix_projects_name"), table_name="projects")
+    op.drop_index(op.f("ix_projects_dept_id"), table_name="projects")
+    op.drop_table("projects")
+    op.drop_index(op.f("ix_ai_call_log_user_id"), table_name="ai_call_log")
+    op.drop_index(op.f("ix_ai_call_log_usage_scene"), table_name="ai_call_log")
+    op.drop_index("ix_ai_call_log_upstream_request_id", table_name="ai_call_log")
+    op.drop_index("ix_ai_call_log_success_created", table_name="ai_call_log")
+    op.drop_index("ix_ai_call_log_requested_model_created", table_name="ai_call_log")
+    op.drop_index("ix_ai_call_log_request_attempt", table_name="ai_call_log")
+    op.drop_index("ix_ai_call_log_provider_created", table_name="ai_call_log")
+    op.drop_index("ix_ai_call_log_model_created", table_name="ai_call_log")
+    op.drop_index("ix_ai_call_log_created_at", table_name="ai_call_log")
+    op.drop_index(op.f("ix_ai_call_log_call_type"), table_name="ai_call_log")
+    op.drop_table("ai_call_log")
+    op.drop_index(op.f("ix_sys_user_username"), table_name="sys_user")
+    op.drop_index(op.f("ix_sys_user_dept_id"), table_name="sys_user")
+    op.drop_table("sys_user")
+    op.drop_table("sys_role_menu")
+    op.drop_table("sys_role_dept")
+    op.drop_index(op.f("ix_tags_name"), table_name="tags")
+    op.drop_table("tags")
+    op.drop_index(op.f("ix_sys_role_status"), table_name="sys_role")
+    op.drop_index(op.f("ix_sys_role_role_key"), table_name="sys_role")
+    op.drop_table("sys_role")
+    op.drop_index(op.f("ix_sys_menu_status"), table_name="sys_menu")
+    op.drop_index(op.f("ix_sys_menu_route_name"), table_name="sys_menu")
+    op.drop_index(op.f("ix_sys_menu_perms"), table_name="sys_menu")
+    op.drop_index(op.f("ix_sys_menu_parent_id"), table_name="sys_menu")
+    op.drop_index(op.f("ix_sys_menu_menu_type"), table_name="sys_menu")
+    op.drop_table("sys_menu")
+    op.drop_index(op.f("ix_sys_dept_status"), table_name="sys_dept")
+    op.drop_index(op.f("ix_sys_dept_parent_id"), table_name="sys_dept")
+    op.drop_table("sys_dept")
+    op.drop_index(
+        "uq_ai_provider_role_fallback", table_name="ai_provider", postgresql_where=sa.text("role = 'fallback'")
+    )
+    op.drop_index("uq_ai_provider_role_default", table_name="ai_provider", postgresql_where=sa.text("role = 'default'"))
+    op.drop_index(op.f("ix_ai_provider_role"), table_name="ai_provider")
+    op.drop_index(op.f("ix_ai_provider_name"), table_name="ai_provider")
+    op.drop_index(op.f("ix_ai_provider_is_active"), table_name="ai_provider")
+    op.drop_table("ai_provider")
+    # ### end Alembic commands ###

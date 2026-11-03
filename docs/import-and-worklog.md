@@ -161,7 +161,7 @@ worklogs   id / item_id → items（可空） / project_id → projects（可空
 **为什么是独立表不是记录上的一个字段**：同一件事会跨月、分批上报，上报又必须按月落账，
 所以每次报工都要能落到具体日期上。`update_logs` 不能复用 —— 那是时间线文本，不承担数量语义。
 
-迁移：`alembic/versions/0002_worklogs_and_estimated_days.py`、`0003_worklogs_optional_item.py`。
+迁移：`alembic/versions/0001_initial_schema.py`。
 
 ### 3.3 接口
 

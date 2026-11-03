@@ -51,19 +51,10 @@ declare namespace Api {
         completed: number;
         open: number;
         overdue: number;
+        worklog_days: number;
       };
       sections: Record<string, string[]>;
       source: string;
-      development?: {
-        revisions: number;
-        active_users: number;
-        changed_files: number;
-        added_lines: number;
-        deleted_lines: number;
-        binary_files: number;
-        linked_items: number;
-        worklog_days: number;
-      };
       sources: string[];
     }
 

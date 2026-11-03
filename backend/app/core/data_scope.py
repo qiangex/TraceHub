@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Select, false, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import CodeCommit, CodeRepository, Dept, Item, LibraryDocument, Project, User, Worklog
+from app.models import Dept, Item, LibraryDocument, Project, User, Worklog
 
 SCOPE_ALL = "1"
 SCOPE_CUSTOM = "2"
@@ -213,32 +213,3 @@ def apply_library_scope(stmt: Select, data_scope: DataScope | None) -> Select:
     if not conditions:
         return stmt.where(false())
     return stmt.where(_scope_filter(*conditions))
-
-
-def apply_repository_scope(stmt: Select, data_scope: DataScope | None) -> Select:
-    """代码仓库跟随所属项目的数据范围；未绑定项目的仓库只对全量范围可见。"""
-    if data_scope is None or data_scope.unrestricted:
-        return stmt
-
-    stmt = stmt.outerjoin(Project, CodeRepository.project_id == Project.id)
-    conditions = []
-    if data_scope.dept_ids:
-        conditions.append(Project.dept_id.in_(data_scope.dept_ids))
-    if data_scope.include_self and data_scope.user_id is not None:
-        conditions.append(Project.owner_id == data_scope.user_id)
-    if not conditions:
-        return stmt.where(false())
-    return stmt.where(_scope_filter(*conditions))
-
-
-def apply_commit_scope(stmt: Select, data_scope: DataScope | None) -> Select:
-    """提交跟随所属仓库项目的部门或负责人范围。
-
-    用仓库 ID 子查询而不是直接 join：`CodeCommit.repository` 是 joined eager load，
-    这里再 join 一次会让同一条查询里出现两个 `code_repositories`。
-    """
-    if data_scope is None or data_scope.unrestricted:
-        return stmt
-
-    repository_ids = apply_repository_scope(select(CodeRepository.id), data_scope)
-    return stmt.where(CodeCommit.repository_id.in_(repository_ids))

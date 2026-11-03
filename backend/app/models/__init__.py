@@ -3,8 +3,6 @@
 from app.models.ai_call_log import AiCallLog
 from app.models.ai_provider import AiProvider
 from app.models.attachment import Attachment
-from app.models.code_commit import CodeCommit, code_commit_items
-from app.models.code_repository import CodeRepository
 from app.models.dept import Dept
 from app.models.enums import (
     DataScope,
@@ -38,8 +36,6 @@ __all__ = [
     "AiCallLog",
     "AiProvider",
     "Attachment",
-    "CodeCommit",
-    "CodeRepository",
     "DataScope",
     "Dept",
     "DocumentImportTask",
@@ -65,7 +61,6 @@ __all__ = [
     "User",
     "Worklog",
     "WorklogKind",
-    "code_commit_items",
     "item_tags",
     "role_depts",
     "role_menus",

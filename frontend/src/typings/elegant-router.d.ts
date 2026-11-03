@@ -31,10 +31,6 @@ declare module "@elegant-router/types" {
     "records_ledger": "/records/ledger";
     "records_library": "/records/library";
     "records_projects": "/records/projects";
-    "repositories": "/repositories";
-    "repositories_commits": "/repositories/commits";
-    "repositories_manage": "/repositories/manage";
-    "repositories_status": "/repositories/status";
     "search": "/search";
     "summary": "/summary";
     "summary_reports": "/summary/reports";
@@ -88,7 +84,6 @@ declare module "@elegant-router/types" {
     | "library"
     | "login"
     | "records"
-    | "repositories"
     | "search"
     | "summary"
     | "sys"
@@ -121,9 +116,6 @@ declare module "@elegant-router/types" {
     | "records_ledger"
     | "records_library"
     | "records_projects"
-    | "repositories_commits"
-    | "repositories_manage"
-    | "repositories_status"
     | "search"
     | "summary_reports"
     | "summary_worklogs"

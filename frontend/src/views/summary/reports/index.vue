@@ -22,7 +22,7 @@ const SECTION_META: Record<
   {
     hint: string;
     icon: string;
-    tone: 'created' | 'completed' | 'development' | 'overdue';
+    tone: 'created' | 'completed' | 'overdue';
     query?: (from: string, to: string) => Record<string, string>;
   }
 > = {
@@ -38,7 +38,6 @@ const SECTION_META: Record<
     tone: 'completed',
     query: (from, to) => ({ completed_after: from, completed_before: to })
   },
-  代码活动: { hint: '本周期 SVN 提交', icon: 'mdi:source-repository', tone: 'development' },
   超期中: {
     hint: '当前仍然超期',
     icon: 'mdi:alert-circle-outline',
@@ -105,10 +104,8 @@ const stats = computed(() => [
   }
 ]);
 
-const development = computed(() => report.value?.development ?? null);
-const diffTotal = computed(() => Math.max((development.value?.added_lines ?? 0) + (development.value?.deleted_lines ?? 0), 1));
-const addedWidth = computed(() => `${((development.value?.added_lines ?? 0) / diffTotal.value) * 100}%`);
-const deletedWidth = computed(() => `${((development.value?.deleted_lines ?? 0) / diffTotal.value) * 100}%`);
+const worklogDays = computed(() => report.value?.stats.worklog_days ?? 0);
+const averageWorklog = computed(() => worklogDays.value / (report.value?.stats.days || days.value));
 
 const sectionViews = computed(() =>
   Object.entries(report.value?.sections ?? {}).map(([title, lines], index) => {
@@ -172,7 +169,7 @@ onMounted(() => {
             <div class="report-identity">
               <span class="report-kicker">TRACEHUB / WEEKLY FIELD REPORT</span>
               <h1>周期工作简报<span class="report-title-mark">。</span></h1>
-              <p>把台账进展、工时投入与代码活动整理成一份可核对的周期记录。</p>
+              <p>把台账进展、工时投入与风险整理成一份可核对的周期记录。</p>
             </div>
 
             <div class="report-masthead__meta">
@@ -276,7 +273,7 @@ onMounted(() => {
               <p>
                 {{
                   loading
-                    ? '正在汇总台账、工时和代码活动，请稍候。'
+                    ? '正在汇总台账和工时，请稍候。'
                     : '选择报告周期和项目范围后，点击“生成周报”开始汇总。'
                 }}
               </p>
@@ -292,60 +289,45 @@ onMounted(() => {
             <header class="report-section-heading report-section-heading--compact">
               <span class="report-section-heading__index">02</span>
               <div>
-                <h2>开发脉搏</h2>
-                <p>SVN / WORKLOG</p>
+                <h2>工时投入</h2>
+                <p>WORKLOG</p>
               </div>
             </header>
 
-            <template v-if="development">
+            <template v-if="report">
               <div class="report-pulse__total">
-                <span>本周期代码提交</span>
+                <span>本周期报工</span>
                 <div>
-                  <strong>{{ formatNumber(development.revisions) }}</strong>
-                  <small>次</small>
+                  <strong>{{ formatNumber(worklogDays) }}</strong>
+                  <small>人天</small>
                 </div>
-                <p v-if="development.revisions">开发活动仍在发生，明细已进入下方底稿。</p>
-                <p v-else>本期没有检测到 SVN 提交。</p>
+                <p v-if="worklogDays">按当前用户可访问的数据范围统计。</p>
+                <p v-else>本期还没有报工记录。</p>
               </div>
 
               <dl class="report-pulse__facts">
                 <div>
-                  <dt>活跃成员</dt>
-                  <dd>{{ formatNumber(development.active_users) }}<small> 人</small></dd>
+                  <dt>统计周期</dt>
+                  <dd>{{ report.stats.days }}<small> 天</small></dd>
                 </div>
                 <div>
-                  <dt>变更文件</dt>
-                  <dd>{{ formatNumber(development.changed_files) }}<small> 个</small></dd>
+                  <dt>日均投入</dt>
+                  <dd>{{ formatNumber(averageWorklog) }}<small> 人天</small></dd>
                 </div>
                 <div>
-                  <dt>关联台账</dt>
-                  <dd>{{ formatNumber(development.linked_items) }}<small> 条</small></dd>
+                  <dt>数据来源</dt>
+                  <dd>{{ report.sources.join(' + ') }}</dd>
                 </div>
                 <div>
-                  <dt>报工投入</dt>
-                  <dd>{{ formatNumber(development.worklog_days) }}<small> 人天</small></dd>
+                  <dt>生成方式</dt>
+                  <dd>{{ reportModeLabel }}</dd>
                 </div>
               </dl>
-
-              <div class="report-diff">
-                <div class="report-diff__head">
-                  <span>代码变更</span>
-                  <span v-if="development.binary_files">{{ development.binary_files }} 个二进制文件</span>
-                </div>
-                <div class="report-diff__track" aria-hidden="true">
-                  <i class="report-diff__added" :style="{ width: addedWidth }" />
-                  <i class="report-diff__deleted" :style="{ width: deletedWidth }" />
-                </div>
-                <div class="report-diff__legend">
-                  <span><i />+{{ formatNumber(development.added_lines) }} 行</span>
-                  <span><i />−{{ formatNumber(development.deleted_lines) }} 行</span>
-                </div>
-              </div>
             </template>
 
             <div v-else class="report-pulse__empty">
-              <SvgIcon icon="mdi:source-repository" />
-              <p>本期没有可用的代码活动数据</p>
+              <SvgIcon icon="mdi:clock-edit-outline" />
+              <p>生成本期简报后显示工时投入</p>
             </div>
           </aside>
         </div>

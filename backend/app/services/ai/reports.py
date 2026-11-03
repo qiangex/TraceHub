@@ -1,15 +1,15 @@
 """摘要与周期报表生成。"""
 
 from datetime import datetime, timedelta
+from decimal import Decimal
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.core.data_scope import DataScope, apply_item_scope
+from app.core.data_scope import DataScope, apply_item_scope, apply_worklog_scope
 from app.core.time import local_day_bounds, local_today
-from app.models import Item, UpdateLog
+from app.models import Item, UpdateLog, Worklog
 from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS
-from app.services import code_repository_service
 from app.services.ai.prompt import truncate
 from app.services.ai.provider import chat, llm_available
 
@@ -17,8 +17,8 @@ SUMMARY_SYSTEM_PROMPT = """你是项目台账助手。
 用不超过 150 字总结这条记录的当前结论、待办事项和风险，直接给结论，不要客套。"""
 
 REPORT_SYSTEM_PROMPT = """你是项目台账助手。
-基于给定数据写一份简短周报：先给一段总体结论，再分"本周进展""代码活动""需要关注"三部分，
-突出超期项和风险。只使用给定数据，不要编造，也不要把提交量或代码行数评价为个人能力。"""
+基于给定数据写一份简短周报：先给一段总体结论，再分"本周进展""工时投入""需要关注"三部分，
+突出超期项和风险。只使用给定数据，不要编造。"""
 
 
 def _since(days: int) -> datetime:
@@ -129,25 +129,18 @@ def weekly_report(
         .unique()
         .scalars()
     )
-    development = code_repository_service.development_stats(
-        db,
-        start=start_date,
-        end=local_today(),
-        project_id=project_id,
-        data_scope=data_scope,
+    worklog_stmt = select(func.coalesce(func.sum(Worklog.days), 0)).where(
+        Worklog.work_date >= start_date,
+        Worklog.work_date <= local_today(),
     )
-    recent_commits = code_repository_service.fetch_commits_for_report(
-        db,
-        start=start_date,
-        end=local_today(),
-        project_id=project_id,
-        data_scope=data_scope,
-    )
+    worklog_stmt = apply_worklog_scope(worklog_stmt, data_scope)
+    if project_id is not None:
+        worklog_stmt = worklog_stmt.where(Worklog.project_id == project_id)
+    worklog_days = float(round(Decimal(db.execute(worklog_stmt).scalar_one() or 0), 2))
 
     sections = {
         "新增": _describe(created),
         "已完成": _describe(completed),
-        "代码活动": code_repository_service.commit_descriptions(recent_commits),
         "超期中": _describe(overdue),
     }
     stats = {
@@ -156,32 +149,27 @@ def weekly_report(
         "completed": len(completed),
         "open": len(open_items),
         "overdue": len(overdue),
+        "worklog_days": worklog_days,
     }
     fallback_text = (
         f"近 {days} 天：新增 {len(created)} 条，完成 {len(completed)} 条，"
         f"当前未闭环 {len(open_items)} 条，其中超期 {len(overdue)} 条；"
-        f"SVN 提交 {development['revisions']} 次，代码活动 {development['active_users']} 人，"
-        f"报工 {development['worklog_days']:g} 人天。"
+        f"报工 {worklog_days:g} 人天。"
     )
-    sources = ["台账", "工时"]
-    if development["revisions"]:
-        sources.append("SVN")
+    sources = ["台账"]
+    if worklog_days:
+        sources.append("工时")
 
     if llm_available(db):
         detail = truncate(
             "\n\n".join(f"## {title}\n" + ("\n".join(lines) or "无") for title, lines in sections.items()),
             80_000,
         )
-        development_text = (
-            f"SVN 提交 {development['revisions']} 次，活跃 {development['active_users']} 人，"
-            f"变更文件 {development['changed_files']} 个，新增 {development['added_lines']} 行，"
-            f"删除 {development['deleted_lines']} 行，关联台账 {development['linked_items']} 条，"
-            f"报工 {development['worklog_days']:g} 人天。"
-        )
+        worklog_text = f"报工 {worklog_days:g} 人天。"
         if content := chat(
             [
                 {"role": "system", "content": REPORT_SYSTEM_PROMPT},
-                {"role": "user", "content": f"{fallback_text}\n\n{development_text}\n\n{detail}"},
+                {"role": "user", "content": f"{fallback_text}\n\n{worklog_text}\n\n{detail}"},
             ],
             db=db,
             scene="ai.weekly_report",
@@ -192,7 +180,6 @@ def weekly_report(
                 "stats": stats,
                 "sections": sections,
                 "source": "llm",
-                "development": development,
                 "sources": sources,
             }
 
@@ -201,6 +188,5 @@ def weekly_report(
         "stats": stats,
         "sections": sections,
         "source": "fallback",
-        "development": development,
         "sources": sources,
     }

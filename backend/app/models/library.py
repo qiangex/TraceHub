@@ -239,6 +239,18 @@ class LibraryDocumentChunk(Base):
     __table_args__ = (
         UniqueConstraint("version_id", "seq", name="uq_library_chunk_seq"),
         Index("ix_library_chunks_version", "version_id"),
+        Index(
+            "ix_library_chunks_content_trgm",
+            "content",
+            postgresql_using="gin",
+            postgresql_ops={"content": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_library_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

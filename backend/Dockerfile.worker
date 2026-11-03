@@ -19,7 +19,6 @@ RUN apt-get update \
         libreoffice-writer \
         ocrmypdf \
         qpdf \
-        subversion \
         tesseract-ocr \
         tesseract-ocr-chi-sim \
         tesseract-ocr-eng \

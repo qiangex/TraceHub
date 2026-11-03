@@ -5,7 +5,6 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from app.models.enums import ItemType, Priority
-from app.schemas.code_repository import DevelopmentStats
 from app.schemas.item import ItemBrief
 from app.schemas.library import LibraryDocumentHit
 
@@ -54,6 +53,7 @@ class ReportStats(BaseModel):
     completed: int
     open: int
     overdue: int
+    worklog_days: float = 0
 
 
 class WeeklyReportOut(BaseModel):
@@ -61,7 +61,6 @@ class WeeklyReportOut(BaseModel):
     stats: ReportStats
     sections: dict[str, list[str]]
     source: str
-    development: DevelopmentStats | None = None
     sources: list[str] = Field(default_factory=list)
 
 

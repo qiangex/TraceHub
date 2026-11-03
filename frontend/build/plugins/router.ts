@@ -34,14 +34,8 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   summary_worklogs: { icon: 'mdi:clock-edit-outline', order: 1 },
   summary_reports: { icon: 'mdi:calendar-week-outline', order: 2 },
 
-  // 代码仓库是独立的研发过程入口，放在报表之后、系统管理之前
-  repositories: { icon: 'mdi:source-repository', order: 5 },
-  repositories_manage: { icon: 'mdi:source-repository-multiple', order: 1 },
-  repositories_commits: { icon: 'mdi:source-commit', order: 2 },
-  repositories_status: { icon: 'mdi:sync', order: 3 },
-
   // 系统管理
-  sys: { icon: 'mdi:application-cog-outline', order: 6 },
+  sys: { icon: 'mdi:application-cog-outline', order: 5 },
   sys_dept: { icon: 'mdi:sitemap-outline', order: 1 },
   sys_user: { icon: 'mdi:account-multiple-outline', order: 2 },
   sys_role: { icon: 'mdi:shield-account-outline', order: 3 },
@@ -117,6 +111,7 @@ export function setupElegantRouter() {
 
       if (constantRoutes.includes(key)) {
         meta.constant = true;
+        meta.hideInMenu = true;
       }
 
       // Visible pages use their own route key. Hidden detail pages inherit the

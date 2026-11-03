@@ -54,8 +54,11 @@ def engine() -> Iterator[Engine]:
     _ensure_test_database()
     engine = create_engine(TEST_DATABASE_URL, future=True)
     with engine.begin() as conn:
+        # 测试库是专用库。先整体重建 schema，避免已删除功能的旧表继续挂在外键上。
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    Base.metadata.drop_all(engine)
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
     Base.metadata.create_all(engine)
     yield engine
     engine.dispose()
@@ -145,10 +148,6 @@ _ADMIN_BUTTON_PERMISSIONS = (
     "ai:provider:edit",
     "ai:provider:remove",
     "ai:provider:test",
-    "repositories:add",
-    "repositories:edit",
-    "repositories:remove",
-    "repositories:sync",
 )
 
 
