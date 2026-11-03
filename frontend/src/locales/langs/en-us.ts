@@ -224,7 +224,7 @@ const local: App.I18n.Schema = {
     inbox: "Today's Actions",
     records: 'Records',
     records_ledger: 'Ledger',
-    records_search: 'Ledger Search',
+    search: 'Ledger Search',
     records_board: 'Board',
     records_projects: 'Projects',
     records_library: 'Library',

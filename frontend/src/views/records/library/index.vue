@@ -327,37 +327,6 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <PageHeader>
-      <template #left>
-        <div class="flex flex-wrap items-center gap-x-10px gap-y-6px text-12px text-muted">
-          <span>统一管理工作资料、版本和台账依据</span>
-          <span class="hidden h-12px w-1px bg-line sm:block" />
-          <button
-            type="button"
-            class="inline-flex cursor-pointer items-center gap-5px border-0 bg-transparent p-0 text-12px text-muted hover:text-primary"
-            @click="openPending"
-          >
-            <span class="h-6px w-6px rd-full" :class="pendingCount ? 'bg-warn' : 'bg-success'" />
-            {{ activePendingText }}
-          </button>
-        </div>
-      </template>
-      <template #actions>
-        <div class="flex flex-wrap items-center justify-end gap-8px">
-          <NButton size="small" secondary :disabled="!checkedIds.length" :loading="batchPending" @click="view === 'trash' ? batchRestore() : batchRecycle()">
-            <template #icon>
-              <SvgIcon :icon="view === 'trash' ? 'mdi:restore' : 'mdi:trash-can-outline'" />
-            </template>
-            {{ view === 'trash' ? '恢复' : '删除' }}{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
-          </NButton>
-          <NButton size="small" type="primary" @click="openUpload">
-            <template #icon><SvgIcon icon="mdi:cloud-upload-outline" /></template>
-            上传资料
-          </NButton>
-        </div>
-      </template>
-    </PageHeader>
-
     <section class="card flex min-h-0 flex-1 flex-col">
       <div class="flex flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
         <NRadioGroup :value="view" size="small" @update:value="switchView">
@@ -367,7 +336,34 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
         <span class="text-12px text-muted">
           {{ view === 'active' ? '资料按逻辑文档管理，上传相近版本会自动归并' : '回收站中的资料仍保留版本和引用关系' }}
         </span>
-        <span class="ml-auto text-11px tabular-nums text-muted">共 {{ pagination.itemCount }} 份</span>
+        <span class="text-11px tabular-nums text-muted">共 {{ pagination.itemCount }} 份</span>
+        <button
+          type="button"
+          class="inline-flex cursor-pointer items-center gap-5px border-0 bg-transparent p-0 text-12px text-muted hover:text-primary"
+          @click="openPending"
+        >
+          <span class="h-6px w-6px rd-full" :class="pendingCount ? 'bg-warn' : 'bg-success'" />
+          {{ activePendingText }}
+        </button>
+        <div class="grid w-full grid-cols-2 gap-8px sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <NButton size="small" type="primary" class="max-sm:w-full sm:min-w-92px" @click="openUpload">
+            <template #icon><SvgIcon icon="mdi:cloud-upload-outline" /></template>
+            上传资料
+          </NButton>
+          <NButton
+            size="small"
+            :type="view === 'trash' ? 'default' : 'error'"
+            class="max-sm:w-full sm:min-w-92px"
+            :disabled="!checkedIds.length"
+            :loading="batchPending"
+            @click="view === 'trash' ? batchRestore() : batchRecycle()"
+          >
+            <template #icon>
+              <SvgIcon :icon="view === 'trash' ? 'mdi:restore' : 'mdi:trash-can-outline'" />
+            </template>
+            {{ view === 'trash' ? '恢复' : '删除' }}{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
+          </NButton>
+        </div>
       </div>
 
       <LibraryFilters

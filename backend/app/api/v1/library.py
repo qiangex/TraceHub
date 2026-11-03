@@ -37,7 +37,7 @@ router = APIRouter(prefix="/library", tags=["资料库"])
 LIBRARY_READ_MENUS = (
     "records_library",
     "records_ledger",
-    "records_search",
+    "search",
     "records_board",
     "inbox",
     "summary_worklogs",

@@ -38,7 +38,7 @@ from app.services.search_service import similar_items
 
 router = APIRouter(prefix="/ai", tags=["AI"])
 
-RECORD_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "summary_worklogs")
+RECORD_MENUS = ("inbox", "records_ledger", "records_board", "search", "summary_worklogs")
 ITEM_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
 
 
@@ -303,7 +303,7 @@ def report(
 def ask(
     payload: AskRequest,
     db: DbSession,
-    user: Annotated[User, Depends(require_menu_access("records_search"))],
+    user: Annotated[User, Depends(require_menu_access("search"))],
 ) -> AskAnswerOut:
     """先把问题拆成筛选条件，再查库，最后组织回答。
 

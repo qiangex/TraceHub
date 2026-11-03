@@ -78,12 +78,12 @@ function download() {
     v-model:show="visible"
     preset="card"
     title="资料预览"
-    :style="{ width: 'min(1180px, calc(100vw - 24px))', height: 'min(820px, calc(100vh - 24px))' }"
-    content-scrollable
+    :style="{ width: 'min(1180px, calc(100vw - 24px))', height: 'min(820px, calc(100dvh - 24px))' }"
+    :content-style="{ minHeight: 0, overflow: 'hidden' }"
     @after-leave="clearPdf"
   >
     <div class="flex h-full min-h-0 flex-col">
-      <header class="mb-10px flex flex-wrap items-center gap-8px text-11px text-muted">
+      <header class="mb-10px flex shrink-0 flex-wrap items-center gap-8px text-11px text-muted">
         <span class="min-w-0 flex-1 truncate text-13px font-550 text-ink" :title="preview?.filename">
           {{ preview?.filename ?? '正在准备预览' }}
         </span>
@@ -97,7 +97,7 @@ function download() {
         </NButton>
       </header>
 
-      <NAlert v-if="preview?.warning" class="mb-10px" type="warning" :bordered="false">
+      <NAlert v-if="preview?.warning" class="mb-10px shrink-0" type="warning" :bordered="false">
         {{ preview.warning }}
       </NAlert>
 

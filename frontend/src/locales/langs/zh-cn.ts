@@ -220,7 +220,7 @@ const local: App.I18n.Schema = {
     inbox: '今日行动',
     records: '记录管理',
     records_ledger: '记录台账',
-    records_search: '台账检索',
+    search: '台账检索',
     records_board: '记录看板',
     records_projects: '项目管理',
     records_library: '资料库',

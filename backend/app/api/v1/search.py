@@ -16,7 +16,7 @@ router = APIRouter(prefix="/search", tags=["检索"])
 @router.get("", response_model=SearchResult, summary="全局检索")
 def search(
     db: DbSession,
-    user: Annotated[User, Depends(require_menu_access("records_search"))],
+    user: Annotated[User, Depends(require_menu_access("search"))],
     q: Annotated[str, Query(min_length=1, max_length=200, description="关键词")],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     project_id: Annotated[int | None, Query(description="资料所属项目")] = None,

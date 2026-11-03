@@ -17,7 +17,7 @@ router = APIRouter(prefix="/reminders", tags=["提醒"])
 REMINDER_MENUS = (
     "inbox",
     "records_ledger",
-    "records_search",
+    "search",
     "records_board",
     "summary_worklogs",
 )

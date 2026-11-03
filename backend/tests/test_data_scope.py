@@ -485,7 +485,7 @@ def test_project_list_summary_and_user_options_respect_department_scope(
 def test_qa_does_not_resolve_names_outside_data_scope(client, auth_headers, db_session):
     """问答按库里的真实项目 / 成员名匹配，但只能匹配当前用户可见范围内的名字。"""
     search_menu = db_session.execute(
-        select(Menu.id).where(Menu.route_name == "records_search")
+        select(Menu.id).where(Menu.route_name == "search")
     ).scalar_one()
     inside_dept = _create_dept(client, auth_headers, "问答可见部")
     outside_dept = _create_dept(client, auth_headers, "问答不可见部")

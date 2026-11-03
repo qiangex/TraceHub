@@ -15,7 +15,7 @@ TAG_READ_MENUS = (
     "inbox",
     "records_projects",
     "records_ledger",
-    "records_search",
+    "search",
     "records_board",
     "summary_reports",
     "summary_worklogs",

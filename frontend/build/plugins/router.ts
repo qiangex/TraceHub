@@ -17,28 +17,30 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   // 入口：进来先分诊今天要推进的记录
   inbox: { icon: 'mdi:timeline-clock-outline', order: 1 },
 
+  // 检索紧跟在今日行动之后，作为跨记录的快速入口。
+  search: { icon: 'mdi:file-search-outline', order: 2 },
+
   // 记录：收集与整理
-  records: { icon: 'mdi:archive-arrow-down-outline', order: 2 },
+  records: { icon: 'mdi:archive-arrow-down-outline', order: 3 },
   // 组内按"先主数据、后业务数据"排：先有项目，记录才有归属
   records_projects: { icon: 'mdi:briefcase-variant-outline', order: 1 },
   records_ledger: { icon: 'mdi:notebook-edit-outline', order: 2 },
   records_board: { icon: 'mdi:view-column-outline', order: 3 },
   records_library: { icon: 'mdi:bookshelf', order: 4 },
-  records_search: { icon: 'mdi:file-search-outline', order: 5 },
 
   // 汇总：对外上报
-  summary: { icon: 'mdi:chart-box-outline', order: 3 },
+  summary: { icon: 'mdi:chart-box-outline', order: 4 },
   summary_reports: { icon: 'mdi:calendar-week-outline', order: 1 },
   summary_worklogs: { icon: 'mdi:clock-edit-outline', order: 2 },
 
   // 代码仓库是独立的研发过程入口，放在报表之后、系统管理之前
-  repositories: { icon: 'mdi:source-repository', order: 4 },
+  repositories: { icon: 'mdi:source-repository', order: 5 },
   repositories_manage: { icon: 'mdi:source-repository-multiple', order: 1 },
   repositories_commits: { icon: 'mdi:source-commit', order: 2 },
   repositories_status: { icon: 'mdi:sync', order: 3 },
 
   // 系统管理
-  sys: { icon: 'mdi:application-cog-outline', order: 5 },
+  sys: { icon: 'mdi:application-cog-outline', order: 6 },
   sys_dept: { icon: 'mdi:sitemap-outline', order: 1 },
   sys_user: { icon: 'mdi:account-multiple-outline', order: 2 },
   sys_role: { icon: 'mdi:shield-account-outline', order: 3 },
@@ -56,7 +58,7 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
     hideInMenu: true,
     activeMenu: 'records_library',
     singleTab: true,
-    menuKeys: ['records_library', 'records_ledger', 'records_search', 'records_board']
+    menuKeys: ['records_library', 'records_ledger', 'search', 'records_board']
   },
   // 记录详情从台账点进来，不占菜单位置；进入后让"记录台账"保持选中。
   // 文件是 views/item/[id].vue，框架按"目录名即路由名"生成 item + /item/:id，
@@ -65,7 +67,7 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
     hideInMenu: true,
     activeMenu: 'records_ledger',
     singleTab: true,
-    menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'records_library', 'summary_worklogs']
+    menuKeys: ['inbox', 'records_ledger', 'search', 'records_board', 'records_library', 'summary_worklogs']
   }
 };
 

@@ -11,7 +11,7 @@ const links = [
     icon: 'mdi:view-column-outline'
   },
   {
-    name: 'records_search',
+    name: 'search',
     title: '台账检索',
     hint: '用自然语言找上下文',
     icon: 'mdi:file-search-outline'

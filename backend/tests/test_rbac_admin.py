@@ -433,7 +433,7 @@ def test_read_only_record_menus_cannot_write_worklogs_or_attachments(
     db_session,
     project,
 ):
-    search_menu = db_session.execute(select(Menu).where(Menu.route_name == "records_search")).scalar_one()
+    search_menu = db_session.execute(select(Menu).where(Menu.route_name == "search")).scalar_one()
     role = _create_role(client, auth_headers, "record_reader", [search_menu.id])
     user = _create_user(client, auth_headers, "record-reader", [role["id"]])
     headers = _login(client, "record-reader")
@@ -459,7 +459,7 @@ def test_read_only_record_menus_cannot_write_worklogs_or_attachments(
 
 
 def test_purge_requires_record_write_menu(client, auth_headers, db_session, project):
-    search_menu = db_session.execute(select(Menu).where(Menu.route_name == "records_search")).scalar_one()
+    search_menu = db_session.execute(select(Menu).where(Menu.route_name == "search")).scalar_one()
     role = _create_role(client, auth_headers, "trash_reader", [search_menu.id])
     _create_user(client, auth_headers, "trash-reader", [role["id"]])
     headers = _login(client, "trash-reader")

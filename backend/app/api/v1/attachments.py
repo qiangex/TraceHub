@@ -16,7 +16,7 @@ from app.services import attachment_service, item_service, library_service
 
 router = APIRouter(tags=["附件"])
 
-RECORD_READ_MENUS = ("inbox", "records_ledger", "records_board", "records_search", "summary_worklogs")
+RECORD_READ_MENUS = ("inbox", "records_ledger", "records_board", "search", "summary_worklogs")
 RECORD_DETAIL_READ_MENUS = (*RECORD_READ_MENUS, "records_library")
 RECORD_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
 

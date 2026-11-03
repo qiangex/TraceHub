@@ -4,7 +4,7 @@ export const BUSINESS_MENU_KEYS = [
   'records_projects',
   'records_ledger',
   'records_library',
-  'records_search',
+  'search',
   'records_board',
   'summary_reports',
   'summary_worklogs',
@@ -17,7 +17,7 @@ export const BUSINESS_MENU_KEYS = [
 export const RECORD_READ_MENU_KEYS = [
   'inbox',
   'records_ledger',
-  'records_search',
+  'search',
   'records_board',
   'summary_worklogs'
 ];

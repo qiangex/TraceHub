@@ -39,7 +39,7 @@ ITEM_READ_MENUS = (
     "inbox",
     "records_ledger",
     "records_board",
-    "records_search",
+    "search",
     "summary_worklogs",
 )
 ITEM_DETAIL_MENUS = (*ITEM_READ_MENUS, "records_library")

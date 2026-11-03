@@ -30,7 +30,7 @@ WORKLOG_READ_MENUS = (
     "summary_reports",
     "records_ledger",
     "records_board",
-    "records_search",
+    "search",
     "inbox",
 )
 WORKLOG_WRITE_MENUS = ("summary_worklogs", "records_ledger", "records_board", "inbox")

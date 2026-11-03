@@ -87,7 +87,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       hideInMenu: true,
       activeMenu: 'records_ledger',
       singleTab: true,
-      menuKeys: ['inbox', 'records_ledger', 'records_search', 'records_board', 'records_library', 'summary_worklogs'],
+      menuKeys: ['inbox', 'records_ledger', 'search', 'records_board', 'records_library', 'summary_worklogs'],
       menuKey: 'records_ledger'
     }
   },
@@ -102,7 +102,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       hideInMenu: true,
       activeMenu: 'records_library',
       singleTab: true,
-      menuKeys: ['records_library', 'records_ledger', 'records_search', 'records_board'],
+      menuKeys: ['records_library', 'records_ledger', 'search', 'records_board'],
       menuKey: 'records_library'
     }
   },
@@ -126,7 +126,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'records',
       i18nKey: 'route.records',
       icon: 'mdi:archive-arrow-down-outline',
-      order: 2,
+      order: 3,
       menuKey: 'records'
     },
     children: [
@@ -177,18 +177,6 @@ export const generatedRoutes: GeneratedRoute[] = [
           order: 1,
           menuKey: 'records_projects'
         }
-      },
-      {
-        name: 'records_search',
-        path: '/records/search',
-        component: 'view.records_search',
-        meta: {
-          title: 'records_search',
-          i18nKey: 'route.records_search',
-          icon: 'mdi:file-search-outline',
-          order: 5,
-          menuKey: 'records_search'
-        }
       }
     ]
   },
@@ -200,7 +188,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'repositories',
       i18nKey: 'route.repositories',
       icon: 'mdi:source-repository',
-      order: 4,
+      order: 5,
       menuKey: 'repositories'
     },
     children: [
@@ -243,6 +231,18 @@ export const generatedRoutes: GeneratedRoute[] = [
     ]
   },
   {
+    name: 'search',
+    path: '/search',
+    component: 'layout.base$view.search',
+    meta: {
+      title: 'search',
+      i18nKey: 'route.search',
+      menuKey: 'search',
+      icon: 'mdi:file-search-outline',
+      order: 2
+    }
+  },
+  {
     name: 'summary',
     path: '/summary',
     component: 'layout.base',
@@ -250,7 +250,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'summary',
       i18nKey: 'route.summary',
       icon: 'mdi:chart-box-outline',
-      order: 3,
+      order: 4,
       menuKey: 'summary'
     },
     children: [
@@ -288,7 +288,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'sys',
       i18nKey: 'route.sys',
       icon: 'mdi:application-cog-outline',
-      order: 5,
+      order: 6,
       menuKey: 'sys'
     },
     children: [
