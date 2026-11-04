@@ -146,10 +146,6 @@ class LibraryDocumentUpdate(BaseModel):
     description: str | None = None
 
 
-class LibraryVersionCreate(BaseModel):
-    version_note: str | None = Field(default=None, max_length=2000)
-
-
 class LibraryPreviewOut(BaseModel):
     kind: Literal["pdf", "text", "markdown", "sheet", "unavailable"]
     filename: str
@@ -203,11 +199,6 @@ class LibraryLinkOut(BaseModel):
     created_at: datetime
 
 
-class LibraryImportParseRequest(BaseModel):
-    version_id: int | None = None
-    mode: str = Field(default="auto", pattern="^(auto|rule|ai)$")
-
-
 class LibraryImportCommitRequest(DocumentCommitRequest):
     version_id: int | None = None
     relation_type: LibraryRelationType = "source"
@@ -223,8 +214,3 @@ class LibraryDocumentHit(BaseModel):
     match_type: Literal["title", "filename", "keyword", "semantic"] = "keyword"
     score: float = 0.0
     ocr_used: bool = False
-
-
-class LibrarySearchResult(BaseModel):
-    items: list[LibraryDocumentHit] = Field(default_factory=list)
-    total: int = 0

@@ -40,11 +40,6 @@ export function uploadLibraryFile(options: Api.Library.UploadOptions) {
   });
 }
 
-/** 查询上传处理状态 */
-export function fetchLibraryUpload(id: number) {
-  return request<Api.Library.Upload>({ url: `/library/uploads/${id}`, method: 'get' });
-}
-
 /** 查询批量上传的暂存状态 */
 export function fetchLibraryUploads(batchId: string) {
   return request<Api.Library.Upload[]>({

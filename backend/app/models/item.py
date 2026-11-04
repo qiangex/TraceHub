@@ -138,9 +138,3 @@ class Item(Base, TimestampMixin):
     @property
     def worklog_count(self) -> int:
         return len(self.worklogs)
-
-    @property
-    def is_closed(self) -> bool:
-        from app.models.enums import CLOSED_STATUSES
-
-        return self.status in CLOSED_STATUSES

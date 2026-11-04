@@ -271,22 +271,6 @@ def parse_group_heading(text: str) -> dict | None:
     }
 
 
-def looks_like_structured_markdown(text: str) -> bool:
-    """只有明确的日期分组 + 勾选清单才直接走规则，其余交给语义拆分。"""
-    has_date_group = False
-    has_checklist = False
-    for line in text.splitlines():
-        heading = HEADING_RE.match(line)
-        if heading and parse_group_heading(heading.group(2)):
-            has_date_group = True
-        bullet = BULLET_RE.match(line)
-        if bullet and bullet.group(2) is not None:
-            has_checklist = True
-        if has_date_group and has_checklist:
-            return True
-    return False
-
-
 def parse_meta(text: str) -> dict:
     """抠出「提出人 / 来源 / 完成时间」这类尾巴信息。"""
     cleaned = clean_inline(text)

@@ -80,11 +80,6 @@ def sheet_source_bytes(storage_key: str, extension: str) -> bytes | None:
     return converted
 
 
-def convert_bytes(source: bytes, source_extension: str, target_extension: str) -> bytes | None:
-    """供导入台账复用同一套受限 LibreOffice 转换。"""
-    return _convert_bytes(source, source_extension, target_extension)
-
-
 def _text_document(storage_key: str, source: bytes) -> ExtractionResult:
     text = _decode(source)
     return ExtractionResult(text=text, chunks=_chunk_plain_text(text), preview_status="ready")

@@ -124,24 +124,6 @@ def can_access_user(user: User, data_scope: DataScope | None) -> bool:
     return user.dept_id is not None and user.dept_id in data_scope.dept_ids
 
 
-def can_access_project(project: Project, data_scope: DataScope | None) -> bool:
-    if data_scope is None or data_scope.unrestricted:
-        return True
-    if project.dept_id in data_scope.dept_ids:
-        return True
-    return data_scope.include_self and project.owner_id == data_scope.user_id
-
-
-def can_access_item(item: Item, data_scope: DataScope | None) -> bool:
-    if data_scope is None or data_scope.unrestricted:
-        return True
-    if item.dept_id in data_scope.dept_ids:
-        return True
-    return data_scope.include_self and bool(
-        {item.reporter_id, item.assignee_id}.intersection({data_scope.user_id})
-    )
-
-
 def can_access_worklog(worklog: Worklog, data_scope: DataScope | None) -> bool:
     if data_scope is None or data_scope.unrestricted:
         return True

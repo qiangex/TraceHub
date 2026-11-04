@@ -30,12 +30,6 @@ class TrendPoint(BaseModel):
     completed: int
 
 
-class MyWork(BaseModel):
-    assigned: list[int]
-    reported: list[int]
-    total: int
-
-
 class DashboardOut(BaseModel):
     overview: Overview
     projects: list[ProjectSummary]

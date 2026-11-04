@@ -10,19 +10,6 @@ from app.models import Dept, Item, Project, User, Worklog
 from app.schemas.dept import DeptBrief, DeptCreate, DeptNode, DeptOut, DeptUpdate
 
 
-def list_depts(
-    db: Session,
-    keyword: str | None = None,
-    dept_status: str | None = None,
-) -> list[Dept]:
-    stmt = select(Dept).order_by(Dept.order_num, Dept.id)
-    if dept_status in {"0", "1"}:
-        stmt = stmt.where(Dept.status == dept_status)
-    if keyword:
-        stmt = stmt.where(Dept.dept_name.ilike(f"%{keyword.strip()}%"))
-    return list(db.execute(stmt).scalars())
-
-
 def get_dept(db: Session, dept_id: int) -> Dept:
     dept = db.get(Dept, dept_id)
     if dept is None:

@@ -40,11 +40,6 @@ export function changeItemStatus(id: number, to: Api.Item.Status, note?: string)
   return request<Api.Item.Detail>({ url: `/items/${id}/status`, method: 'post', data: { to, note } });
 }
 
-/** 跟进时间线 */
-export function fetchItemLogs(id: number) {
-  return request<Api.Item.Log[]>({ url: `/items/${id}/logs`, method: 'get' });
-}
-
 /** 追加一条跟进 */
 export function createItemLog(id: number, body: string) {
   return request<Api.Item.Log>({ url: `/items/${id}/logs`, method: 'post', data: { body } });

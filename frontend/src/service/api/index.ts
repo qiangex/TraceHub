@@ -10,7 +10,6 @@ export * from './project';
 export * from './reminder';
 export * from './role';
 export * from './route';
-export * from './stats';
 export * from './tag';
 export * from './user';
 export * from './worklog';

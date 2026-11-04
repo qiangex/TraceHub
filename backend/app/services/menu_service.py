@@ -41,20 +41,6 @@ STATIC_ROUTES: dict[str, dict[str, str]] = {
 }
 
 
-def list_menus(
-    db: Session,
-    keyword: str | None = None,
-    menu_status: str | None = None,
-) -> list[Menu]:
-    stmt = select(Menu).order_by(Menu.order_num, Menu.id)
-    if menu_status in {"0", "1"}:
-        stmt = stmt.where(Menu.status == menu_status)
-    if keyword:
-        value = f"%{keyword.strip()}%"
-        stmt = stmt.where(Menu.menu_name.ilike(value) | Menu.perms.ilike(value) | Menu.route_name.ilike(value))
-    return list(db.execute(stmt).scalars())
-
-
 def get_menu(db: Session, menu_id: int) -> Menu:
     menu = db.get(Menu, menu_id)
     if menu is None:
