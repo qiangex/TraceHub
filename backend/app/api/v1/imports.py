@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access
 from app.db.session import session_engine
-from app.models import DocumentImportTask, User
+from app.models import LibraryImportTask, User
 from app.schemas.common import Page
 from app.schemas.document import DocumentCommitResult, DocumentOptions
 from app.schemas.import_task import (
@@ -156,7 +156,7 @@ def commit_import_task(
     return DocumentCommitResult.model_validate(result)
 
 
-def _task_detail(task: DocumentImportTask) -> ImportTaskDetail:
+def _task_detail(task: LibraryImportTask) -> ImportTaskDetail:
     data = ImportTaskOut.model_validate(task).model_dump()
     return ImportTaskDetail(
         **data,

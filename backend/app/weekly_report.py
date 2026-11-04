@@ -1,7 +1,7 @@
 """周报草稿的命令行入口。
 
 刻意不引入调度器和队列：需要"到点自动出周报"时，让系统 cron / CI / 容器定时调用这个模块，
-把输出直接交给邮件或 IM 机器人即可。用法与 `python -m app.seed` 一致。
+把输出直接交给邮件或 IM 机器人即可。
 
     python -m app.weekly_report                     # 近 7 天，打印 Markdown
     python -m app.weekly_report --days 30           # 近 30 天

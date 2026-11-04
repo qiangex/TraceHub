@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.data_scope import DataScope, resolve_data_scope
 from app.models import (
-    DocumentImportTask,
-    DocumentImportTaskItem,
-    LibraryProcessingJob,
+    LibraryImportItem,
+    LibraryImportTask,
+    LibraryJob,
     User,
 )
 from app.schemas.document import DocumentParseResult
@@ -40,14 +40,14 @@ def create_tasks(
     payload: ImportTaskCreate,
     actor: User,
     data_scope: DataScope,
-) -> tuple[str, list[DocumentImportTask], list[LibraryProcessingJob], list[str]]:
+) -> tuple[str, list[LibraryImportTask], list[LibraryJob], list[str]]:
     """为每份资料创建一个独立任务；单份校验失败不影响其他任务入队。"""
     if payload.project_id is not None:
         project_service.get_project(db, payload.project_id, data_scope=data_scope)
 
     batch_id = uuid.uuid4().hex
-    tasks: list[DocumentImportTask] = []
-    jobs: list[LibraryProcessingJob] = []
+    tasks: list[LibraryImportTask] = []
+    jobs: list[LibraryJob] = []
     errors: list[str] = []
 
     for version_id in dict.fromkeys(payload.version_ids):
@@ -63,7 +63,7 @@ def create_tasks(
             errors.append(str(exc.detail))
             continue
 
-        task = DocumentImportTask(
+        task = LibraryImportTask(
             batch_id=batch_id,
             document_id=document.id,
             version_id=version.id,
@@ -82,7 +82,7 @@ def create_tasks(
         )
         db.add(task)
         db.flush()
-        job = LibraryProcessingJob(
+        job = LibraryJob(
             kind="import_parse",
             status="queued",
             payload={"task_id": task.id},
@@ -108,7 +108,7 @@ def create_tasks(
 
 def run_parse_task(db: Session, task_id: int) -> None:
     """由资料 Worker 调用；只有 queued 任务会真正执行。"""
-    task = db.get(DocumentImportTask, task_id)
+    task = db.get(LibraryImportTask, task_id)
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="导入任务不存在")
     if task.status != "queued":
@@ -146,7 +146,7 @@ def run_parse_task(db: Session, task_id: int) -> None:
     except Exception as exc:  # noqa: BLE001 - 失败必须落库，任务中心要能解释原因
         logger.exception("导入任务解析失败 task=%s", task_id)
         db.rollback()
-        failed = db.get(DocumentImportTask, task_id)
+        failed = db.get(LibraryImportTask, task_id)
         if failed is not None:
             failed.status = "failed"
             failed.error = _error_text(exc)
@@ -160,7 +160,7 @@ def retry_task(
     task_id: int,
     actor: User,
     data_scope: DataScope,
-) -> LibraryProcessingJob:
+) -> LibraryJob:
     task = get_task(db, task_id, data_scope)
     if task.status not in {"failed", "awaiting_confirmation"}:
         raise HTTPException(
@@ -183,7 +183,7 @@ def retry_task(
     task.started_at = None
     task.finished_at = None
     task.requested_by = actor.id
-    job = LibraryProcessingJob(
+    job = LibraryJob(
         kind="import_parse",
         status="queued",
         payload={"task_id": task.id},
@@ -244,7 +244,7 @@ def commit_task(
         now = _now()
         for item in result["items"]:
             db.add(
-                DocumentImportTaskItem(
+                LibraryImportItem(
                     task_id=task.id,
                     item_id=item.id,
                     item_code=item.code,
@@ -263,7 +263,7 @@ def commit_task(
     except Exception as exc:  # noqa: BLE001 - 失败原因必须展示在任务历史中
         logger.exception("导入任务生成记录失败 task=%s", task_id)
         db.rollback()
-        failed = db.get(DocumentImportTask, task_id)
+        failed = db.get(LibraryImportTask, task_id)
         if failed is not None:
             failed.status = "failed"
             failed.error = _error_text(exc)
@@ -282,30 +282,30 @@ def list_tasks(
     batch_id: str | None = None,
     page: int = 1,
     page_size: int = 20,
-) -> tuple[list[DocumentImportTask], int]:
-    stmt = _apply_task_scope(select(DocumentImportTask), data_scope)
+) -> tuple[list[LibraryImportTask], int]:
+    stmt = _apply_task_scope(select(LibraryImportTask), data_scope)
     statuses = VIEW_STATUSES.get(view)
     if statuses:
-        stmt = stmt.where(DocumentImportTask.status.in_(statuses))
+        stmt = stmt.where(LibraryImportTask.status.in_(statuses))
     if keyword and keyword.strip():
         pattern = f"%{keyword.strip()}%"
         stmt = stmt.where(
             or_(
-                DocumentImportTask.document_title.ilike(pattern),
-                DocumentImportTask.filename.ilike(pattern),
-                DocumentImportTask.batch_id.ilike(pattern),
+                LibraryImportTask.document_title.ilike(pattern),
+                LibraryImportTask.filename.ilike(pattern),
+                LibraryImportTask.batch_id.ilike(pattern),
             )
         )
     if project_id is not None:
-        stmt = stmt.where(DocumentImportTask.project_id == project_id)
+        stmt = stmt.where(LibraryImportTask.project_id == project_id)
     if batch_id:
-        stmt = stmt.where(DocumentImportTask.batch_id == batch_id)
+        stmt = stmt.where(LibraryImportTask.batch_id == batch_id)
 
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
     rows = list(
         db.execute(
-            stmt.options(selectinload(DocumentImportTask.generated_items))
-            .order_by(DocumentImportTask.created_at.desc(), DocumentImportTask.id.desc())
+            stmt.options(selectinload(LibraryImportTask.generated_items))
+            .order_by(LibraryImportTask.created_at.desc(), LibraryImportTask.id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -319,12 +319,12 @@ def get_task(
     db: Session,
     task_id: int,
     data_scope: DataScope,
-) -> DocumentImportTask:
+) -> LibraryImportTask:
     task = db.execute(
         _apply_task_scope(
-            select(DocumentImportTask)
-            .where(DocumentImportTask.id == task_id)
-            .options(selectinload(DocumentImportTask.generated_items)),
+            select(LibraryImportTask)
+            .where(LibraryImportTask.id == task_id)
+            .options(selectinload(LibraryImportTask.generated_items)),
             data_scope,
         )
     ).scalar_one_or_none()
@@ -335,8 +335,8 @@ def get_task(
 
 def task_stats(db: Session, data_scope: DataScope) -> ImportTaskStats:
     stmt = _apply_task_scope(
-        select(DocumentImportTask.status, func.count(DocumentImportTask.id)).group_by(
-            DocumentImportTask.status
+        select(LibraryImportTask.status, func.count(LibraryImportTask.id)).group_by(
+            LibraryImportTask.status
         ),
         data_scope,
     )
@@ -356,9 +356,9 @@ def _apply_task_scope(stmt, data_scope: DataScope):
 
     conditions = []
     if data_scope.dept_ids:
-        conditions.append(DocumentImportTask.dept_id.in_(data_scope.dept_ids))
+        conditions.append(LibraryImportTask.dept_id.in_(data_scope.dept_ids))
     if data_scope.include_self and data_scope.user_id is not None:
-        conditions.append(DocumentImportTask.requested_by == data_scope.user_id)
+        conditions.append(LibraryImportTask.requested_by == data_scope.user_id)
     if not conditions:
         return stmt.where(false())
     return stmt.where(or_(*conditions))

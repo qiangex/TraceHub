@@ -40,7 +40,7 @@ def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
 
     op.create_table(
-        "ai_provider",
+        "ai_providers",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=128), nullable=False),
         sa.Column("provider_type", sa.String(length=16), nullable=False),
@@ -59,19 +59,19 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_ai_provider_is_active"), "ai_provider", ["is_active"], unique=False)
-    op.create_index(op.f("ix_ai_provider_name"), "ai_provider", ["name"], unique=True)
-    op.create_index(op.f("ix_ai_provider_role"), "ai_provider", ["role"], unique=False)
+    op.create_index(op.f("ix_ai_providers_is_active"), "ai_providers", ["is_active"], unique=False)
+    op.create_index(op.f("ix_ai_providers_name"), "ai_providers", ["name"], unique=True)
+    op.create_index(op.f("ix_ai_providers_role"), "ai_providers", ["role"], unique=False)
     op.create_index(
-        "uq_ai_provider_role_default",
-        "ai_provider",
+        "uq_ai_providers_role_default",
+        "ai_providers",
         ["role"],
         unique=True,
         postgresql_where=sa.text("role = 'default'"),
     )
     op.create_index(
-        "uq_ai_provider_role_fallback",
-        "ai_provider",
+        "uq_ai_providers_role_fallback",
+        "ai_providers",
         ["role"],
         unique=True,
         postgresql_where=sa.text("role = 'fallback'"),
@@ -140,7 +140,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_sys_role_role_key"), "sys_role", ["role_key"], unique=True)
     op.create_index(op.f("ix_sys_role_status"), "sys_role", ["status"], unique=False)
     op.create_table(
-        "tags",
+        "ledger_tags",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=64), nullable=False),
         sa.Column("color", sa.String(length=16), nullable=False),
@@ -148,7 +148,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_tags_name"), "tags", ["name"], unique=True)
+    op.create_index(op.f("ix_ledger_tags_name"), "ledger_tags", ["name"], unique=True)
     op.create_table(
         "sys_role_dept",
         sa.Column("role_id", sa.Integer(), nullable=False),
@@ -188,7 +188,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_sys_user_dept_id"), "sys_user", ["dept_id"], unique=False)
     op.create_index(op.f("ix_sys_user_username"), "sys_user", ["username"], unique=True)
     op.create_table(
-        "ai_call_log",
+        "ai_call_logs",
         sa.Column("id", sa.BigInteger(), nullable=False),
         sa.Column("request_id", sa.String(length=40), nullable=False),
         sa.Column("attempt", sa.Integer(), nullable=False),
@@ -219,24 +219,24 @@ def upgrade() -> None:
         sa.Column("error_message", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
-        sa.ForeignKeyConstraint(["provider_id"], ["ai_provider.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["provider_id"], ["ai_providers.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_ai_call_log_call_type"), "ai_call_log", ["call_type"], unique=False)
-    op.create_index("ix_ai_call_log_created_at", "ai_call_log", ["created_at"], unique=False)
-    op.create_index("ix_ai_call_log_model_created", "ai_call_log", ["model", "created_at"], unique=False)
-    op.create_index("ix_ai_call_log_provider_created", "ai_call_log", ["provider_id", "created_at"], unique=False)
-    op.create_index("ix_ai_call_log_request_attempt", "ai_call_log", ["request_id", "attempt"], unique=False)
+    op.create_index(op.f("ix_ai_call_logs_call_type"), "ai_call_logs", ["call_type"], unique=False)
+    op.create_index("ix_ai_call_logs_created_at", "ai_call_logs", ["created_at"], unique=False)
+    op.create_index("ix_ai_call_logs_model_created", "ai_call_logs", ["model", "created_at"], unique=False)
+    op.create_index("ix_ai_call_logs_provider_created", "ai_call_logs", ["provider_id", "created_at"], unique=False)
+    op.create_index("ix_ai_call_logs_request_attempt", "ai_call_logs", ["request_id", "attempt"], unique=False)
     op.create_index(
-        "ix_ai_call_log_requested_model_created", "ai_call_log", ["requested_model", "created_at"], unique=False
+        "ix_ai_call_logs_requested_model_created", "ai_call_logs", ["requested_model", "created_at"], unique=False
     )
-    op.create_index("ix_ai_call_log_success_created", "ai_call_log", ["success", "created_at"], unique=False)
-    op.create_index("ix_ai_call_log_upstream_request_id", "ai_call_log", ["upstream_request_id"], unique=False)
-    op.create_index(op.f("ix_ai_call_log_usage_scene"), "ai_call_log", ["usage_scene"], unique=False)
-    op.create_index(op.f("ix_ai_call_log_user_id"), "ai_call_log", ["user_id"], unique=False)
+    op.create_index("ix_ai_call_logs_success_created", "ai_call_logs", ["success", "created_at"], unique=False)
+    op.create_index("ix_ai_call_logs_upstream_request_id", "ai_call_logs", ["upstream_request_id"], unique=False)
+    op.create_index(op.f("ix_ai_call_logs_usage_scene"), "ai_call_logs", ["usage_scene"], unique=False)
+    op.create_index(op.f("ix_ai_call_logs_user_id"), "ai_call_logs", ["user_id"], unique=False)
     op.create_table(
-        "projects",
+        "ledger_projects",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=128), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
@@ -250,8 +250,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["owner_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_projects_dept_id"), "projects", ["dept_id"], unique=False)
-    op.create_index(op.f("ix_projects_name"), "projects", ["name"], unique=True)
+    op.create_index(op.f("ix_ledger_projects_dept_id"), "ledger_projects", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_ledger_projects_name"), "ledger_projects", ["name"], unique=True)
     op.create_table(
         "sys_user_role",
         sa.Column("user_id", sa.Integer(), nullable=False),
@@ -261,7 +261,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("user_id", "role_id"),
     )
     op.create_table(
-        "items",
+        "ledger_items",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("type", sa.String(length=16), nullable=False),
         sa.Column("title", sa.String(length=255), nullable=False),
@@ -285,22 +285,22 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["assignee_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["ledger_projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["reporter_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_items_assignee_id"), "items", ["assignee_id"], unique=False)
-    op.create_index("ix_items_assignee_status", "items", ["assignee_id", "status"], unique=False)
-    op.create_index(op.f("ix_items_deleted_at"), "items", ["deleted_at"], unique=False)
-    op.create_index(op.f("ix_items_dept_id"), "items", ["dept_id"], unique=False)
-    op.create_index("ix_items_due_date", "items", ["due_date"], unique=False)
-    op.create_index(op.f("ix_items_external_ref"), "items", ["external_ref"], unique=False)
-    op.create_index("ix_items_last_activity", "items", ["last_activity_at"], unique=False)
-    op.create_index(op.f("ix_items_priority"), "items", ["priority"], unique=False)
-    op.create_index(op.f("ix_items_project_id"), "items", ["project_id"], unique=False)
-    op.create_index("ix_items_project_status", "items", ["project_id", "status"], unique=False)
-    op.create_index(op.f("ix_items_status"), "items", ["status"], unique=False)
-    op.create_index(op.f("ix_items_type"), "items", ["type"], unique=False)
+    op.create_index(op.f("ix_ledger_items_assignee_id"), "ledger_items", ["assignee_id"], unique=False)
+    op.create_index("ix_ledger_items_assignee_status", "ledger_items", ["assignee_id", "status"], unique=False)
+    op.create_index(op.f("ix_ledger_items_deleted_at"), "ledger_items", ["deleted_at"], unique=False)
+    op.create_index(op.f("ix_ledger_items_dept_id"), "ledger_items", ["dept_id"], unique=False)
+    op.create_index("ix_ledger_items_due_date", "ledger_items", ["due_date"], unique=False)
+    op.create_index(op.f("ix_ledger_items_external_ref"), "ledger_items", ["external_ref"], unique=False)
+    op.create_index("ix_ledger_items_last_activity", "ledger_items", ["last_activity_at"], unique=False)
+    op.create_index(op.f("ix_ledger_items_priority"), "ledger_items", ["priority"], unique=False)
+    op.create_index(op.f("ix_ledger_items_project_id"), "ledger_items", ["project_id"], unique=False)
+    op.create_index("ix_ledger_items_project_status", "ledger_items", ["project_id", "status"], unique=False)
+    op.create_index(op.f("ix_ledger_items_status"), "ledger_items", ["status"], unique=False)
+    op.create_index(op.f("ix_ledger_items_type"), "ledger_items", ["type"], unique=False)
     op.create_table(
         "library_documents",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -316,7 +316,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["ledger_projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["uploader_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -326,7 +326,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_library_documents_status"), "library_documents", ["status"], unique=False)
     op.create_index(op.f("ix_library_documents_uploader_id"), "library_documents", ["uploader_id"], unique=False)
     op.create_table(
-        "attachments",
+        "ledger_attachments",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("item_id", sa.Integer(), nullable=False),
         sa.Column("uploader_id", sa.Integer(), nullable=True),
@@ -336,21 +336,21 @@ def upgrade() -> None:
         sa.Column("size", sa.BigInteger(), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
-        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["item_id"], ["ledger_items.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["uploader_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_attachments_item_id"), "attachments", ["item_id"], unique=False)
+    op.create_index(op.f("ix_ledger_attachments_item_id"), "ledger_attachments", ["item_id"], unique=False)
     op.create_table(
-        "item_tags",
+        "ledger_item_tags",
         sa.Column("item_id", sa.Integer(), nullable=False),
         sa.Column("tag_id", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["tag_id"], ["tags.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["item_id"], ["ledger_items.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["tag_id"], ["ledger_tags.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("item_id", "tag_id"),
     )
     op.create_table(
-        "library_document_versions",
+        "library_versions",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("document_id", sa.Integer(), nullable=False),
         sa.Column("version_no", sa.Integer(), nullable=False),
@@ -378,23 +378,23 @@ def upgrade() -> None:
         sa.UniqueConstraint("document_id", "version_no", name="uq_library_version_no"),
     )
     op.create_index(
-        op.f("ix_library_document_versions_document_id"), "library_document_versions", ["document_id"], unique=False
+        op.f("ix_library_versions_document_id"), "library_versions", ["document_id"], unique=False
     )
-    op.create_index(op.f("ix_library_document_versions_sha256"), "library_document_versions", ["sha256"], unique=False)
-    op.create_index(op.f("ix_library_document_versions_status"), "library_document_versions", ["status"], unique=False)
+    op.create_index(op.f("ix_library_versions_sha256"), "library_versions", ["sha256"], unique=False)
+    op.create_index(op.f("ix_library_versions_status"), "library_versions", ["status"], unique=False)
     op.create_index(
-        "ix_library_versions_doc_created", "library_document_versions", ["document_id", "created_at"], unique=False
+        "ix_library_versions_doc_created", "library_versions", ["document_id", "created_at"], unique=False
     )
     op.create_foreign_key(
         "fk_library_documents_current_version",
         "library_documents",
-        "library_document_versions",
+        "library_versions",
         ["current_version_id"],
         ["id"],
         ondelete="SET NULL",
     )
     op.create_table(
-        "update_logs",
+        "ledger_update_logs",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("item_id", sa.Integer(), nullable=False),
         sa.Column("author_id", sa.Integer(), nullable=True),
@@ -405,13 +405,13 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["author_id"], ["sys_user.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["item_id"], ["ledger_items.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_update_logs_item_id"), "update_logs", ["item_id"], unique=False)
-    op.create_index(op.f("ix_update_logs_occurred_at"), "update_logs", ["occurred_at"], unique=False)
+    op.create_index(op.f("ix_ledger_update_logs_item_id"), "ledger_update_logs", ["item_id"], unique=False)
+    op.create_index(op.f("ix_ledger_update_logs_occurred_at"), "ledger_update_logs", ["occurred_at"], unique=False)
     op.create_table(
-        "worklogs",
+        "ledger_worklogs",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("item_id", sa.Integer(), nullable=True),
         sa.Column("project_id", sa.Integer(), nullable=True),
@@ -426,19 +426,19 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["item_id"], ["ledger_items.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["ledger_projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_worklogs_dept_id"), "worklogs", ["dept_id"], unique=False)
-    op.create_index(op.f("ix_worklogs_item_id"), "worklogs", ["item_id"], unique=False)
-    op.create_index(op.f("ix_worklogs_project_id"), "worklogs", ["project_id"], unique=False)
-    op.create_index("ix_worklogs_user_date", "worklogs", ["user_id", "work_date"], unique=False)
-    op.create_index(op.f("ix_worklogs_user_id"), "worklogs", ["user_id"], unique=False)
-    op.create_index("ix_worklogs_work_date", "worklogs", ["work_date"], unique=False)
+    op.create_index(op.f("ix_ledger_worklogs_dept_id"), "ledger_worklogs", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_ledger_worklogs_item_id"), "ledger_worklogs", ["item_id"], unique=False)
+    op.create_index(op.f("ix_ledger_worklogs_project_id"), "ledger_worklogs", ["project_id"], unique=False)
+    op.create_index("ix_ledger_worklogs_user_date", "ledger_worklogs", ["user_id", "work_date"], unique=False)
+    op.create_index(op.f("ix_ledger_worklogs_user_id"), "ledger_worklogs", ["user_id"], unique=False)
+    op.create_index("ix_ledger_worklogs_work_date", "ledger_worklogs", ["work_date"], unique=False)
     op.create_table(
-        "document_import_tasks",
+        "library_import_tasks",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("batch_id", sa.String(length=40), nullable=False),
         sa.Column("document_id", sa.Integer(), nullable=True),
@@ -469,28 +469,28 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["assignee_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["document_id"], ["library_documents.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["ledger_projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["requested_by"], ["sys_user.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_versions.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_document_import_tasks_batch", "document_import_tasks", ["batch_id", "created_at"], unique=False)
-    op.create_index(op.f("ix_document_import_tasks_batch_id"), "document_import_tasks", ["batch_id"], unique=False)
-    op.create_index(op.f("ix_document_import_tasks_dept_id"), "document_import_tasks", ["dept_id"], unique=False)
+    op.create_index("ix_library_import_tasks_batch", "library_import_tasks", ["batch_id", "created_at"], unique=False)
+    op.create_index(op.f("ix_library_import_tasks_batch_id"), "library_import_tasks", ["batch_id"], unique=False)
+    op.create_index(op.f("ix_library_import_tasks_dept_id"), "library_import_tasks", ["dept_id"], unique=False)
     op.create_index(
-        op.f("ix_document_import_tasks_document_id"), "document_import_tasks", ["document_id"], unique=False
+        op.f("ix_library_import_tasks_document_id"), "library_import_tasks", ["document_id"], unique=False
     )
-    op.create_index(op.f("ix_document_import_tasks_project_id"), "document_import_tasks", ["project_id"], unique=False)
+    op.create_index(op.f("ix_library_import_tasks_project_id"), "library_import_tasks", ["project_id"], unique=False)
     op.create_index(
-        op.f("ix_document_import_tasks_requested_by"), "document_import_tasks", ["requested_by"], unique=False
+        op.f("ix_library_import_tasks_requested_by"), "library_import_tasks", ["requested_by"], unique=False
     )
-    op.create_index(op.f("ix_document_import_tasks_status"), "document_import_tasks", ["status"], unique=False)
+    op.create_index(op.f("ix_library_import_tasks_status"), "library_import_tasks", ["status"], unique=False)
     op.create_index(
-        "ix_document_import_tasks_status_created", "document_import_tasks", ["status", "created_at"], unique=False
+        "ix_library_import_tasks_status_created", "library_import_tasks", ["status", "created_at"], unique=False
     )
-    op.create_index(op.f("ix_document_import_tasks_version_id"), "document_import_tasks", ["version_id"], unique=False)
+    op.create_index(op.f("ix_library_import_tasks_version_id"), "library_import_tasks", ["version_id"], unique=False)
     op.create_table(
-        "library_document_chunks",
+        "library_chunks",
         sa.Column("id", sa.BigInteger(), nullable=False),
         sa.Column("version_id", sa.Integer(), nullable=False),
         sa.Column("seq", sa.Integer(), nullable=False),
@@ -503,14 +503,14 @@ def upgrade() -> None:
         sa.Column("ocr_used", sa.Boolean(), nullable=False),
         sa.Column("embedding_model", sa.String(length=128), nullable=True),
         sa.Column("embedding", VectorType(512), nullable=True),
-        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_versions.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("version_id", "seq", name="uq_library_chunk_seq"),
     )
-    op.create_index("ix_library_chunks_version", "library_document_chunks", ["version_id"], unique=False)
-    op.create_index(op.f("ix_library_document_chunks_page"), "library_document_chunks", ["page"], unique=False)
+    op.create_index("ix_library_chunks_version", "library_chunks", ["version_id"], unique=False)
+    op.create_index(op.f("ix_library_chunks_page"), "library_chunks", ["page"], unique=False)
     op.create_table(
-        "library_document_events",
+        "library_events",
         sa.Column("id", sa.BigInteger(), nullable=False),
         sa.Column("document_id", sa.Integer(), nullable=False),
         sa.Column("version_id", sa.Integer(), nullable=True),
@@ -521,14 +521,14 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.ForeignKeyConstraint(["actor_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["document_id"], ["library_documents.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_versions.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
-        "ix_library_events_document", "library_document_events", ["document_id", "created_at"], unique=False
+        "ix_library_events_document", "library_events", ["document_id", "created_at"], unique=False
     )
     op.create_table(
-        "library_document_item_links",
+        "library_item_links",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("document_id", sa.Integer(), nullable=False),
         sa.Column("version_id", sa.Integer(), nullable=False),
@@ -542,20 +542,20 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["created_by"], ["sys_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["document_id"], ["library_documents.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["item_id"], ["ledger_items.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_versions.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("version_id", "item_id", "relation_type", name="uq_library_item_link"),
     )
     op.create_index(
-        op.f("ix_library_document_item_links_document_id"), "library_document_item_links", ["document_id"], unique=False
+        op.f("ix_library_item_links_document_id"), "library_item_links", ["document_id"], unique=False
     )
     op.create_index(
-        op.f("ix_library_document_item_links_version_id"), "library_document_item_links", ["version_id"], unique=False
+        op.f("ix_library_item_links_version_id"), "library_item_links", ["version_id"], unique=False
     )
-    op.create_index("ix_library_item_links_item", "library_document_item_links", ["item_id"], unique=False)
+    op.create_index("ix_library_item_links_item", "library_item_links", ["item_id"], unique=False)
     op.create_table(
-        "library_upload_drafts",
+        "library_drafts",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("batch_id", sa.String(length=40), nullable=False),
         sa.Column("project_id", sa.Integer(), nullable=True),
@@ -586,38 +586,38 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["candidate_document_id"], ["library_documents.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["dept_id"], ["sys_dept.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["project_id"], ["ledger_projects.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["resolved_document_id"], ["library_documents.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["resolved_version_id"], ["library_document_versions.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["resolved_version_id"], ["library_versions.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["uploader_id"], ["sys_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_library_upload_drafts_batch_id"), "library_upload_drafts", ["batch_id"], unique=False)
-    op.create_index(op.f("ix_library_upload_drafts_dept_id"), "library_upload_drafts", ["dept_id"], unique=False)
-    op.create_index(op.f("ix_library_upload_drafts_project_id"), "library_upload_drafts", ["project_id"], unique=False)
-    op.create_index(op.f("ix_library_upload_drafts_sha256"), "library_upload_drafts", ["sha256"], unique=False)
-    op.create_index(op.f("ix_library_upload_drafts_status"), "library_upload_drafts", ["status"], unique=False)
+    op.create_index(op.f("ix_library_drafts_batch_id"), "library_drafts", ["batch_id"], unique=False)
+    op.create_index(op.f("ix_library_drafts_dept_id"), "library_drafts", ["dept_id"], unique=False)
+    op.create_index(op.f("ix_library_drafts_project_id"), "library_drafts", ["project_id"], unique=False)
+    op.create_index(op.f("ix_library_drafts_sha256"), "library_drafts", ["sha256"], unique=False)
+    op.create_index(op.f("ix_library_drafts_status"), "library_drafts", ["status"], unique=False)
     op.create_table(
-        "document_import_task_items",
+        "library_import_items",
         sa.Column("id", sa.BigInteger(), nullable=False),
         sa.Column("task_id", sa.Integer(), nullable=False),
         sa.Column("item_id", sa.Integer(), nullable=True),
         sa.Column("item_code", sa.String(length=32), nullable=False),
         sa.Column("item_title", sa.String(length=255), nullable=False),
         sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["task_id"], ["document_import_tasks.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["item_id"], ["ledger_items.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["task_id"], ["library_import_tasks.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("task_id", "item_id", name="uq_import_task_item"),
+        sa.UniqueConstraint("task_id", "item_id", name="uq_library_import_item"),
     )
     op.create_index(
-        op.f("ix_document_import_task_items_item_id"), "document_import_task_items", ["item_id"], unique=False
+        op.f("ix_library_import_items_item_id"), "library_import_items", ["item_id"], unique=False
     )
     op.create_index(
-        op.f("ix_document_import_task_items_task_id"), "document_import_task_items", ["task_id"], unique=False
+        op.f("ix_library_import_items_task_id"), "library_import_items", ["task_id"], unique=False
     )
     op.create_table(
-        "library_processing_jobs",
+        "library_jobs",
         sa.Column("id", sa.BigInteger(), nullable=False),
         sa.Column("kind", sa.String(length=32), nullable=False),
         sa.Column("status", sa.String(length=24), nullable=False),
@@ -634,25 +634,25 @@ def upgrade() -> None:
         sa.Column("last_error", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
-        sa.ForeignKeyConstraint(["draft_id"], ["library_upload_drafts.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["version_id"], ["library_document_versions.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["draft_id"], ["library_drafts.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["version_id"], ["library_versions.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_library_jobs_lease", "library_processing_jobs", ["status", "lease_until"], unique=False)
-    op.create_index("ix_library_jobs_ready", "library_processing_jobs", ["status", "available_at"], unique=False)
-    op.create_index(op.f("ix_library_processing_jobs_draft_id"), "library_processing_jobs", ["draft_id"], unique=False)
+    op.create_index("ix_library_jobs_lease", "library_jobs", ["status", "lease_until"], unique=False)
+    op.create_index("ix_library_jobs_ready", "library_jobs", ["status", "available_at"], unique=False)
+    op.create_index(op.f("ix_library_jobs_draft_id"), "library_jobs", ["draft_id"], unique=False)
     op.create_index(
-        op.f("ix_library_processing_jobs_version_id"), "library_processing_jobs", ["version_id"], unique=False
+        op.f("ix_library_jobs_version_id"), "library_jobs", ["version_id"], unique=False
     )
 
     for column in ("title", "description", "raw_text"):
-        op.execute(f"CREATE INDEX ix_items_{column}_trgm ON items USING gin ({column} gin_trgm_ops)")
+        op.execute(f"CREATE INDEX ix_ledger_items_{column}_trgm ON ledger_items USING gin ({column} gin_trgm_ops)")
     op.execute(
         "CREATE INDEX ix_library_chunks_embedding_hnsw "
-        "ON library_document_chunks USING hnsw (embedding vector_cosine_ops)"
+        "ON library_chunks USING hnsw (embedding vector_cosine_ops)"
     )
     op.execute(
-        "CREATE INDEX ix_library_chunks_content_trgm ON library_document_chunks USING gin (content gin_trgm_ops)"
+        "CREATE INDEX ix_library_chunks_content_trgm ON library_chunks USING gin (content gin_trgm_ops)"
     )
 
     _seed_initial_data()
@@ -1096,99 +1096,99 @@ def _seed_initial_data() -> None:
 def downgrade() -> None:
     """Downgrade schema."""
     # ### commands auto generated by Alembic - please adjust! ###
-    op.drop_index(op.f("ix_library_processing_jobs_version_id"), table_name="library_processing_jobs")
-    op.drop_index(op.f("ix_library_processing_jobs_draft_id"), table_name="library_processing_jobs")
-    op.drop_index("ix_library_jobs_ready", table_name="library_processing_jobs")
-    op.drop_index("ix_library_jobs_lease", table_name="library_processing_jobs")
-    op.drop_table("library_processing_jobs")
-    op.drop_index(op.f("ix_document_import_task_items_task_id"), table_name="document_import_task_items")
-    op.drop_index(op.f("ix_document_import_task_items_item_id"), table_name="document_import_task_items")
-    op.drop_table("document_import_task_items")
-    op.drop_index(op.f("ix_library_upload_drafts_status"), table_name="library_upload_drafts")
-    op.drop_index(op.f("ix_library_upload_drafts_sha256"), table_name="library_upload_drafts")
-    op.drop_index(op.f("ix_library_upload_drafts_project_id"), table_name="library_upload_drafts")
-    op.drop_index(op.f("ix_library_upload_drafts_dept_id"), table_name="library_upload_drafts")
-    op.drop_index(op.f("ix_library_upload_drafts_batch_id"), table_name="library_upload_drafts")
-    op.drop_table("library_upload_drafts")
-    op.drop_index("ix_library_item_links_item", table_name="library_document_item_links")
-    op.drop_index(op.f("ix_library_document_item_links_version_id"), table_name="library_document_item_links")
-    op.drop_index(op.f("ix_library_document_item_links_document_id"), table_name="library_document_item_links")
-    op.drop_table("library_document_item_links")
-    op.drop_index("ix_library_events_document", table_name="library_document_events")
-    op.drop_table("library_document_events")
-    op.drop_index(op.f("ix_library_document_chunks_page"), table_name="library_document_chunks")
-    op.drop_index("ix_library_chunks_version", table_name="library_document_chunks")
-    op.drop_table("library_document_chunks")
-    op.drop_index(op.f("ix_document_import_tasks_version_id"), table_name="document_import_tasks")
-    op.drop_index("ix_document_import_tasks_status_created", table_name="document_import_tasks")
-    op.drop_index(op.f("ix_document_import_tasks_status"), table_name="document_import_tasks")
-    op.drop_index(op.f("ix_document_import_tasks_requested_by"), table_name="document_import_tasks")
-    op.drop_index(op.f("ix_document_import_tasks_project_id"), table_name="document_import_tasks")
-    op.drop_index(op.f("ix_document_import_tasks_document_id"), table_name="document_import_tasks")
-    op.drop_index(op.f("ix_document_import_tasks_dept_id"), table_name="document_import_tasks")
-    op.drop_index(op.f("ix_document_import_tasks_batch_id"), table_name="document_import_tasks")
-    op.drop_index("ix_document_import_tasks_batch", table_name="document_import_tasks")
-    op.drop_table("document_import_tasks")
-    op.drop_index("ix_worklogs_work_date", table_name="worklogs")
-    op.drop_index(op.f("ix_worklogs_user_id"), table_name="worklogs")
-    op.drop_index("ix_worklogs_user_date", table_name="worklogs")
-    op.drop_index(op.f("ix_worklogs_project_id"), table_name="worklogs")
-    op.drop_index(op.f("ix_worklogs_item_id"), table_name="worklogs")
-    op.drop_index(op.f("ix_worklogs_dept_id"), table_name="worklogs")
-    op.drop_table("worklogs")
-    op.drop_index(op.f("ix_update_logs_occurred_at"), table_name="update_logs")
-    op.drop_index(op.f("ix_update_logs_item_id"), table_name="update_logs")
-    op.drop_table("update_logs")
-    op.drop_index("ix_library_versions_doc_created", table_name="library_document_versions")
+    op.drop_index(op.f("ix_library_jobs_version_id"), table_name="library_jobs")
+    op.drop_index(op.f("ix_library_jobs_draft_id"), table_name="library_jobs")
+    op.drop_index("ix_library_jobs_ready", table_name="library_jobs")
+    op.drop_index("ix_library_jobs_lease", table_name="library_jobs")
+    op.drop_table("library_jobs")
+    op.drop_index(op.f("ix_library_import_items_task_id"), table_name="library_import_items")
+    op.drop_index(op.f("ix_library_import_items_item_id"), table_name="library_import_items")
+    op.drop_table("library_import_items")
+    op.drop_index(op.f("ix_library_drafts_status"), table_name="library_drafts")
+    op.drop_index(op.f("ix_library_drafts_sha256"), table_name="library_drafts")
+    op.drop_index(op.f("ix_library_drafts_project_id"), table_name="library_drafts")
+    op.drop_index(op.f("ix_library_drafts_dept_id"), table_name="library_drafts")
+    op.drop_index(op.f("ix_library_drafts_batch_id"), table_name="library_drafts")
+    op.drop_table("library_drafts")
+    op.drop_index("ix_library_item_links_item", table_name="library_item_links")
+    op.drop_index(op.f("ix_library_item_links_version_id"), table_name="library_item_links")
+    op.drop_index(op.f("ix_library_item_links_document_id"), table_name="library_item_links")
+    op.drop_table("library_item_links")
+    op.drop_index("ix_library_events_document", table_name="library_events")
+    op.drop_table("library_events")
+    op.drop_index(op.f("ix_library_chunks_page"), table_name="library_chunks")
+    op.drop_index("ix_library_chunks_version", table_name="library_chunks")
+    op.drop_table("library_chunks")
+    op.drop_index(op.f("ix_library_import_tasks_version_id"), table_name="library_import_tasks")
+    op.drop_index("ix_library_import_tasks_status_created", table_name="library_import_tasks")
+    op.drop_index(op.f("ix_library_import_tasks_status"), table_name="library_import_tasks")
+    op.drop_index(op.f("ix_library_import_tasks_requested_by"), table_name="library_import_tasks")
+    op.drop_index(op.f("ix_library_import_tasks_project_id"), table_name="library_import_tasks")
+    op.drop_index(op.f("ix_library_import_tasks_document_id"), table_name="library_import_tasks")
+    op.drop_index(op.f("ix_library_import_tasks_dept_id"), table_name="library_import_tasks")
+    op.drop_index(op.f("ix_library_import_tasks_batch_id"), table_name="library_import_tasks")
+    op.drop_index("ix_library_import_tasks_batch", table_name="library_import_tasks")
+    op.drop_table("library_import_tasks")
+    op.drop_index("ix_ledger_worklogs_work_date", table_name="ledger_worklogs")
+    op.drop_index(op.f("ix_ledger_worklogs_user_id"), table_name="ledger_worklogs")
+    op.drop_index("ix_ledger_worklogs_user_date", table_name="ledger_worklogs")
+    op.drop_index(op.f("ix_ledger_worklogs_project_id"), table_name="ledger_worklogs")
+    op.drop_index(op.f("ix_ledger_worklogs_item_id"), table_name="ledger_worklogs")
+    op.drop_index(op.f("ix_ledger_worklogs_dept_id"), table_name="ledger_worklogs")
+    op.drop_table("ledger_worklogs")
+    op.drop_index(op.f("ix_ledger_update_logs_occurred_at"), table_name="ledger_update_logs")
+    op.drop_index(op.f("ix_ledger_update_logs_item_id"), table_name="ledger_update_logs")
+    op.drop_table("ledger_update_logs")
+    op.drop_index("ix_library_versions_doc_created", table_name="library_versions")
     op.drop_constraint("fk_library_documents_current_version", "library_documents", type_="foreignkey")
-    op.drop_index(op.f("ix_library_document_versions_status"), table_name="library_document_versions")
-    op.drop_index(op.f("ix_library_document_versions_sha256"), table_name="library_document_versions")
-    op.drop_index(op.f("ix_library_document_versions_document_id"), table_name="library_document_versions")
-    op.drop_table("library_document_versions")
-    op.drop_table("item_tags")
-    op.drop_index(op.f("ix_attachments_item_id"), table_name="attachments")
-    op.drop_table("attachments")
+    op.drop_index(op.f("ix_library_versions_status"), table_name="library_versions")
+    op.drop_index(op.f("ix_library_versions_sha256"), table_name="library_versions")
+    op.drop_index(op.f("ix_library_versions_document_id"), table_name="library_versions")
+    op.drop_table("library_versions")
+    op.drop_table("ledger_item_tags")
+    op.drop_index(op.f("ix_ledger_attachments_item_id"), table_name="ledger_attachments")
+    op.drop_table("ledger_attachments")
     op.drop_index(op.f("ix_library_documents_uploader_id"), table_name="library_documents")
     op.drop_index(op.f("ix_library_documents_status"), table_name="library_documents")
     op.drop_index(op.f("ix_library_documents_project_id"), table_name="library_documents")
     op.drop_index(op.f("ix_library_documents_dept_id"), table_name="library_documents")
     op.drop_index(op.f("ix_library_documents_deleted_at"), table_name="library_documents")
     op.drop_table("library_documents")
-    op.drop_index(op.f("ix_items_type"), table_name="items")
-    op.drop_index(op.f("ix_items_status"), table_name="items")
-    op.drop_index("ix_items_project_status", table_name="items")
-    op.drop_index(op.f("ix_items_project_id"), table_name="items")
-    op.drop_index(op.f("ix_items_priority"), table_name="items")
-    op.drop_index("ix_items_last_activity", table_name="items")
-    op.drop_index(op.f("ix_items_external_ref"), table_name="items")
-    op.drop_index("ix_items_due_date", table_name="items")
-    op.drop_index(op.f("ix_items_dept_id"), table_name="items")
-    op.drop_index(op.f("ix_items_deleted_at"), table_name="items")
-    op.drop_index("ix_items_assignee_status", table_name="items")
-    op.drop_index(op.f("ix_items_assignee_id"), table_name="items")
-    op.drop_table("items")
+    op.drop_index(op.f("ix_ledger_items_type"), table_name="ledger_items")
+    op.drop_index(op.f("ix_ledger_items_status"), table_name="ledger_items")
+    op.drop_index("ix_ledger_items_project_status", table_name="ledger_items")
+    op.drop_index(op.f("ix_ledger_items_project_id"), table_name="ledger_items")
+    op.drop_index(op.f("ix_ledger_items_priority"), table_name="ledger_items")
+    op.drop_index("ix_ledger_items_last_activity", table_name="ledger_items")
+    op.drop_index(op.f("ix_ledger_items_external_ref"), table_name="ledger_items")
+    op.drop_index("ix_ledger_items_due_date", table_name="ledger_items")
+    op.drop_index(op.f("ix_ledger_items_dept_id"), table_name="ledger_items")
+    op.drop_index(op.f("ix_ledger_items_deleted_at"), table_name="ledger_items")
+    op.drop_index("ix_ledger_items_assignee_status", table_name="ledger_items")
+    op.drop_index(op.f("ix_ledger_items_assignee_id"), table_name="ledger_items")
+    op.drop_table("ledger_items")
     op.drop_table("sys_user_role")
-    op.drop_index(op.f("ix_projects_name"), table_name="projects")
-    op.drop_index(op.f("ix_projects_dept_id"), table_name="projects")
-    op.drop_table("projects")
-    op.drop_index(op.f("ix_ai_call_log_user_id"), table_name="ai_call_log")
-    op.drop_index(op.f("ix_ai_call_log_usage_scene"), table_name="ai_call_log")
-    op.drop_index("ix_ai_call_log_upstream_request_id", table_name="ai_call_log")
-    op.drop_index("ix_ai_call_log_success_created", table_name="ai_call_log")
-    op.drop_index("ix_ai_call_log_requested_model_created", table_name="ai_call_log")
-    op.drop_index("ix_ai_call_log_request_attempt", table_name="ai_call_log")
-    op.drop_index("ix_ai_call_log_provider_created", table_name="ai_call_log")
-    op.drop_index("ix_ai_call_log_model_created", table_name="ai_call_log")
-    op.drop_index("ix_ai_call_log_created_at", table_name="ai_call_log")
-    op.drop_index(op.f("ix_ai_call_log_call_type"), table_name="ai_call_log")
-    op.drop_table("ai_call_log")
+    op.drop_index(op.f("ix_ledger_projects_name"), table_name="ledger_projects")
+    op.drop_index(op.f("ix_ledger_projects_dept_id"), table_name="ledger_projects")
+    op.drop_table("ledger_projects")
+    op.drop_index(op.f("ix_ai_call_logs_user_id"), table_name="ai_call_logs")
+    op.drop_index(op.f("ix_ai_call_logs_usage_scene"), table_name="ai_call_logs")
+    op.drop_index("ix_ai_call_logs_upstream_request_id", table_name="ai_call_logs")
+    op.drop_index("ix_ai_call_logs_success_created", table_name="ai_call_logs")
+    op.drop_index("ix_ai_call_logs_requested_model_created", table_name="ai_call_logs")
+    op.drop_index("ix_ai_call_logs_request_attempt", table_name="ai_call_logs")
+    op.drop_index("ix_ai_call_logs_provider_created", table_name="ai_call_logs")
+    op.drop_index("ix_ai_call_logs_model_created", table_name="ai_call_logs")
+    op.drop_index("ix_ai_call_logs_created_at", table_name="ai_call_logs")
+    op.drop_index(op.f("ix_ai_call_logs_call_type"), table_name="ai_call_logs")
+    op.drop_table("ai_call_logs")
     op.drop_index(op.f("ix_sys_user_username"), table_name="sys_user")
     op.drop_index(op.f("ix_sys_user_dept_id"), table_name="sys_user")
     op.drop_table("sys_user")
     op.drop_table("sys_role_menu")
     op.drop_table("sys_role_dept")
-    op.drop_index(op.f("ix_tags_name"), table_name="tags")
-    op.drop_table("tags")
+    op.drop_index(op.f("ix_ledger_tags_name"), table_name="ledger_tags")
+    op.drop_table("ledger_tags")
     op.drop_index(op.f("ix_sys_role_status"), table_name="sys_role")
     op.drop_index(op.f("ix_sys_role_role_key"), table_name="sys_role")
     op.drop_table("sys_role")
@@ -1202,11 +1202,11 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_sys_dept_parent_id"), table_name="sys_dept")
     op.drop_table("sys_dept")
     op.drop_index(
-        "uq_ai_provider_role_fallback", table_name="ai_provider", postgresql_where=sa.text("role = 'fallback'")
+        "uq_ai_providers_role_fallback", table_name="ai_providers", postgresql_where=sa.text("role = 'fallback'")
     )
-    op.drop_index("uq_ai_provider_role_default", table_name="ai_provider", postgresql_where=sa.text("role = 'default'"))
-    op.drop_index(op.f("ix_ai_provider_role"), table_name="ai_provider")
-    op.drop_index(op.f("ix_ai_provider_name"), table_name="ai_provider")
-    op.drop_index(op.f("ix_ai_provider_is_active"), table_name="ai_provider")
-    op.drop_table("ai_provider")
+    op.drop_index("uq_ai_providers_role_default", table_name="ai_providers", postgresql_where=sa.text("role = 'default'"))
+    op.drop_index(op.f("ix_ai_providers_role"), table_name="ai_providers")
+    op.drop_index(op.f("ix_ai_providers_name"), table_name="ai_providers")
+    op.drop_index(op.f("ix_ai_providers_is_active"), table_name="ai_providers")
+    op.drop_table("ai_providers")
     # ### end Alembic commands ###

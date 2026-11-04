@@ -30,7 +30,6 @@ cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub �
 uv sync                           # 安装依赖（含 dev 组的 pytest / ruff）
 uv run alembic upgrade head       # 建表并写入部门、角色、用户、菜单等初始化数据
 uv run python -m app.bootstrap    # 幂等兜底：初始化账号不存在时才创建
-uv run python -m app.seed         # 可选：写入 4 条演示记录
 ```
 
 日常启动，每次就这一条：
@@ -68,7 +67,6 @@ backend/
 │  ├─ db/               base（Base、TimestampMixin、utcnow）/ session（引擎与会话）
 │  ├─ workers/          后台任务，目前是周期报表落盘
 │  ├─ bootstrap.py      初始化账号缺失时的幂等兜底
-│  ├─ seed.py           演示数据初始化，可重复执行
 │  └─ weekly_report.py  周报命令行入口
 ├─ alembic/             迁移脚本；versions/ 由 autogenerate 产出，不参与 ruff 检查
 ├─ tests/               pytest；直连 PostgreSQL 的独立测试库 tracehub_test

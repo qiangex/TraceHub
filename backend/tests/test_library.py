@@ -11,10 +11,10 @@ from app.core.config import settings
 from app.core.security import hash_password
 from app.models import (
     Dept,
+    LibraryChunk,
     LibraryDocument,
-    LibraryDocumentChunk,
-    LibraryDocumentVersion,
-    LibraryProcessingJob,
+    LibraryJob,
+    LibraryVersion,
     Menu,
     Role,
     User,
@@ -867,7 +867,7 @@ def test_similarity_candidates_are_limited_to_the_same_department(
     )
     db_session.add(document)
     db_session.flush()
-    version = LibraryDocumentVersion(
+    version = LibraryVersion(
         document_id=document.id,
         version_no=1,
         original_filename="隔离候选.md",
@@ -883,7 +883,7 @@ def test_similarity_candidates_are_limited_to_the_same_department(
     db_session.add(version)
     db_session.flush()
     db_session.add(
-        LibraryDocumentChunk(
+        LibraryChunk(
             version_id=version.id,
             seq=0,
             content="# 隔离候选\n\n权限校验失败时保留原始错误码。",
@@ -956,7 +956,7 @@ def test_pgvector_semantic_search_returns_scalar_distance(
     )
     db_session.add(document)
     db_session.flush()
-    version = LibraryDocumentVersion(
+    version = LibraryVersion(
         document_id=document.id,
         version_no=1,
         original_filename="semantic.md",
@@ -973,7 +973,7 @@ def test_pgvector_semantic_search_returns_scalar_distance(
     db_session.flush()
     embedding = [1.0] + [0.0] * 511
     db_session.add(
-        LibraryDocumentChunk(
+        LibraryChunk(
             version_id=version.id,
             seq=0,
             content="权限校验失败时应保留原始错误码。",
@@ -1012,7 +1012,7 @@ def test_semantic_search_drops_unrelated_nearest_vectors(
     )
     db_session.add(document)
     db_session.flush()
-    version = LibraryDocumentVersion(
+    version = LibraryVersion(
         document_id=document.id,
         version_no=1,
         original_filename="semantic.md",
@@ -1028,7 +1028,7 @@ def test_semantic_search_drops_unrelated_nearest_vectors(
     db_session.add(version)
     db_session.flush()
     db_session.add(
-        LibraryDocumentChunk(
+        LibraryChunk(
             version_id=version.id,
             seq=0,
             content="权限校验失败时应保留原始错误码。",
@@ -1134,7 +1134,7 @@ def test_unknown_ocr_engine_degrades_to_readable_warning(monkeypatch):
 
 def test_worker_heartbeat_renews_lease_only_for_owner(db_session, monkeypatch):
     monkeypatch.setattr(settings, "library_worker_lease_seconds", 600)
-    job = LibraryProcessingJob(
+    job = LibraryJob(
         kind="ingest",
         status="running",
         attempts=1,

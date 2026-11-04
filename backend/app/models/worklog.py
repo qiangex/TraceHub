@@ -19,18 +19,18 @@ from app.models.enums import WorklogKind
 
 
 class Worklog(Base, TimestampMixin):
-    __tablename__ = "worklogs"
+    __tablename__ = "ledger_worklogs"
     __table_args__ = (
-        Index("ix_worklogs_user_date", "user_id", "work_date"),
-        Index("ix_worklogs_work_date", "work_date"),
+        Index("ix_ledger_worklogs_user_date", "user_id", "work_date"),
+        Index("ix_ledger_worklogs_work_date", "work_date"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     item_id: Mapped[int | None] = mapped_column(
-        ForeignKey("items.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ledger_items.id", ondelete="SET NULL"), nullable=True, index=True
     )
     project_id: Mapped[int | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ledger_projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
     dept_id: Mapped[int] = mapped_column(
         ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True

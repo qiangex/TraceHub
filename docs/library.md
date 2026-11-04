@@ -46,14 +46,14 @@ API 和 Worker 共享同一份文件卷，但使用不同的运行环境。Libre
 | 模型 | 作用 |
 | --- | --- |
 | `library_documents` | 逻辑资料：标题、项目、类型、上传人、当前版本、回收站状态 |
-| `library_document_versions` | 不可变文件版本：V1/V2、原文件、SHA-256、预览/OCR/索引状态 |
-| `library_document_chunks` | 可检索分块：正文、页码/工作表行/章节、OCR 标记、向量 |
-| `library_upload_drafts` | 上传暂存：处理中、待确认、重复、已归档、失败 |
-| `library_processing_jobs` | PostgreSQL 任务队列：租约、心跳、重试、错误 |
-| `library_document_item_links` | 台账依据：固定 `version_id`、关系类型、定位和引用 |
-| `library_document_events` | 资料审计流水：归并、拆分、删除、恢复、重新处理 |
-| `document_import_tasks` | 导入任务：批次、来源资料/版本快照、状态、持久化草稿、失败原因和生成数量 |
-| `document_import_task_items` | 任务生成的记录快照：记录编号、标题和关联记录 ID |
+| `library_versions` | 不可变文件版本：V1/V2、原文件、SHA-256、预览/OCR/索引状态 |
+| `library_chunks` | 可检索分块：正文、页码/工作表行/章节、OCR 标记、向量 |
+| `library_drafts` | 上传暂存：处理中、待确认、重复、已归档、失败 |
+| `library_jobs` | PostgreSQL 任务队列：租约、心跳、重试、错误 |
+| `library_item_links` | 台账依据：固定 `version_id`、关系类型、定位和引用 |
+| `library_events` | 资料审计流水：归并、拆分、删除、恢复、重新处理 |
+| `library_import_tasks` | 导入任务：批次、来源资料/版本快照、状态、持久化草稿、失败原因和生成数量 |
+| `library_import_items` | 任务生成的记录快照：记录编号、标题和关联记录 ID |
 
 文件本身存 `STORAGE_DIR/library/<document_id>/v<version>/...`，数据库保存元数据和路径，不用大字段存二进制。
 
@@ -104,7 +104,7 @@ processing
 
 ## 五、证据链
 
-`library_document_item_links.version_id` 是固定的版本外键，不使用可变的当前版本指针。
+`library_item_links.version_id` 是固定的版本外键，不使用可变的当前版本指针。
 
 关系类型：
 
@@ -124,7 +124,7 @@ processing
 导入台账时，用户在「记录管理 → 导入任务」选择一个或多个已处理完成的 `version_id`。
 每份资料创建一条独立任务并进入同一个 PostgreSQL 队列；解析完成后草稿保存在任务表里，
 关闭页面、刷新或稍后回来都能继续核对。确认入库后生成记录、附件和可选工时，并写入
-`library_document_item_links.relation_type=source`；任务历史不会被删除，生成记录被彻底删除后仍保留快照。
+`library_item_links.relation_type=source`；任务历史不会被删除，生成记录被彻底删除后仍保留快照。
 
 ## 六、预览与 OCR
 

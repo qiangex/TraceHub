@@ -10,21 +10,21 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import SessionLocal
-from app.models import LibraryProcessingJob
+from app.models import LibraryJob
 from app.services import import_tasks, library_service
 
 logger = logging.getLogger(__name__)
 
 
-def claim_job(db: Session, worker_id: str) -> LibraryProcessingJob | None:
+def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
     now = datetime.now(UTC).replace(tzinfo=None)
     recovered = db.execute(
-        update(LibraryProcessingJob)
+        update(LibraryJob)
         .where(
-            LibraryProcessingJob.status == "running",
-            LibraryProcessingJob.lease_until.is_not(None),
-            LibraryProcessingJob.lease_until < now,
-            LibraryProcessingJob.attempts < LibraryProcessingJob.max_attempts,
+            LibraryJob.status == "running",
+            LibraryJob.lease_until.is_not(None),
+            LibraryJob.lease_until < now,
+            LibraryJob.attempts < LibraryJob.max_attempts,
         )
         .values(status="queued", locked_by=None, lease_until=None, available_at=now)
     )
@@ -33,13 +33,13 @@ def claim_job(db: Session, worker_id: str) -> LibraryProcessingJob | None:
         logger.warning("重新入队 %s 个租约过期的资料任务", recovered.rowcount)
 
     job = db.execute(
-        select(LibraryProcessingJob)
+        select(LibraryJob)
         .where(
-            LibraryProcessingJob.status == "queued",
-            LibraryProcessingJob.available_at <= now,
-            LibraryProcessingJob.attempts < LibraryProcessingJob.max_attempts,
+            LibraryJob.status == "queued",
+            LibraryJob.available_at <= now,
+            LibraryJob.attempts < LibraryJob.max_attempts,
         )
-        .order_by(LibraryProcessingJob.available_at, LibraryProcessingJob.id)
+        .order_by(LibraryJob.available_at, LibraryJob.id)
         .with_for_update(skip_locked=True)
         .limit(1)
     ).scalar_one_or_none()
@@ -56,7 +56,7 @@ def claim_job(db: Session, worker_id: str) -> LibraryProcessingJob | None:
     return job
 
 
-def run_job(db: Session, job: LibraryProcessingJob) -> None:
+def run_job(db: Session, job: LibraryJob) -> None:
     started = time.monotonic()
     stop_heartbeat = threading.Event()
     heartbeat = threading.Thread(
@@ -86,7 +86,7 @@ def run_job(db: Session, job: LibraryProcessingJob) -> None:
             time.monotonic() - started,
         )
         db.rollback()
-        failed = db.get(LibraryProcessingJob, job.id)
+        failed = db.get(LibraryJob, job.id)
         if failed is not None:
             failed.last_error = str(exc)[:4000]
             failed.locked_by = None
@@ -106,7 +106,7 @@ def run_job(db: Session, job: LibraryProcessingJob) -> None:
         stop_heartbeat.set()
         heartbeat.join(timeout=5)
 
-    finished = db.get(LibraryProcessingJob, job.id)
+    finished = db.get(LibraryJob, job.id)
     if finished is not None:
         finished.status = "done"
         finished.finished_at = datetime.now(UTC).replace(tzinfo=None)
@@ -140,11 +140,11 @@ def _renew_lease(db: Session, job_id: int, worker_id: str) -> bool:
         return False
     now = datetime.now(UTC).replace(tzinfo=None)
     result = db.execute(
-        update(LibraryProcessingJob)
+        update(LibraryJob)
         .where(
-            LibraryProcessingJob.id == job_id,
-            LibraryProcessingJob.status == "running",
-            LibraryProcessingJob.locked_by == worker_id,
+            LibraryJob.id == job_id,
+            LibraryJob.status == "running",
+            LibraryJob.locked_by == worker_id,
         )
         .values(lease_until=now + timedelta(seconds=settings.library_worker_lease_seconds))
     )

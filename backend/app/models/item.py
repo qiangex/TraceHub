@@ -24,29 +24,34 @@ from app.db.base import Base, TimestampMixin, utcnow
 from app.models.enums import ItemStatus, ItemType, Priority
 
 item_tags = Table(
-    "item_tags",
+    "ledger_item_tags",
     Base.metadata,
-    Column("item_id", ForeignKey("items.id", ondelete="CASCADE"), primary_key=True),
-    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+    Column("item_id", ForeignKey("ledger_items.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("ledger_tags.id", ondelete="CASCADE"), primary_key=True),
 )
 
 
 class Item(Base, TimestampMixin):
-    __tablename__ = "items"
+    __tablename__ = "ledger_items"
     __table_args__ = (
-        Index("ix_items_project_status", "project_id", "status"),
-        Index("ix_items_assignee_status", "assignee_id", "status"),
-        Index("ix_items_due_date", "due_date"),
-        Index("ix_items_last_activity", "last_activity_at"),
-        Index("ix_items_title_trgm", "title", postgresql_using="gin", postgresql_ops={"title": "gin_trgm_ops"}),
+        Index("ix_ledger_items_project_status", "project_id", "status"),
+        Index("ix_ledger_items_assignee_status", "assignee_id", "status"),
+        Index("ix_ledger_items_due_date", "due_date"),
+        Index("ix_ledger_items_last_activity", "last_activity_at"),
         Index(
-            "ix_items_description_trgm",
+            "ix_ledger_items_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_ledger_items_description_trgm",
             "description",
             postgresql_using="gin",
             postgresql_ops={"description": "gin_trgm_ops"},
         ),
         Index(
-            "ix_items_raw_text_trgm",
+            "ix_ledger_items_raw_text_trgm",
             "raw_text",
             postgresql_using="gin",
             postgresql_ops={"raw_text": "gin_trgm_ops"},
@@ -59,7 +64,7 @@ class Item(Base, TimestampMixin):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     project_id: Mapped[int | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ledger_projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
     dept_id: Mapped[int] = mapped_column(
         ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True

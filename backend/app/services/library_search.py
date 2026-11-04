@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.core.data_scope import DataScope, apply_library_scope
-from app.models import LibraryDocument, LibraryDocumentChunk, LibraryDocumentVersion
+from app.models import LibraryChunk, LibraryDocument, LibraryVersion
 from app.models.library import VectorType
 from app.services import library_embeddings
 
@@ -15,7 +15,7 @@ from app.services import library_embeddings
 @dataclass
 class DocumentHitData:
     document: LibraryDocument
-    version: LibraryDocumentVersion
+    version: LibraryVersion
     snippet: str | None
     locator: dict | None
     match_type: str
@@ -128,25 +128,25 @@ def _lexical_hits(
         )
 
     filename_stmt = apply_library_scope(
-        select(LibraryDocumentVersion, LibraryDocument)
-        .join(LibraryDocument, LibraryDocumentVersion.document_id == LibraryDocument.id)
+        select(LibraryVersion, LibraryDocument)
+        .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
         .where(
             LibraryDocument.deleted_at.is_(None),
-            LibraryDocumentVersion.original_filename.ilike(pattern),
+            LibraryVersion.original_filename.ilike(pattern),
         )
-        .order_by(LibraryDocumentVersion.created_at.desc(), LibraryDocumentVersion.version_no.desc())
+        .order_by(LibraryVersion.created_at.desc(), LibraryVersion.version_no.desc())
         .limit(limit),
         data_scope,
     )
     if not include_history:
-        filename_stmt = filename_stmt.where(LibraryDocument.current_version_id == LibraryDocumentVersion.id)
+        filename_stmt = filename_stmt.where(LibraryDocument.current_version_id == LibraryVersion.id)
     filename_stmt = _apply_filters(
         filename_stmt,
         project_id=project_id,
         category=category,
         extension=extension,
         uploader_id=uploader_id,
-        version_extension=LibraryDocumentVersion.extension,
+        version_extension=LibraryVersion.extension,
     )
     for version, document in db.execute(filename_stmt).all():
         hits.append(
@@ -161,26 +161,26 @@ def _lexical_hits(
         )
 
     content_stmt = apply_library_scope(
-        select(LibraryDocumentChunk, LibraryDocumentVersion, LibraryDocument)
-        .join(LibraryDocumentVersion, LibraryDocumentChunk.version_id == LibraryDocumentVersion.id)
-        .join(LibraryDocument, LibraryDocumentVersion.document_id == LibraryDocument.id)
+        select(LibraryChunk, LibraryVersion, LibraryDocument)
+        .join(LibraryVersion, LibraryChunk.version_id == LibraryVersion.id)
+        .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
         .where(
             LibraryDocument.deleted_at.is_(None),
-            LibraryDocumentChunk.content.ilike(pattern),
+            LibraryChunk.content.ilike(pattern),
         )
-        .order_by(LibraryDocumentVersion.created_at.desc(), LibraryDocumentChunk.seq.asc())
+        .order_by(LibraryVersion.created_at.desc(), LibraryChunk.seq.asc())
         .limit(limit),
         data_scope,
     )
     if not include_history:
-        content_stmt = content_stmt.where(LibraryDocument.current_version_id == LibraryDocumentVersion.id)
+        content_stmt = content_stmt.where(LibraryDocument.current_version_id == LibraryVersion.id)
     content_stmt = _apply_filters(
         content_stmt,
         project_id=project_id,
         category=category,
         extension=extension,
         uploader_id=uploader_id,
-        version_extension=LibraryDocumentVersion.extension,
+        version_extension=LibraryVersion.extension,
     )
     for chunk, version, document in db.execute(content_stmt).all():
         hits.append(
@@ -212,7 +212,7 @@ def _semantic_hits(
     if not vector:
         return []
     distance = cast(
-        LibraryDocumentChunk.embedding.op("<=>")(
+        LibraryChunk.embedding.op("<=>")(
             bindparam(
                 "query_embedding",
                 value=vector,
@@ -222,26 +222,26 @@ def _semantic_hits(
         Float,
     ).label("distance")
     stmt = apply_library_scope(
-        select(LibraryDocumentChunk, LibraryDocumentVersion, LibraryDocument, distance)
-        .join(LibraryDocumentVersion, LibraryDocumentChunk.version_id == LibraryDocumentVersion.id)
-        .join(LibraryDocument, LibraryDocumentVersion.document_id == LibraryDocument.id)
+        select(LibraryChunk, LibraryVersion, LibraryDocument, distance)
+        .join(LibraryVersion, LibraryChunk.version_id == LibraryVersion.id)
+        .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
         .where(
             LibraryDocument.deleted_at.is_(None),
-            LibraryDocumentChunk.embedding.is_not(None),
+            LibraryChunk.embedding.is_not(None),
         )
         .order_by(distance)
         .limit(limit),
         data_scope,
     )
     if not include_history:
-        stmt = stmt.where(LibraryDocument.current_version_id == LibraryDocumentVersion.id)
+        stmt = stmt.where(LibraryDocument.current_version_id == LibraryVersion.id)
     stmt = _apply_filters(
         stmt,
         project_id=project_id,
         category=category,
         extension=extension,
         uploader_id=uploader_id,
-        version_extension=LibraryDocumentVersion.extension,
+        version_extension=LibraryVersion.extension,
     )
     hits: list[DocumentHitData] = []
     for chunk, version, document, value in db.execute(stmt).all():
@@ -280,7 +280,7 @@ def _apply_filters(
             normalized = f".{normalized}"
         if version_extension is None:
             stmt = stmt.where(
-                LibraryDocument.current_version.has(LibraryDocumentVersion.extension == normalized)
+                LibraryDocument.current_version.has(LibraryVersion.extension == normalized)
             )
         else:
             stmt = stmt.where(version_extension == normalized)

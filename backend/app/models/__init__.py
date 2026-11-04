@@ -13,16 +13,16 @@ from app.models.enums import (
     Priority,
     WorklogKind,
 )
-from app.models.import_task import DocumentImportTask, DocumentImportTaskItem
+from app.models.import_task import LibraryImportItem, LibraryImportTask
 from app.models.item import Item, item_tags
 from app.models.library import (
+    LibraryChunk,
     LibraryDocument,
-    LibraryDocumentChunk,
-    LibraryDocumentEvent,
-    LibraryDocumentVersion,
+    LibraryDraft,
+    LibraryEvent,
     LibraryItemLink,
-    LibraryProcessingJob,
-    LibraryUploadDraft,
+    LibraryJob,
+    LibraryVersion,
 )
 from app.models.menu import Menu
 from app.models.project import Project
@@ -38,18 +38,18 @@ __all__ = [
     "Attachment",
     "DataScope",
     "Dept",
-    "DocumentImportTask",
-    "DocumentImportTaskItem",
     "Item",
     "ItemStatus",
     "ItemType",
+    "LibraryChunk",
     "LibraryDocument",
-    "LibraryDocumentChunk",
-    "LibraryDocumentEvent",
-    "LibraryDocumentVersion",
+    "LibraryDraft",
+    "LibraryEvent",
+    "LibraryImportItem",
+    "LibraryImportTask",
     "LibraryItemLink",
-    "LibraryProcessingJob",
-    "LibraryUploadDraft",
+    "LibraryJob",
+    "LibraryVersion",
     "LogKind",
     "Menu",
     "MenuType",

@@ -7,10 +7,12 @@ from app.db.base import Base, TimestampMixin
 
 
 class Attachment(Base, TimestampMixin):
-    __tablename__ = "attachments"
+    __tablename__ = "ledger_attachments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=False, index=True)
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("ledger_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     uploader_id: Mapped[int | None] = mapped_column(ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)

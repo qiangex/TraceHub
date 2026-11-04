@@ -141,27 +141,29 @@ frontend/src/views/records/imports/
 | 估点（计划人天） | 这件事预期要花多少 | 需求文档的 `【4天】`、工作量评估表的「工作量（人天）」 |
 | 实际报工 | 真正花了多少 | 问题记录里的 `【报3天工时】`、日常报工 |
 
-估点存在记录上（`items.estimated_days`），实际报工是独立表（`worklogs`）。
+估点存在记录上（`ledger_items.estimated_days`），实际报工是独立表（`ledger_worklogs`）。
 记录详情页把两个数并排显示、给出差额。**不做「估点偏差」汇总报表** ——
 这块定位是纯统计（报了多少、给谁报），估算准不准不在这里出报表。
 
 ### 3.2 数据模型
 
 ```
-items      + estimated_days  Numeric(6,2)   # 估点，可空
-worklogs   id / item_id → items（可空） / project_id → projects（可空） / user_id → users
-           work_date         报工归属日期（决定落在哪个月）
-           days              Numeric(6,2)，人天，支持 0.5
-           kind              actual 实际报工 / adjust 事后调整
-           title             工时标题，不关联记录时的主要展示字段
-           content           工作内容明细，不传时与标题相同
-           note              这段时间做了什么
+ledger_items     estimated_days  Numeric(6,2)   # 估点，可空
+ledger_worklogs  item_id         → ledger_items（可空）
+                 project_id      → ledger_projects（可空）
+                 user_id         → sys_user
+                 work_date       报工归属日期（决定落在哪个月）
+                 days            Numeric(6,2)，人天，支持 0.5
+                 kind            actual 实际报工 / adjust 事后调整
+                 title           工时标题，不关联记录时的主要展示字段
+                 content         工作内容明细，不传时与标题相同
+                 note            这段时间做了什么
 ```
 
 **为什么是独立表不是记录上的一个字段**：同一件事会跨月、分批上报，上报又必须按月落账，
-所以每次报工都要能落到具体日期上。`update_logs` 不能复用 —— 那是时间线文本，不承担数量语义。
+所以每次报工都要能落到具体日期上。`ledger_update_logs` 不能复用 —— 那是时间线文本，不承担数量语义。
 
-迁移：`alembic/versions/0001_initial_schema.py`。
+迁移：`alembic/versions/0001_initial_schema.py`（表名已按域前缀规范，当前仅保留这一版基线）。
 
 ### 3.3 接口
 

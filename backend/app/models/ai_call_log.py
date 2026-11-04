@@ -11,19 +11,19 @@ from app.db.base import Base, TimestampMixin
 class AiCallLog(Base, TimestampMixin):
     """一次模型请求尝试；同一业务请求切换备用模型时共享 request_id。"""
 
-    __tablename__ = "ai_call_log"
+    __tablename__ = "ai_call_logs"
     __table_args__ = (
-        Index("ix_ai_call_log_created_at", "created_at"),
-        Index("ix_ai_call_log_provider_created", "provider_id", "created_at"),
-        Index("ix_ai_call_log_model_created", "model", "created_at"),
-        Index("ix_ai_call_log_requested_model_created", "requested_model", "created_at"),
-        Index("ix_ai_call_log_success_created", "success", "created_at"),
-        Index("ix_ai_call_log_request_attempt", "request_id", "attempt"),
-        Index("ix_ai_call_log_upstream_request_id", "upstream_request_id"),
+        Index("ix_ai_call_logs_created_at", "created_at"),
+        Index("ix_ai_call_logs_provider_created", "provider_id", "created_at"),
+        Index("ix_ai_call_logs_model_created", "model", "created_at"),
+        Index("ix_ai_call_logs_requested_model_created", "requested_model", "created_at"),
+        Index("ix_ai_call_logs_success_created", "success", "created_at"),
+        Index("ix_ai_call_logs_request_attempt", "request_id", "attempt"),
+        Index("ix_ai_call_logs_upstream_request_id", "upstream_request_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    # request_id 的单列索引是多余的：ix_ai_call_log_request_attempt 已以它作为前导列。
+    # request_id 的单列索引是多余的：ix_ai_call_logs_request_attempt 已以它作为前导列。
     request_id: Mapped[str] = mapped_column(String(40), nullable=False)
     attempt: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     user_id: Mapped[int | None] = mapped_column(
@@ -31,7 +31,7 @@ class AiCallLog(Base, TimestampMixin):
     )
     usage_scene: Mapped[str] = mapped_column(String(64), default="general", nullable=False, index=True)
     provider_id: Mapped[int | None] = mapped_column(
-        ForeignKey("ai_provider.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("ai_providers.id", ondelete="SET NULL"), nullable=True
     )
     provider_name: Mapped[str] = mapped_column(String(128), nullable=False)
     requested_model: Mapped[str] = mapped_column(String(200), default="", server_default="", nullable=False)

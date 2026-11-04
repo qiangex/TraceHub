@@ -138,22 +138,22 @@
 ## 五、数据模型（简版）
 
 ```
-project      项目     名称、负责人、状态
-item         记录     类型、标题、描述、项目、来源、原文、
-                      负责人、状态、优先级、计划完成、完成时间
-update_log   跟进记录  属于某条 item，谁在什么时候说了什么
-worklog      报工      谁在哪天做了什么、报了多少人天；可关联 item 和 project
-tag         标签
-item_tag    记录与标签的关联
-attachment  附件
-library_document        逻辑资料  标题、项目、类型、上传人、当前版本、状态
-library_document_version 资料版本  V1/V2、原文件、校验和、预览/OCR/索引状态
-library_document_chunk   检索分块  页码/工作表行/章节、OCR 标记、向量
-library_item_link        台账依据  固定引用 version_id + 关系类型
-library_upload_draft     上传暂存  处理中、待确认、重复、已归档或失败
-document_import_tasks      导入任务  批次、来源版本快照、状态、草稿、失败原因和生成数量
-document_import_task_items 生成记录快照  任务与实际记录/编号的留档关系
-user        成员
+ledger_projects           项目     名称、负责人、状态
+ledger_items              记录     类型、标题、描述、项目、来源、原文、
+                                   负责人、状态、优先级、计划完成、完成时间
+ledger_update_logs        跟进记录  属于某条 item，谁在什么时候说了什么
+ledger_worklogs           报工      谁在哪天做了什么、报了多少人天；可关联 item 和 project
+ledger_tags               标签
+ledger_item_tags          记录与标签的关联
+ledger_attachments        附件
+library_documents         逻辑资料  标题、项目、类型、上传人、当前版本、状态
+library_versions          资料版本  V1/V2、原文件、校验和、预览/OCR/索引状态
+library_chunks            检索分块  页码/工作表行/章节、OCR 标记、向量
+library_item_links        台账依据  固定引用 version_id + 关系类型
+library_drafts            上传暂存  处理中、待确认、重复、已归档或失败
+library_import_tasks      导入任务  批次、来源版本快照、状态、草稿、失败原因和生成数量
+library_import_items      生成记录快照  任务与实际记录/编号的留档关系
+sys_user                  成员
 ```
 
 就这些。不需要工作流引擎、不需要自定义字段、不需要多租户。

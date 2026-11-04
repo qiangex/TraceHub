@@ -28,13 +28,13 @@ IMPORT_TASK_STATUS_LABELS = {
 }
 
 
-class DocumentImportTask(Base, TimestampMixin):
+class LibraryImportTask(Base, TimestampMixin):
     """一次「从资料版本导入台账」的完整任务记录。"""
 
-    __tablename__ = "document_import_tasks"
+    __tablename__ = "library_import_tasks"
     __table_args__ = (
-        Index("ix_document_import_tasks_batch", "batch_id", "created_at"),
-        Index("ix_document_import_tasks_status_created", "status", "created_at"),
+        Index("ix_library_import_tasks_batch", "batch_id", "created_at"),
+        Index("ix_library_import_tasks_status_created", "status", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -46,7 +46,7 @@ class DocumentImportTask(Base, TimestampMixin):
         ForeignKey("library_documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     version_id: Mapped[int | None] = mapped_column(
-        ForeignKey("library_document_versions.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("library_versions.id", ondelete="SET NULL"), nullable=True, index=True
     )
     document_title: Mapped[str] = mapped_column(String(255), nullable=False)
     version_no: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -61,7 +61,7 @@ class DocumentImportTask(Base, TimestampMixin):
     parse_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
     create_worklogs: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     project_id: Mapped[int | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ledger_projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
     assignee_id: Mapped[int | None] = mapped_column(
         ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True
@@ -85,11 +85,11 @@ class DocumentImportTask(Base, TimestampMixin):
     assignee = relationship("User", foreign_keys=[assignee_id], lazy="joined")
     requester = relationship("User", foreign_keys=[requested_by], lazy="joined")
     generated_items = relationship(
-        "DocumentImportTaskItem",
+        "LibraryImportItem",
         back_populates="task",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="DocumentImportTaskItem.id",
+        order_by="LibraryImportItem.id",
     )
 
     @property
@@ -101,21 +101,21 @@ class DocumentImportTask(Base, TimestampMixin):
         return len(self.warnings or [])
 
 
-class DocumentImportTaskItem(Base):
+class LibraryImportItem(Base):
     """任务生成的记录快照；记录被彻底删除后仍保留任务历史。"""
 
-    __tablename__ = "document_import_task_items"
-    __table_args__ = (UniqueConstraint("task_id", "item_id", name="uq_import_task_item"),)
+    __tablename__ = "library_import_items"
+    __table_args__ = (UniqueConstraint("task_id", "item_id", name="uq_library_import_item"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     task_id: Mapped[int] = mapped_column(
-        ForeignKey("document_import_tasks.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("library_import_tasks.id", ondelete="CASCADE"), nullable=False, index=True
     )
     item_id: Mapped[int | None] = mapped_column(
-        ForeignKey("items.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ledger_items.id", ondelete="SET NULL"), nullable=True, index=True
     )
     item_code: Mapped[str] = mapped_column(String(32), nullable=False)
     item_title: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
-    task = relationship("DocumentImportTask", back_populates="generated_items")
+    task = relationship("LibraryImportTask", back_populates="generated_items")

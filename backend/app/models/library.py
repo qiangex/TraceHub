@@ -57,7 +57,7 @@ class LibraryDocument(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     project_id: Mapped[int | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ledger_projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
     dept_id: Mapped[int] = mapped_column(
         ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True
@@ -69,7 +69,7 @@ class LibraryDocument(Base, TimestampMixin):
     )
     current_version_id: Mapped[int | None] = mapped_column(
         ForeignKey(
-            "library_document_versions.id",
+            "library_versions.id",
             name="fk_library_documents_current_version",
             ondelete="SET NULL",
             use_alter=True,
@@ -83,18 +83,18 @@ class LibraryDocument(Base, TimestampMixin):
     dept = relationship("Dept", lazy="joined")
     uploader = relationship("User", lazy="joined")
     current_version = relationship(
-        "LibraryDocumentVersion",
+        "LibraryVersion",
         foreign_keys=[current_version_id],
         post_update=True,
         lazy="joined",
     )
     versions = relationship(
-        "LibraryDocumentVersion",
+        "LibraryVersion",
         back_populates="document",
-        foreign_keys="LibraryDocumentVersion.document_id",
+        foreign_keys="LibraryVersion.document_id",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="LibraryDocumentVersion.version_no.desc()",
+        order_by="LibraryVersion.version_no.desc()",
     )
     links = relationship(
         "LibraryItemLink",
@@ -103,11 +103,11 @@ class LibraryDocument(Base, TimestampMixin):
         passive_deletes=True,
     )
     events = relationship(
-        "LibraryDocumentEvent",
+        "LibraryEvent",
         back_populates="document",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="LibraryDocumentEvent.created_at.desc()",
+        order_by="LibraryEvent.created_at.desc()",
     )
 
     @property
@@ -123,10 +123,10 @@ class LibraryDocument(Base, TimestampMixin):
         return len(self.links)
 
 
-class LibraryDocumentVersion(Base, TimestampMixin):
+class LibraryVersion(Base, TimestampMixin):
     """资料的一个不可变文件版本。"""
 
-    __tablename__ = "library_document_versions"
+    __tablename__ = "library_versions"
     __table_args__ = (
         UniqueConstraint("document_id", "version_no", name="uq_library_version_no"),
         Index("ix_library_versions_doc_created", "document_id", "created_at"),
@@ -163,11 +163,11 @@ class LibraryDocumentVersion(Base, TimestampMixin):
     )
     uploader = relationship("User", lazy="joined")
     chunks = relationship(
-        "LibraryDocumentChunk",
+        "LibraryChunk",
         back_populates="version",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="LibraryDocumentChunk.seq",
+        order_by="LibraryChunk.seq",
     )
     links = relationship(
         "LibraryItemLink",
@@ -181,15 +181,15 @@ class LibraryDocumentVersion(Base, TimestampMixin):
         return len(self.links)
 
 
-class LibraryUploadDraft(Base, TimestampMixin):
+class LibraryDraft(Base, TimestampMixin):
     """上传暂存区：处理完成并判断版本关系后才正式归入资料。"""
 
-    __tablename__ = "library_upload_drafts"
+    __tablename__ = "library_drafts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     batch_id: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     project_id: Mapped[int | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ledger_projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
     dept_id: Mapped[int] = mapped_column(
         ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True
@@ -218,7 +218,7 @@ class LibraryUploadDraft(Base, TimestampMixin):
         ForeignKey("library_documents.id", ondelete="SET NULL"), nullable=True
     )
     resolved_version_id: Mapped[int | None] = mapped_column(
-        ForeignKey("library_document_versions.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("library_versions.id", ondelete="SET NULL"), nullable=True
     )
     match_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     match_reason: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -229,13 +229,13 @@ class LibraryUploadDraft(Base, TimestampMixin):
     uploader = relationship("User", lazy="joined")
     candidate_document = relationship("LibraryDocument", foreign_keys=[candidate_document_id], lazy="joined")
     resolved_document = relationship("LibraryDocument", foreign_keys=[resolved_document_id], lazy="joined")
-    resolved_version = relationship("LibraryDocumentVersion", foreign_keys=[resolved_version_id], lazy="joined")
+    resolved_version = relationship("LibraryVersion", foreign_keys=[resolved_version_id], lazy="joined")
 
 
-class LibraryDocumentChunk(Base):
+class LibraryChunk(Base):
     """可用于关键词或语义检索的文本块，定位信息随版本固定。"""
 
-    __tablename__ = "library_document_chunks"
+    __tablename__ = "library_chunks"
     __table_args__ = (
         UniqueConstraint("version_id", "seq", name="uq_library_chunk_seq"),
         Index("ix_library_chunks_version", "version_id"),
@@ -255,7 +255,7 @@ class LibraryDocumentChunk(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     version_id: Mapped[int] = mapped_column(
-        ForeignKey("library_document_versions.id", ondelete="CASCADE"), nullable=False
+        ForeignKey("library_versions.id", ondelete="CASCADE"), nullable=False
     )
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -268,13 +268,13 @@ class LibraryDocumentChunk(Base):
     embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(VectorType(512), nullable=True)
 
-    version = relationship("LibraryDocumentVersion", back_populates="chunks")
+    version = relationship("LibraryVersion", back_populates="chunks")
 
 
 class LibraryItemLink(Base, TimestampMixin):
     """记录与具体资料版本的引用关系。"""
 
-    __tablename__ = "library_document_item_links"
+    __tablename__ = "library_item_links"
     __table_args__ = (
         UniqueConstraint("version_id", "item_id", "relation_type", name="uq_library_item_link"),
         Index("ix_library_item_links_item", "item_id"),
@@ -285,10 +285,10 @@ class LibraryItemLink(Base, TimestampMixin):
         ForeignKey("library_documents.id", ondelete="CASCADE"), nullable=False, index=True
     )
     version_id: Mapped[int] = mapped_column(
-        ForeignKey("library_document_versions.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("library_versions.id", ondelete="CASCADE"), nullable=False, index=True
     )
     item_id: Mapped[int] = mapped_column(
-        ForeignKey("items.id", ondelete="CASCADE"), nullable=False
+        ForeignKey("ledger_items.id", ondelete="CASCADE"), nullable=False
     )
     relation_type: Mapped[str] = mapped_column(String(24), default="evidence", nullable=False)
     locator: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -299,15 +299,15 @@ class LibraryItemLink(Base, TimestampMixin):
     )
 
     document = relationship("LibraryDocument", back_populates="links")
-    version = relationship("LibraryDocumentVersion", back_populates="links")
+    version = relationship("LibraryVersion", back_populates="links")
     item = relationship("Item", back_populates="library_links")
     creator = relationship("User", lazy="joined")
 
 
-class LibraryProcessingJob(Base, TimestampMixin):
+class LibraryJob(Base, TimestampMixin):
     """PostgreSQL 任务队列；SKIP LOCKED 领取，租约超时后可重新处理。"""
 
-    __tablename__ = "library_processing_jobs"
+    __tablename__ = "library_jobs"
     __table_args__ = (
         Index("ix_library_jobs_ready", "status", "available_at"),
         Index("ix_library_jobs_lease", "status", "lease_until"),
@@ -317,10 +317,10 @@ class LibraryProcessingJob(Base, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
     draft_id: Mapped[int | None] = mapped_column(
-        ForeignKey("library_upload_drafts.id", ondelete="CASCADE"), nullable=True, index=True
+        ForeignKey("library_drafts.id", ondelete="CASCADE"), nullable=True, index=True
     )
     version_id: Mapped[int | None] = mapped_column(
-        ForeignKey("library_document_versions.id", ondelete="CASCADE"), nullable=True, index=True
+        ForeignKey("library_versions.id", ondelete="CASCADE"), nullable=True, index=True
     )
     payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -333,10 +333,10 @@ class LibraryProcessingJob(Base, TimestampMixin):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class LibraryDocumentEvent(Base):
+class LibraryEvent(Base):
     """资料库审计流水，记录自动归并、拆分、删除和重新索引等动作。"""
 
-    __tablename__ = "library_document_events"
+    __tablename__ = "library_events"
     __table_args__ = (Index("ix_library_events_document", "document_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -344,7 +344,7 @@ class LibraryDocumentEvent(Base):
         ForeignKey("library_documents.id", ondelete="CASCADE"), nullable=False
     )
     version_id: Mapped[int | None] = mapped_column(
-        ForeignKey("library_document_versions.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("library_versions.id", ondelete="SET NULL"), nullable=True
     )
     actor_id: Mapped[int | None] = mapped_column(
         ForeignKey("sys_user.id", ondelete="SET NULL"), nullable=True
@@ -355,5 +355,5 @@ class LibraryDocumentEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
     actor = relationship("User", lazy="joined")
-    version = relationship("LibraryDocumentVersion", lazy="joined")
+    version = relationship("LibraryVersion", lazy="joined")
     document = relationship("LibraryDocument", back_populates="events")

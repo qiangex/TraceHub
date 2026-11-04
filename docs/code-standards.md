@@ -368,7 +368,7 @@ backend/app/
 ├─ core/        config / deps（依赖与权限）/ security / time
 ├─ db/          base（Base、TimestampMixin、utcnow）/ session
 ├─ workers/     后台任务
-└─ main.py      FastAPI 入口；另含 bootstrap.py、seed.py、weekly_report.py 可执行模块
+└─ main.py      FastAPI 入口；另含 bootstrap.py、weekly_report.py 可执行模块
 ```
 
 调用方向：`api → service → model`，`schemas` 双向用。
@@ -410,6 +410,12 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 - 时间戳统一继承 `TimestampMixin`，不要各表自己写 `created_at`。
 - JSON 字段用 `sqlalchemy.dialects.postgresql.JSONB`（项目只有 PostgreSQL 一个方言）。
 - 外键删除行为显式声明（`ondelete="SET NULL"` / `"CASCADE"`）。
+- **表名统一用 `<域前缀>_<实体>[_<限定词>]`**，2–3 段、最多 24 个字符；域前缀固定为
+  `sys_` / `ledger_` / `library_` / `ai_`，不要新增无前缀的单词表。
+- `sys_*` 沿用系统域的单数习惯；其他域用复数实体，例如 `ledger_items`、`library_versions`。
+  域内已经隐含的上下文不要重复，例如资料库用 `library_versions`，不写 `library_document_versions`。
+- ORM 类名用**单数 PascalCase**，域前缀不必搬进类名：核心实体保持 `Item` / `Project` / `User`；
+  同一域内需要消歧时才带域前缀，例如 `LibraryDocument` / `LibraryVersion` / `LibraryImportTask`。
 
 ### 7.4 迁移
 

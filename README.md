@@ -64,17 +64,17 @@ make web     # 起前端 http://localhost:9527
 make library-worker  # 可选：关掉内联处理后，单独消费资料转换 / OCR / 向量任务
 ```
 
-首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 初始化部门/角色/账号 + 写入演示数据）。
+首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 初始化部门/角色/账号）。
 初始化数据由基线迁移写入；`app.bootstrap` 仅在账号缺失时兜底，账号和角色之后都可在系统管理中动态调整。
 `make help` 列出全部命令：
 
 | 命令 | 作用 |
 | --- | --- |
-| `make setup` | 首次准备：起库 + 装依赖 + 建表 + 初始账号 + 演示数据 |
+| `make setup` | 首次准备：起库 + 装依赖 + 建表 + 初始账号 |
 | `make db` / `make db-stop` | 起数据库并等到 healthy / 停数据库（数据保留在具名卷里） |
 | `make api` / `make web` | 起后端 18080（带 `--reload`）/ 起前端 9527 |
 | `make library-worker` | 起资料库 Worker；本地需要 LibreOffice、OCRmyPDF、Tesseract |
-| `make migrate` / `make bootstrap` / `make seed` | 建表升级 / 创建初始账号 / 写入演示数据 |
+| `make migrate` / `make bootstrap` | 建表升级 / 创建初始账号 |
 | `make test` / `make lint` | 后端测试（PG 测试库 `tracehub_test`）/ 后端 ruff 检查 |
 
 `make` 只是把官方命令包了一层，参数都写在 `Makefile` 里，`make -n <目标>` 能看到实际执行什么。
@@ -99,7 +99,6 @@ cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub �
 uv sync                           # 安装依赖（Python 3.12+ 与 uv 需先装好）
 uv run alembic upgrade head       # 建表并初始化部门、角色、账号、菜单
 uv run python -m app.bootstrap    # 幂等兜底：初始化账号不存在时才创建
-uv run python -m app.seed         # 可选：写入 4 条演示数据
 ```
 
 日常启动，每次就这一条：

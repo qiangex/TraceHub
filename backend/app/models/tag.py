@@ -7,7 +7,7 @@ from app.db.base import Base, TimestampMixin
 
 
 class Tag(Base, TimestampMixin):
-    __tablename__ = "tags"
+    __tablename__ = "ledger_tags"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)

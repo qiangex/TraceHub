@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import HTTPException, status
 
 from app.core.config import settings
-from app.models import LibraryDocument, LibraryDocumentVersion, LibraryUploadDraft
+from app.models import LibraryDocument, LibraryDraft, LibraryVersion
 
 
 def library_root() -> Path:
@@ -42,7 +42,7 @@ def read_bytes(storage_key: str) -> bytes:
 
 
 def move_to_version(
-    draft: LibraryUploadDraft,
+    draft: LibraryDraft,
     document: LibraryDocument,
     version_no: int,
 ) -> str:
@@ -115,12 +115,12 @@ def delete_document_files(document_id: int) -> None:
         return
 
 
-def delete_version_files(version: LibraryDocumentVersion) -> None:
+def delete_version_files(version: LibraryVersion) -> None:
     for key in (version.storage_key, version.preview_key, version.searchable_pdf_key):
         delete_key(key)
 
 
-def preview_file_path(version: LibraryDocumentVersion) -> Path | None:
+def preview_file_path(version: LibraryVersion) -> Path | None:
     key = version.searchable_pdf_key or version.preview_key
     if not key:
         return None

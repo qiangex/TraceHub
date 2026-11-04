@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.core.data_scope import DataScope, apply_library_scope
-from app.models import LibraryDocument, LibraryDocumentChunk, LibraryDocumentVersion
+from app.models import LibraryChunk, LibraryDocument, LibraryVersion
 from app.models.library import VectorType
 from app.services import library_embeddings
 
@@ -32,7 +32,7 @@ HEADING_RE = re.compile(
 @dataclass
 class MatchCandidate:
     document: LibraryDocument
-    version: LibraryDocumentVersion | None
+    version: LibraryVersion | None
     score: float
     content_score: float
     name_score: float
@@ -80,7 +80,7 @@ def find_candidates(
         data_scope=data_scope,
     )
 
-    preliminary: list[tuple[float, LibraryDocument, LibraryDocumentVersion, float, float]] = []
+    preliminary: list[tuple[float, LibraryDocument, LibraryVersion, float, float]] = []
     for document in docs:
         version = document.current_version
         if version is None:
@@ -106,9 +106,9 @@ def find_candidates(
     chunks_by_version: dict[int, list[str]] = {}
     if version_ids:
         for chunk in db.execute(
-            select(LibraryDocumentChunk)
-            .where(LibraryDocumentChunk.version_id.in_(version_ids))
-            .order_by(LibraryDocumentChunk.version_id, LibraryDocumentChunk.seq)
+            select(LibraryChunk)
+            .where(LibraryChunk.version_id.in_(version_ids))
+            .order_by(LibraryChunk.version_id, LibraryChunk.seq)
         ).scalars():
             chunks_by_version.setdefault(chunk.version_id, []).append(chunk.content)
 
@@ -158,7 +158,7 @@ def _semantic_candidate_ids(
     if not vector:
         return set()
     distance = cast(
-        LibraryDocumentChunk.embedding.op("<=>")(
+        LibraryChunk.embedding.op("<=>")(
             bindparam(
                 "match_embedding",
                 value=vector,
@@ -168,15 +168,15 @@ def _semantic_candidate_ids(
         Float,
     )
     stmt = (
-        select(LibraryDocumentVersion.document_id)
-        .join(LibraryDocumentChunk, LibraryDocumentChunk.version_id == LibraryDocumentVersion.id)
-        .join(LibraryDocument, LibraryDocumentVersion.document_id == LibraryDocument.id)
+        select(LibraryVersion.document_id)
+        .join(LibraryChunk, LibraryChunk.version_id == LibraryVersion.id)
+        .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
         .where(
             LibraryDocument.deleted_at.is_(None),
             LibraryDocument.status == "active",
             LibraryDocument.dept_id == dept_id,
-            LibraryDocument.current_version_id == LibraryDocumentVersion.id,
-            LibraryDocumentChunk.embedding.is_not(None),
+            LibraryDocument.current_version_id == LibraryVersion.id,
+            LibraryChunk.embedding.is_not(None),
         )
         .order_by(distance)
         .limit(settings.library_match_semantic_limit * 3)

@@ -13,13 +13,13 @@ from app.core.config import settings
 from app.core.data_scope import DataScope, apply_library_scope, assignable_dept_ids, default_business_dept_id
 from app.models import (
     Item,
+    LibraryChunk,
     LibraryDocument,
-    LibraryDocumentChunk,
-    LibraryDocumentEvent,
-    LibraryDocumentVersion,
+    LibraryDraft,
+    LibraryEvent,
     LibraryItemLink,
-    LibraryProcessingJob,
-    LibraryUploadDraft,
+    LibraryJob,
+    LibraryVersion,
     User,
 )
 from app.schemas.document import DocumentCommitRequest
@@ -69,7 +69,7 @@ def upload_draft(
     version_note: str | None,
     target_document_id: int | None,
     data_scope: DataScope | None,
-) -> tuple[LibraryUploadDraft, LibraryProcessingJob]:
+) -> tuple[LibraryDraft, LibraryJob]:
     """保存暂存文件并入队；正式的版本号要等相似度判断后再分配。"""
     extension = Path(filename or "").suffix.lower()
     if extension not in set(settings.library_supported_extensions):
@@ -94,7 +94,7 @@ def upload_draft(
     normalized_title = (title or Path(safe_filename).stem).strip()[:255] or "未命名资料"
     resolved_batch = batch_id or uuid.uuid4().hex
     storage_key = library_storage.save_incoming(resolved_batch, safe_filename, content)
-    draft = LibraryUploadDraft(
+    draft = LibraryDraft(
         batch_id=resolved_batch,
         project_id=project_id,
         dept_id=dept_id,
@@ -113,7 +113,7 @@ def upload_draft(
     )
     db.add(draft)
     db.flush()
-    job = LibraryProcessingJob(kind="ingest", draft_id=draft.id, status="queued")
+    job = LibraryJob(kind="ingest", draft_id=draft.id, status="queued")
     db.add(job)
     db.commit()
     db.refresh(draft)
@@ -123,14 +123,14 @@ def upload_draft(
 
 def enqueue_reprocess(
     db: Session,
-    version: LibraryDocumentVersion,
+    version: LibraryVersion,
     actor: User,
-) -> LibraryProcessingJob:
+) -> LibraryJob:
     """重新提取、OCR 和建立索引，保留已经确定的资料与版本号。"""
     version.status = "processing"
     version.index_status = "pending"
-    db.execute(delete(LibraryDocumentChunk).where(LibraryDocumentChunk.version_id == version.id))
-    job = LibraryProcessingJob(
+    db.execute(delete(LibraryChunk).where(LibraryChunk.version_id == version.id))
+    job = LibraryJob(
         kind="reprocess",
         version_id=version.id,
         payload={"actor_id": actor.id},
@@ -145,7 +145,7 @@ def enqueue_reprocess(
 
 def process_upload(db: Session, draft_id: int) -> LibraryDocument:
     """处理暂存文件，完成转换/OCR/索引后自动归并或进入待确认。"""
-    draft = db.get(LibraryUploadDraft, draft_id)
+    draft = db.get(LibraryDraft, draft_id)
     if draft is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="上传暂存不存在")
     if draft.status == "resolved":
@@ -249,7 +249,7 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
         return document
     except Exception as exc:
         db.rollback()
-        failed = db.get(LibraryUploadDraft, draft_id)
+        failed = db.get(LibraryDraft, draft_id)
         if failed is not None:
             failed.status = "failed"
             failed.error = str(exc)[:2000]
@@ -257,15 +257,15 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
         raise
 
 
-def process_version(db: Session, version_id: int) -> LibraryDocumentVersion:
+def process_version(db: Session, version_id: int) -> LibraryVersion:
     """重新处理已归档版本；版本号和已有记录关联保持不变。"""
-    version = db.get(LibraryDocumentVersion, version_id)
+    version = db.get(LibraryVersion, version_id)
     if version is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料版本不存在")
     try:
         extracted = library_extract.extract(version.storage_key, version.extension, version.original_filename)
         _embed_chunks(extracted.chunks)
-        db.execute(delete(LibraryDocumentChunk).where(LibraryDocumentChunk.version_id == version.id))
+        db.execute(delete(LibraryChunk).where(LibraryChunk.version_id == version.id))
         version.preview_key = extracted.preview_key or version.preview_key
         version.searchable_pdf_key = extracted.searchable_pdf_key or version.searchable_pdf_key
         version.preview_status = extracted.preview_status
@@ -274,7 +274,7 @@ def process_version(db: Session, version_id: int) -> LibraryDocumentVersion:
         version.status = "ready"
         for index, raw in enumerate(extracted.chunks):
             db.add(
-                LibraryDocumentChunk(
+                LibraryChunk(
                     version_id=version.id,
                     seq=index,
                     content=str(raw.get("content") or "")[:100_000],
@@ -293,7 +293,7 @@ def process_version(db: Session, version_id: int) -> LibraryDocumentVersion:
         return version
     except Exception:
         db.rollback()
-        failed = db.get(LibraryDocumentVersion, version_id)
+        failed = db.get(LibraryVersion, version_id)
         if failed is not None:
             failed.status = "failed"
             failed.index_status = "failed"
@@ -303,7 +303,7 @@ def process_version(db: Session, version_id: int) -> LibraryDocumentVersion:
 
 def resolve_upload(
     db: Session,
-    draft: LibraryUploadDraft,
+    draft: LibraryDraft,
     payload: LibraryUploadResolveRequest,
     actor: User,
 ) -> LibraryDocument | None:
@@ -389,7 +389,7 @@ def list_documents(
             or_(
                 LibraryDocument.title.ilike(pattern),
                 LibraryDocument.description.ilike(pattern),
-                LibraryDocument.versions.any(LibraryDocumentVersion.original_filename.ilike(pattern)),
+                LibraryDocument.versions.any(LibraryVersion.original_filename.ilike(pattern)),
             )
         )
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
@@ -425,7 +425,7 @@ def get_document(
         stmt = stmt.where(LibraryDocument.deleted_at.is_(None))
     document = db.execute(
         stmt.options(
-            selectinload(LibraryDocument.versions).selectinload(LibraryDocumentVersion.links),
+            selectinload(LibraryDocument.versions).selectinload(LibraryVersion.links),
             selectinload(LibraryDocument.links),
             selectinload(LibraryDocument.current_version),
         ).execution_options(populate_existing=True)
@@ -439,12 +439,12 @@ def get_version(
     db: Session,
     version_id: int,
     data_scope: DataScope | None = None,
-) -> LibraryDocumentVersion:
+) -> LibraryVersion:
     version = db.execute(
-        select(LibraryDocumentVersion)
-        .join(LibraryDocument, LibraryDocumentVersion.document_id == LibraryDocument.id)
-        .where(LibraryDocumentVersion.id == version_id)
-        .options(selectinload(LibraryDocumentVersion.links))
+        select(LibraryVersion)
+        .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
+        .where(LibraryVersion.id == version_id)
+        .options(selectinload(LibraryVersion.links))
     ).scalar_one_or_none()
     if version is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料版本不存在")
@@ -490,7 +490,7 @@ def restore_document(db: Session, document: LibraryDocument, actor: User) -> Lib
 def set_current_version(
     db: Session,
     document: LibraryDocument,
-    version: LibraryDocumentVersion,
+    version: LibraryVersion,
     actor: User,
 ) -> LibraryDocument:
     if version.document_id != document.id:
@@ -514,7 +514,7 @@ def set_current_version(
 def split_version(
     db: Session,
     document: LibraryDocument,
-    version: LibraryDocumentVersion,
+    version: LibraryVersion,
     actor: User,
 ) -> LibraryDocument:
     if version.document_id != document.id:
@@ -558,9 +558,9 @@ def find_version_candidates(
 
     text = "\n\n".join(
         db.execute(
-            select(LibraryDocumentChunk.content)
-            .where(LibraryDocumentChunk.version_id == version.id)
-            .order_by(LibraryDocumentChunk.seq)
+            select(LibraryChunk.content)
+            .where(LibraryChunk.version_id == version.id)
+            .order_by(LibraryChunk.seq)
         ).scalars()
     )
     candidates = library_match.find_candidates(
@@ -609,14 +609,14 @@ def merge_document_into(
 
     source_versions = list(
         db.execute(
-            select(LibraryDocumentVersion)
-            .where(LibraryDocumentVersion.document_id == source.id)
-            .order_by(LibraryDocumentVersion.created_at, LibraryDocumentVersion.version_no)
+            select(LibraryVersion)
+            .where(LibraryVersion.document_id == source.id)
+            .order_by(LibraryVersion.created_at, LibraryVersion.version_no)
         ).scalars()
     )
     target_versions = list(
         db.execute(
-            select(LibraryDocumentVersion).where(LibraryDocumentVersion.document_id == target.id)
+            select(LibraryVersion).where(LibraryVersion.document_id == target.id)
         ).scalars()
     )
     if not source_versions:
@@ -638,18 +638,18 @@ def merge_document_into(
         .values(document_id=target.id)
     )
     db.execute(
-        update(LibraryDocumentEvent)
-        .where(LibraryDocumentEvent.document_id == source.id)
+        update(LibraryEvent)
+        .where(LibraryEvent.document_id == source.id)
         .values(document_id=target.id)
     )
     db.execute(
-        update(LibraryUploadDraft)
-        .where(LibraryUploadDraft.resolved_document_id == source.id)
+        update(LibraryDraft)
+        .where(LibraryDraft.resolved_document_id == source.id)
         .values(resolved_document_id=target.id)
     )
     db.execute(
-        update(LibraryUploadDraft)
-        .where(LibraryUploadDraft.candidate_document_id == source.id)
+        update(LibraryDraft)
+        .where(LibraryDraft.candidate_document_id == source.id)
         .values(candidate_document_id=target.id)
     )
 
@@ -685,19 +685,19 @@ def list_uploads(
     data_scope: DataScope | None,
     batch_id: str | None = None,
     pending_only: bool = False,
-) -> list[LibraryUploadDraft]:
-    stmt = select(LibraryUploadDraft).order_by(LibraryUploadDraft.created_at.desc())
+) -> list[LibraryDraft]:
+    stmt = select(LibraryDraft).order_by(LibraryDraft.created_at.desc())
     if data_scope is not None and not data_scope.unrestricted:
         conditions = []
         if data_scope.dept_ids:
-            conditions.append(LibraryUploadDraft.dept_id.in_(data_scope.dept_ids))
+            conditions.append(LibraryDraft.dept_id.in_(data_scope.dept_ids))
         if data_scope.include_self and data_scope.user_id is not None:
-            conditions.append(LibraryUploadDraft.uploader_id == data_scope.user_id)
+            conditions.append(LibraryDraft.uploader_id == data_scope.user_id)
         stmt = stmt.where(*conditions) if conditions else stmt.where(False)
     if batch_id:
-        stmt = stmt.where(LibraryUploadDraft.batch_id == batch_id)
+        stmt = stmt.where(LibraryDraft.batch_id == batch_id)
     if pending_only:
-        stmt = stmt.where(LibraryUploadDraft.status.in_(["processing", "needs_confirmation", "duplicate"]))
+        stmt = stmt.where(LibraryDraft.status.in_(["processing", "needs_confirmation", "duplicate"]))
     return list(db.execute(stmt.limit(200)).scalars())
 
 
@@ -705,8 +705,8 @@ def get_upload(
     db: Session,
     draft_id: int,
     data_scope: DataScope | None,
-) -> LibraryUploadDraft:
-    draft = db.get(LibraryUploadDraft, draft_id)
+) -> LibraryDraft:
+    draft = db.get(LibraryDraft, draft_id)
     if draft is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="上传暂存不存在")
     if data_scope is not None and not data_scope.unrestricted:
@@ -1028,7 +1028,7 @@ def add_event(
     meta: dict | None = None,
 ) -> None:
     db.add(
-        LibraryDocumentEvent(
+        LibraryEvent(
             document_id=document_id,
             version_id=version_id,
             actor_id=actor_id,
@@ -1041,7 +1041,7 @@ def add_event(
 
 def _promote_draft(
     db: Session,
-    draft: LibraryUploadDraft,
+    draft: LibraryDraft,
     extracted: library_extract.ExtractionResult,
     *,
     document: LibraryDocument | None,
@@ -1085,7 +1085,7 @@ def _promote_draft(
         next_no,
         library_extract.SHEET_PREVIEW_FILENAME,
     )
-    version = LibraryDocumentVersion(
+    version = LibraryVersion(
         document_id=document.id,
         version_no=next_no,
         original_filename=draft.filename,
@@ -1109,7 +1109,7 @@ def _promote_draft(
     db.flush()
     for index, raw in enumerate(extracted.chunks):
         db.add(
-            LibraryDocumentChunk(
+            LibraryChunk(
                 version_id=version.id,
                 seq=index,
                 content=str(raw.get("content") or "")[:100_000],
@@ -1142,12 +1142,12 @@ def _promote_draft(
     return document
 
 
-def _find_exact_duplicate(db: Session, draft: LibraryUploadDraft) -> LibraryDocumentVersion | None:
+def _find_exact_duplicate(db: Session, draft: LibraryDraft) -> LibraryVersion | None:
     stmt = apply_library_scope(
-        select(LibraryDocumentVersion)
-        .join(LibraryDocument, LibraryDocumentVersion.document_id == LibraryDocument.id)
+        select(LibraryVersion)
+        .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
         .where(
-            LibraryDocumentVersion.sha256 == draft.sha256,
+            LibraryVersion.sha256 == draft.sha256,
             LibraryDocument.deleted_at.is_(None),
             LibraryDocument.dept_id == draft.dept_id,
         ),
@@ -1155,7 +1155,7 @@ def _find_exact_duplicate(db: Session, draft: LibraryUploadDraft) -> LibraryDocu
     )
     if draft.project_id is not None:
         stmt = stmt.where(LibraryDocument.project_id == draft.project_id)
-    return db.execute(stmt.order_by(LibraryDocumentVersion.id.desc()).limit(1)).scalar_one_or_none()
+    return db.execute(stmt.order_by(LibraryVersion.id.desc()).limit(1)).scalar_one_or_none()
 
 
 def _embed_chunks(chunks: list[dict]) -> None:
@@ -1196,9 +1196,9 @@ def _get_document_unscoped(db: Session, document_id: int) -> LibraryDocument:
 
 def _repair_current_version(db: Session, document: LibraryDocument) -> None:
     latest = db.execute(
-        select(LibraryDocumentVersion)
-        .where(LibraryDocumentVersion.document_id == document.id)
-        .order_by(LibraryDocumentVersion.version_no.desc())
+        select(LibraryVersion)
+        .where(LibraryVersion.document_id == document.id)
+        .order_by(LibraryVersion.version_no.desc())
         .limit(1)
     ).scalar_one_or_none()
     document.current_version_id = latest.id if latest else None

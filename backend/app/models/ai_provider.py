@@ -13,16 +13,16 @@ from app.db.base import Base, TimestampMixin
 class AiProvider(Base, TimestampMixin):
     """一个外部、本地或 Magpie 管理的 OpenAI 兼容服务。"""
 
-    __tablename__ = "ai_provider"
+    __tablename__ = "ai_providers"
     __table_args__ = (
         Index(
-            "uq_ai_provider_role_default",
+            "uq_ai_providers_role_default",
             "role",
             unique=True,
             postgresql_where=text("role = 'default'"),
         ),
         Index(
-            "uq_ai_provider_role_fallback",
+            "uq_ai_providers_role_fallback",
             "role",
             unique=True,
             postgresql_where=text("role = 'fallback'"),
