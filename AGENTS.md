@@ -46,6 +46,6 @@ cd frontend && pnpm typecheck && pnpm build:test && pnpm lint
 | 文档 | 内容 |
 | --- | --- |
 | [docs/code-standards.md](docs/code-standards.md) | **编码约定唯一来源**：目录结构、分层规则、命名格式、新增页面步骤、已知的坑、检查清单 |
-| [docs/tech-stack.md](docs/tech-stack.md) | 技术选型与理由 |
-| [docs/design.md](docs/design.md) | 产品与交互设计 |
+| [docs/design.md](docs/design.md) | 产品边界、数据模型、页面、关键不变量与技术约束 |
+| [docs/library.md](docs/library.md) | 资料库状态机、导入、OCR、检索、队列与备份 |
 | [README.md](README.md) | 能力清单、启动方式、运行时配置 |

@@ -70,7 +70,7 @@ class Item(Base, TimestampMixin):
         ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True
     )
 
-    # 来源与原文 —— AI 解析的原料，见 docs/design.md 第九节
+    # 来源与原文 —— AI 解析的原料，见 docs/design.md《关键不变量》
     source: Mapped[str | None] = mapped_column(String(255), nullable=True)
     raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 

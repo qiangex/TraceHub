@@ -1,6 +1,6 @@
 """把自然语言消息归一化为记录。
 
-这是 docs/design.md 第九节说的"录入入口归一化"：网页、导入任务和 AI 解析都走这里。
+这是 docs/design.md《关键不变量》里的"录入入口归一化"：网页、导入任务和 AI 解析都走这里。
 """
 
 from sqlalchemy import select

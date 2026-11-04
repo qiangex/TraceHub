@@ -1,311 +1,121 @@
 # TraceHub 后端
 
-TraceHub 的 API 服务：**FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic**，
-数据库统一用 **PostgreSQL 16 + pgvector**（容器编排在仓库根目录的 `docker-compose.yml`）。
+TraceHub 的 API 服务：FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，
+数据库统一使用 PostgreSQL 16 + pgvector。
 
-这份文档只讲**怎么跑起来、有哪些接口、配置怎么给**。
-产品与交互设计见 [../docs/design.md](../docs/design.md)，
-代码怎么组织见 [../docs/code-standards.md](../docs/code-standards.md)（那份是编码约定的唯一来源）。
+产品与数据设计见 [../docs/design.md](../docs/design.md)，目录结构和编码约定见
+[../docs/code-standards.md](../docs/code-standards.md)，资料库行为见
+[../docs/library.md](../docs/library.md)。
 
----
+## 1. 启动
 
-## 1. 快速开始
-
-需要 Python **3.12+** 与 [uv](https://docs.astral.sh/uv/)。
-
-仓库根目录有 make 入口：`make db` 起库、`make api` 起后端（`make help` 看全部）。
-下面是不用 make 时的手动命令，**两段的执行目录不同**。
-
-先起数据库（**在仓库根目录执行**，容器名 `tracehub-postgres`，宿主端口 55432）：
+需要 Python 3.12+、uv 和 Docker。仓库根目录已经提供 Makefile：
 
 ```bash
-docker compose up -d postgres
-docker compose ps                 # 看状态，healthy 即可
+make setup   # 首次：起库、装依赖、执行迁移
+make api     # 日常启动
 ```
 
-再起后端。首次准备，只做一次；配置模板在仓库根目录复制，其余命令在 `backend/` 执行：
+不用 make 时：
 
 ```bash
-cp .env.example .env              # 在仓库根目录执行；本地后端与 Docker 共用
+cp .env.example .env
 cd backend
-uv sync                           # 安装依赖（含 dev 组的 pytest / ruff）
-uv run alembic upgrade head       # 建表并写入部门、角色、用户、菜单等初始化数据
-```
-
-日常启动，每次就这一条：
-
-```bash
+uv sync
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --port 18080
 ```
 
-本项目只有 `0001` 基线迁移。若数据库已经执行过旧版 `0001`、后来结构又直接改了 `0001`，
-`alembic upgrade head` 不会重跑，需要在仓库根目录执行 `make db-reset` 重建 schema。
-
 | 入口 | 地址 |
 | --- | --- |
-| Swagger 文档 | <http://127.0.0.1:18080/docs> |
+| Swagger | <http://127.0.0.1:18080/docs> |
 | ReDoc | <http://127.0.0.1:18080/redoc> |
 | OpenAPI JSON | <http://127.0.0.1:18080/api/v1/openapi.json> |
-| 健康检查 | <http://127.0.0.1:18080/health>（在 `/api/v1` 前缀之外） |
+| 健康检查 | <http://127.0.0.1:18080/health> |
 
-基线迁移会写入当前初始化账号（`admin` / `admin123`、`aqiang`）、部门和角色，
-密码只保存 bcrypt 哈希。
-默认密码仅供开发，**上线前务必在用户管理中修改**。
+基线迁移会写入 `admin` / `admin123` 和 `aqiang` 两个开发账号，密码只保存 bcrypt 哈希。
+上线前必须在用户管理中修改默认密码。
 
-前端开发服务器在 9527，Vite 已把 `/api` 代理到 `127.0.0.1:18080`，本地联调不需要处理跨域。
+## 2. 接口
 
----
+所有业务接口都在 `/api/v1` 下，完整参数和响应以 Swagger 为准。
 
-## 2. 目录结构
+- 标准 REST：HTTP 状态码即结果，响应体直接是数据，不包 `{code, data}`。
+- 错误使用 FastAPI `{"detail": "中文文案"}`。
+- 公开接口不需要令牌；普通接口需要 Bearer Token。
+- 页面级接口按菜单授权，按钮级接口按菜单权限码校验。
+- 记录、工时、统计和提醒等业务查询还会应用角色数据范围。
 
-```
-backend/
-├─ app/
-│  ├─ main.py           FastAPI 入口：CORS、lifespan、路由挂载、/health
-│  ├─ api/v1/           路由层，HTTP 概念（路径、Query、状态码、依赖）只出现在这里
-│  ├─ schemas/          Pydantic 入参出参，与 api/ 同名分文件
-│  ├─ services/         业务逻辑；AI 相关收在 services/ai/ 子包
-│  ├─ models/           SQLAlchemy 2.0 模型与领域枚举
-│  ├─ core/             config（配置）/ deps（依赖与权限）/ security（JWT、口令）/ time（时间口径）
-│  ├─ db/               base（Base、TimestampMixin、utcnow）/ session（引擎与会话）
-│  ├─ workers/          后台任务，目前是周期报表落盘
-│  └─ weekly_report.py  周报命令行入口
-├─ alembic/             迁移脚本；versions/ 由 autogenerate 产出，不参与 ruff 检查
-├─ tests/               pytest；直连 PostgreSQL 的独立测试库 tracehub_test
-├─ data/                运行时产物：uploads/（附件与资料）、reports/（周期报表）
-├─ Dockerfile           生产镜像：python:3.12-slim + subversion + uv 官方静态二进制
-└─ pyproject.toml / uv.lock / alembic.ini
-```
+| 模块 | 作用 |
+| --- | --- |
+| `/auth` | 登录、当前用户、退出 |
+| `/items`、`/attachments` | 记录、看板、批量、CSV、跟进、附件和回收站 |
+| `/projects`、`/tags` | 项目和标签 |
+| `/depts`、`/users`、`/roles`、`/menus` | 部门、成员、角色和菜单 |
+| `/search`、`/stats`、`/reminders` | 检索、统计和提醒 |
+| `/worklogs` | 人天报工、汇总和导出 |
+| `/library`、`/imports` | 资料库、版本和导入任务 |
+| `/ai` | 模型配置、调用记录、解析、问答和周报 |
 
-依赖方向只有一条：`api → service → model`，`schemas` 两边都用。
-路由层**不写业务逻辑**，业务判断放 service；需要拒绝时 service 侧抛
-`HTTPException(status_code=..., detail="中文可读文案")`，`detail` 会直接展示给用户。
+## 3. 配置
 
----
+完整模板见仓库根目录 [../.env.example](../.env.example)，应用配置读取在
+`app/core/config.py`。
 
-## 3. 接口一览
+- `SECRET_KEY` 生产环境必须替换，建议使用 `openssl rand -hex 32`。
+- AI 模型连接、超时和调用日志策略在「系统管理 → AI 能力 → 模型配置」中维护。
+- 资料库格式白名单、相似度阈值、OCR 语言和向量模型固定维护在
+  `app/core/library_policy.py`，不通过环境变量调整。
 
-所有业务接口都在 `/api/v1` 下，按模块注册在 `app/api/v1/__init__.py`。
-风格是**标准 REST**：HTTP 状态码即结果，响应体直接是数据，不包 `{code, data}` 信封；
-出错时是 FastAPI 原生的 `{"detail": "中文文案"}`。
+## 4. 数据库与迁移
 
-鉴权列的含义：
-
-| 标记 | 含义 | 依赖 |
-| --- | --- | --- |
-| 公开 | 不需要令牌 | — |
-| 登录 | 需要 `Authorization: Bearer <access_token>` | `CurrentUser` |
-| 菜单访问 | 当前用户任一启用角色关联了对应菜单 | `CurrentUser` + `require_menu_access` |
-| 按钮权限 | 当前用户任一启用角色关联了对应按钮权限 | `CurrentUser` + `require_permission` |
-
-### 认证 `/auth`
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| POST | `/auth/login` | 登录，返回 `access_token` | 公开 |
-| GET | `/auth/me` | 当前登录用户 | 登录 |
-| POST | `/auth/logout` | 退出登录 | 登录 |
-
-### 记录 `/items`（主战场）
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| GET | `/items` | 列表，筛选 + 分页 + 排序 | 登录 |
-| POST | `/items` | 新建记录 | 可写 |
-| GET | `/items/board` | 看板数据，可按 `status/assignee/priority/project` 分组 | 登录 |
-| GET | `/items/export` | 导出 CSV，带当前筛选条件，单次最多 5000 条 | 登录 |
-| POST | `/items/batch` | 批量改状态 / 改项目 / 改负责人 / 加减标签 | 可写 |
-| GET | `/items/{item_id}` | 详情 | 登录 |
-| PATCH | `/items/{item_id}` | 更新记录 | 可写 |
-| DELETE | `/items/{item_id}` | 软删除（进回收站） | 可写 |
-| POST | `/items/{item_id}/restore` | 从回收站恢复 | 可写 |
-| POST | `/items/{item_id}/status` | 变更状态，写时间线 | 可写 |
-| GET | `/items/{item_id}/logs` | 跟进时间线 | 登录 |
-| POST | `/items/{item_id}/logs` | 追加跟进记录 | 可写 |
-
-### 附件
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| GET | `/items/{item_id}/attachments` | 附件列表 | 登录 |
-| POST | `/items/{item_id}/attachments` | 上传附件（multipart） | 可写 |
-| GET | `/attachments/{attachment_id}/download` | 下载附件 | 登录 |
-| DELETE | `/attachments/{attachment_id}` | 删除附件 | 可写 |
-
-### 基础数据
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| GET | `/projects` | 项目列表 | 登录 |
-| GET | `/projects/summary` | 项目维度汇总（未闭环 / 超期） | 登录 |
-| POST | `/projects` | 新建项目 | 可写 |
-| PATCH | `/projects/{project_id}` | 更新项目 | 可写 |
-| DELETE | `/projects/{project_id}` | 删除项目 | 可写 |
-| GET | `/tags` | 标签列表 | 登录 |
-| POST | `/tags` | 新建标签 | 可写 |
-| PATCH | `/tags/{tag_id}` | 更新标签 | 可写 |
-| DELETE | `/tags/{tag_id}` | 删除标签 | 可写 |
-| GET | `/users` | 成员列表 | 登录 |
-| GET | `/users/options` | 成员下拉选项（轻量） | 登录 |
-| POST | `/users` | 新增成员 | 管理员 |
-| PATCH | `/users/{user_id}` | 更新成员 | 可写 |
-
-### 检索、统计与提醒
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| GET | `/search` | 全局检索，标题与描述都搜 | 登录 |
-| GET | `/stats/overview` | 总览（未闭环 / 超期 / 今日到期等） | 登录 |
-| GET | `/stats/dashboard` | 仪表盘（总览 + 项目汇总，一次请求拿全） | 登录 |
-| GET | `/stats/trend` | 新增与完成趋势，7–180 天 | 登录 |
-| GET | `/stats/workload` | 成员在办量 | 登录 |
-| GET | `/reminders` | 提醒聚合：超期 / 今日到期 / 即将到期 / 停滞，支持 `scope=mine` | 登录 |
-
-### AI `/ai`
-
-模型配置只有一个入口：系统管理 → AI 能力 → 模型配置（支持外部 / 本地 / Magpie 三类
-OpenAI 兼容服务）。单模型超时和最大输出 Token 也在模型配置里维护；总超时预算、
-调用正文日志策略在模型配置页的「调用设置」里维护。调用顺序是数据库默认模型 →
-数据库备用模型 → 业务规则；页面只展示密钥掩码，完整 Key 加密落库。
-
-没有可用模型时，下面的业务接口走服务端内置规则，一样能用；接入模型后自动升级为模型输出，
-**但不允许引入库外信息**。每次尝试都会写入调用记录（调用次数、成功率、Token、耗时、失败与备用切换），
-是否保存完整 Prompt 和响应由模型配置页的「调用设置」控制。
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| GET / POST | `/ai/providers` | 模型配置列表 / 新增 | 菜单 / `ai:provider:add` |
-| PATCH / DELETE | `/ai/providers/{id}` | 修改 / 删除模型配置 | `ai:provider:edit` / `ai:provider:remove` |
-| GET | `/ai/providers/{id}/models` | 拉取并缓存 `/models` 模型列表 | `ai:provider:test` |
-| POST | `/ai/providers/{id}/default` / `fallback` | 设置全局唯一的默认 / 备用模型 | `ai:provider:edit` |
-| GET | `/ai/settings` | 读取总超时与调用日志策略 | 菜单 |
-| PATCH | `/ai/settings` | 更新总超时与调用日志策略 | `ai:provider:edit` |
-| GET | `/ai/call-logs` | 调用记录，默认只查业务调用 | 调用记录菜单 |
-| GET | `/ai/call-logs/summary` | 调用次数、成功率、Token、耗时与备用切换统计 | 调用记录菜单 |
-| GET | `/ai/call-logs/options` | 调用记录筛选项 | 调用记录菜单 |
-| POST | `/ai/parse` | 自然语言 → 结构化草稿 | 可写 |
-| POST | `/ai/quick-add` | 一句话录入，解析并直接创建 | 可写 |
-| GET | `/ai/similar` | 标题相似查重 | 登录 |
-| POST | `/ai/items/{item_id}/summarize` | 把跟进记录压成结论与待办 | 登录 |
-| GET | `/ai/weekly-report` | 周期报表草稿，1–90 天，可按项目 | 登录 |
-| POST | `/ai/ask` | 问答式检索，回答附检索条件与支撑记录 | 登录 |
-
----
-
-## 4. 配置
-
-全部配置项在 `app/core/config.py`，可以用环境变量或仓库根目录 `.env` 覆盖（根目录 `.env.example` 是模板）。
-下面只列需要关心的，其余用默认值即可。
-
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `DATABASE_URL` | `postgresql+psycopg://tracehub:tracehub@127.0.0.1:55432/tracehub` | 项目唯一的库；端口对应 compose 的 `TRACEHUB_DB_PORT` |
-| `SECRET_KEY` | 开发占位值 | JWT 签名密钥，HS256 建议不短于 32 字节，**生产必须替换** |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080`（7 天） | 令牌有效期 |
-| `TIMEZONE` | `Asia/Shanghai` | 决定"今天/本周"与超期判断按哪一天算（见第 6 节） |
-| `STORAGE_BACKEND` | `local` | 存储后端；业务层只依赖统一接口 |
-| `STORAGE_DIR` | 仓库根目录 `data/uploads` | 本地后端根目录；相对路径统一按仓库根目录解析 |
-| `MAX_UPLOAD_MB` | `20` | 单个附件大小上限 |
-| `CORS_ORIGINS` | `http://localhost:5173,...` | 允许的前端来源，逗号分隔；开发期走 Vite 代理时用不到 |
-| `AI_CONFIG_ENCRYPTION_KEY` | 空 | 模型配置 API Key 的 Fernet 来源；留空时从 `SECRET_KEY` 派生 |
-
-AI 模型连接、单模型超时、最大输出 Token 在「系统管理 → AI 能力 → 模型配置」里维护；
-总超时预算和调用正文日志策略在同一个页面的「调用设置」里维护；`.env` 只保留模型 Key 的加密密钥来源。
-生产环境至少要把 `SECRET_KEY` 换成随机值：
+表结构只通过 Alembic 变更，禁止在业务代码中使用 `create_all`。
 
 ```bash
-export SECRET_KEY=$(openssl rand -hex 32)
+uv run alembic upgrade head
+uv run alembic revision --autogenerate -m "add xxx field"
+uv run alembic downgrade -1
 ```
 
----
+- `0001_initial_schema.py` 是合并后的一次性表结构和初始化数据，后续变更从 `0002` 开始。
+- 如果本地执行过旧版 `0001` 后又直接修改了它，需要到仓库根目录执行 `make db-reset` 重建 schema。
+- 迁移只按 PostgreSQL 方言生成和验证，不维护跨方言兼容分支。
 
-## 5. 数据库与迁移
+## 5. 时间口径
 
-表结构**只通过 Alembic 变更**，禁止 `create_all`（它只在测试夹具里用）。
+数据库时间统一存 UTC 且不带时区；页面上的“今天 / 本周”按 `TIMEZONE` 对应的本地日历日计算。
+所有换算走 `app/core/time.py`，业务代码不要直接使用 `date.today()`。
+
+## 6. 测试
 
 ```bash
-uv run alembic upgrade head                                  # 升到最新
-uv run alembic revision --autogenerate -m "add xxx field"    # 改完模型生成迁移
-uv run alembic downgrade -1                                  # 回退一步
+uv run pytest
+uv run ruff check .
 ```
 
-- 迁移脚本读取的是应用配置里的 `DATABASE_URL`，`alembic.ini` 不单独维护连接串。
-- `0001_initial_schema.py` 是**合并后的一次性表结构和初始化数据**，
-  后续变更一律从 `0002` 开始追加新版本，不要再改基线文件。
-- 基线已在 PostgreSQL 16 上实测通过（`upgrade head` → `alembic check` 无差异 → `downgrade base` 可完整回退）；
-  `ai_meta` / `meta` 落成真正的 `jsonb`，时间列是 `timestamp without time zone`（UTC，见第 6 节）。
-- 迁移只按 PostgreSQL 方言生成和验证，没有 `render_as_batch` 之类的跨方言兜底。
-- `data/`（附件、周期报表）在 `.gitignore` 里，不入库。
+测试跑在真实 PostgreSQL 的独立库 `tracehub_test` 上，不存在会自动创建。每个用例开始前会清空测试表，
+不会影响开发库 `tracehub`。换库时用 `TEST_DATABASE_URL` 覆盖。
 
-模型约定：SQLAlchemy 2.0 风格（`Mapped[...]` / `mapped_column`），时间戳统一继承 `TimestampMixin`，
-JSON 字段直接用 `sqlalchemy.dialects.postgresql.JSONB`，外键删除行为显式声明。
+改行为就要补或改 `tests/test_*.py`，提交前两条命令都必须通过。
 
-领域枚举（`models/enums.py`）统一用字符串存储，避免各家数据库原生枚举类型的迁移差异：
+## 7. 定时任务
 
-- 类型：`requirement` 需求 / `issue` 整改问题 / `followup` 待跟进
-- 状态：`pending` 待处理 / `in_progress` 处理中 / `done` 已完成 / `on_hold` 挂起 / `wont_do` 不做
-- 优先级：`high` / `medium` / `low`；角色由管理员在角色管理中动态创建和分配
-
----
-
-## 6. 时间口径（改动前先看这里）
-
-库里所有时间列是 **UTC 且不带时区**（`db/base.py` 的 `utcnow`），
-而页面上说的"今天""本周"是**本地日历日**（`TIMEZONE`）。
-
-两者换算只能走 `core/time.py`（`local_today` / `local_day_bounds` / `to_local_date`）。
-**不要在业务代码里直接写 `date.today()`** —— 东八区凌晨 0 点到 8 点创建的记录会被算到前一天，
-按"今天/昨天"筛选时就会漏掉它们。
-
----
-
-## 7. 定时任务与运维命令
-
-周报**不需要常驻调度进程**，命令行模块直接产出 Markdown，交给系统 cron 或其他调度器即可：
+周报不需要常驻调度进程，命令行直接生成 Markdown 或落盘，交给 cron 或其他调度器执行：
 
 ```bash
-uv run python -m app.weekly_report --days 7                    # 打印近 7 天
+uv run python -m app.weekly_report --days 7
 uv run python -m app.weekly_report --days 30 --out /tmp/report.md
 uv run python -m app.weekly_report --days 7 --project 1 --json
-
-uv run python -m app.workers.digest --days 7                   # 落到 data/reports/（md + json）
+uv run python -m app.workers.digest --days 7
 ```
 
-用 Docker 起生产环境（在仓库根目录执行）：
+## 8. 代码入口
 
-```bash
-docker compose up -d postgres
-docker compose --profile app up -d
-```
+- API 路由：`app/api/v1/`
+- 业务逻辑：`app/services/`
+- Pydantic 模型：`app/schemas/`
+- SQLAlchemy 模型和枚举：`app/models/`
+- 配置、权限、时间和存储：`app/core/`
+- 后台任务：`app/workers/`
 
----
-
-## 8. 测试与检查
-
-```bash
-uv run pytest            # 全部用例（当前 110 个），跑在独立 PG 测试库 tracehub_test 上
-uv run ruff check .      # line-length 120、target py312，规则 E/F/I/UP/B
-```
-
-测试夹具在 `tests/conftest.py`：`client` 直接覆盖 `get_db` 依赖指向测试库，
-`auth_headers` 给出登录后的请求头，`project` / `admin_user` 提供常用基础数据。
-改行为就要补 / 改 `tests/test_*.py`，提交前两条命令都要过。
-
-单元测试**跑在真实 PostgreSQL 上**（库名 `tracehub_test`，不存在会自动创建），和开发、生产同一个方言，
-避免"测试库能过、线上才暴露"的差异。每个用例开始前 `TRUNCATE ... RESTART IDENTITY CASCADE` 清表，
-用例之间互不影响，也不会碰开发库 `tracehub`。跑之前先 `docker compose up -d postgres`；
-换库用 `TEST_DATABASE_URL` 覆盖。
-
----
-
-## 9. 写代码的约定
-
-完整规则见 [../docs/code-standards.md](../docs/code-standards.md) 的第 6、7 节，这里只留最容易被忽略的几条：
-
-1. **只用官方支持的写法**：`Annotated` 依赖注入、SQLAlchemy 2.0 `Mapped` / `select()`、Alembic 迁移。
-2. **依赖注入统一走 `core/deps.py`** 的 `DbSession` / `CurrentUser` / `require_menu_access` /
-   `require_permission`，不要在函数体里按固定账号或固定角色名放行。
-3. **查询参数写 `Annotated[..., Query(description="...")]`**，中文说明会进 `/docs`。
-4. **筛选条件多的列表接口**把参数收成 `@dataclass` 再用 `Depends` 转换（见 `api/v1/items.py` 的 `ItemFilters`），
-   分页统一用 `schemas/common.py` 的 `Page` 容器，每页上限 200。
-5. **注释只写"为什么"**，反直觉的取舍、绕开的坑、口径定义必须留一句。
+具体分层与写法以 [../docs/code-standards.md](../docs/code-standards.md) 为准。
