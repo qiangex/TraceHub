@@ -3,7 +3,6 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.api.v1 import api_router
 from app.core.config import settings
+from app.core.storage import get_storage
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -29,7 +29,7 @@ TraceHub —— 需求与整改问题台账。
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
+    get_storage()
     yield
 
 

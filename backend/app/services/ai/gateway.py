@@ -17,8 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.ai_security import decrypt_api_key
-from app.core.config import settings
 from app.models import AiCallLog, AiProvider
+from app.services.ai_setting_service import AiRuntimeSettings, resolve_ai_settings
 
 logger = logging.getLogger(__name__)
 
@@ -152,14 +152,14 @@ def attempt_timeout(configured_seconds: float, remaining_seconds: float) -> floa
     return round(min(configured_seconds, remaining_seconds), 3)
 
 
-def effective_timeout(configured_seconds: float) -> float:
+def effective_timeout(configured_seconds: float, total_timeout_seconds: float) -> float:
     """把单个配置的超时收进整链预算。
 
     测试连接、拉模型列表这些单次调用也用同一个上限，
-    保证任何一次模型 HTTP 请求都在 `AI_TOTAL_TIMEOUT_SECONDS` 内返回，
+    保证任何一次模型 HTTP 请求都在调用设置的总预算内返回，
     不会拖到前端超时之后还在后台跑。
     """
-    return max(min(configured_seconds, settings.ai_total_timeout_seconds), MIN_ATTEMPT_SECONDS)
+    return max(min(configured_seconds, total_timeout_seconds), MIN_ATTEMPT_SECONDS)
 
 
 def _headers(api_key: str | None) -> dict[str, str]:
@@ -182,13 +182,13 @@ def _json_text(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
-def _capture_body(value: object | None) -> str | None:
+def _capture_body(value: object | None, runtime: AiRuntimeSettings) -> str | None:
     """统一截断请求与响应正文，避免单条审计日志无限增长。"""
-    if value is None or not settings.ai_log_capture_bodies:
+    if value is None or not runtime.log_capture_bodies:
         return None
 
     text = value if isinstance(value, str) else _json_text(value)
-    limit = max(settings.ai_log_body_max_chars, 0)
+    limit = max(runtime.log_body_max_chars, 0)
     if len(text) <= limit:
         return text
     return f"{text[:limit]}\n\n[内容已截断，原始长度 {len(text)} 字符]"
@@ -486,6 +486,7 @@ def write_call_log(
     """用同库独立会话落日志，避免一次只读业务请求因日志而漏记。"""
     if db is None:
         return
+    runtime = resolve_ai_settings(db)
     record = AiCallLog(
         request_id=request_id,
         attempt=attempt,
@@ -508,8 +509,8 @@ def write_call_log(
         upstream_request_id=upstream_request_id[:128] if upstream_request_id else None,
         is_stream=is_stream,
         finish_reason=finish_reason[:64] if finish_reason else None,
-        request_body=_capture_body(request_body),
-        response_body=_capture_body(response_body),
+        request_body=_capture_body(request_body, runtime),
+        response_body=_capture_body(response_body, runtime),
         cost_amount=cost_amount,
         cost_currency=cost_currency,
         error_type=error_type,
@@ -547,24 +548,9 @@ def _candidate_from_provider(provider: AiProvider) -> _ProviderCandidate:
         api_key=api_key,
         model=provider.current_model or "",
         timeout_seconds=provider.timeout_seconds,
-        max_tokens=settings.ai_max_tokens,
+        max_tokens=provider.max_tokens,
         config_error=config_error,
     )
-
-
-def _environment_candidate() -> _ProviderCandidate | None:
-    if not settings.ai_enabled:
-        return None
-    return _ProviderCandidate(
-        provider_id=None,
-        name=f"环境变量（{settings.ai_provider}）",
-        base_url=settings.ai_base_url,
-        api_key=settings.ai_api_key,
-        model=settings.ai_model,
-        timeout_seconds=settings.ai_timeout_seconds,
-        max_tokens=settings.ai_max_tokens,
-    )
-
 
 
 def _role_provider(db: Session, role: str) -> AiProvider | None:
@@ -579,21 +565,20 @@ def _role_provider(db: Session, role: str) -> AiProvider | None:
 
 
 def has_available_model(db: Session | None = None) -> bool:
-    """判断数据库配置或环境变量是否至少有一个可调用模型。"""
-    if db is not None:
-        configured = db.execute(
-            select(AiProvider.id)
-            .where(
-                AiProvider.role.in_(("default", "fallback")),
-                AiProvider.is_active.is_(True),
-                AiProvider.current_model.is_not(None),
-                AiProvider.current_model != "",
-            )
-            .limit(1)
-        ).scalar_one_or_none()
-        if configured is not None:
-            return True
-    return settings.ai_enabled
+    """判断数据库里是否至少有一个可调用的默认或备用模型。"""
+    if db is None:
+        return False
+    configured = db.execute(
+        select(AiProvider.id)
+        .where(
+            AiProvider.role.in_(("default", "fallback")),
+            AiProvider.is_active.is_(True),
+            AiProvider.current_model.is_not(None),
+            AiProvider.current_model != "",
+        )
+        .limit(1)
+    ).scalar_one_or_none()
+    return configured is not None
 
 
 def gateway_chat(
@@ -609,23 +594,21 @@ def gateway_chat(
     min_interval_seconds: float = 0.0,
     rate_limit_retries: int = 0,
 ) -> Any | None:
-    """按默认 → 备用 → 环境变量调用；每次尝试都写一条审计记录。"""
+    """按默认 → 备用调用；每次尝试都写一条审计记录。"""
     candidates: list[_ProviderCandidate] = []
     if db is not None:
         for role in ("default", "fallback"):
             provider = _role_provider(db, role)
             if provider is not None:
                 candidates.append(_candidate_from_provider(provider))
-    environment = _environment_candidate()
-    if environment is not None:
-        candidates.append(environment)
     if not candidates:
         return None
 
+    runtime = resolve_ai_settings(db)
     request_id = uuid4().hex
     # 整条降级链共享一份时间预算：单次超时再长也不会超预算，预算用完就停止降级，
     # 这样后端不会在前端已经超时之后还在后台继续调模型。
-    deadline = _now() + settings.ai_total_timeout_seconds
+    deadline = _now() + runtime.total_timeout_seconds
     call_attempt = 0
     retry_limit = min(max(rate_limit_retries, 0), MAX_RATE_LIMIT_RETRIES)
     for candidate_index, candidate in enumerate(candidates, start=1):
@@ -679,7 +662,7 @@ def gateway_chat(
                         fallback_used=fallback_used,
                         error_type="timeout",
                         error_message=(
-                            f"模型调用总预算（{settings.ai_total_timeout_seconds:g}s）"
+                            f"模型调用总预算（{runtime.total_timeout_seconds:g}s）"
                             "已用完，未再尝试该候选"
                         ),
                     )

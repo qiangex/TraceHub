@@ -2,13 +2,12 @@
 
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, Query, status
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.permissions import has_any_menu_access, has_permission
-from app.core.security import decode_access_token, decode_calendar_feed_token
+from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models import User
 
@@ -60,34 +59,3 @@ def require_menu_access(*route_keys: str):
         return user
 
     return dependency
-
-
-def verify_ingest_token(
-    x_tracehub_token: Annotated[str | None, Header(alias="X-TraceHub-Token")] = None,
-) -> None:
-    """外部系统（IM 机器人等）写入时校验的共享令牌。"""
-    if not x_tracehub_token or x_tracehub_token != settings.ingest_token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="写入令牌无效")
-
-
-def verify_calendar_token(
-    db: DbSession,
-    token: Annotated[str | None, Query(description="日历订阅令牌，取自 CALENDAR_TOKEN 配置")] = None,
-) -> User:
-    """校验日历订阅令牌并返回令牌所属用户。
-
-    日历客户端不会带 Authorization 头，令牌只能放进 URL，所以这里单独用一个只读令牌，
-    不复用登录 JWT。令牌只包含用户 ID，查询时仍按该用户当前角色的数据范围过滤。
-    """
-    if not settings.calendar_token:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="未配置 CALENDAR_TOKEN，日历订阅未开启",
-        )
-    user_id = decode_calendar_feed_token(token or "")
-    if user_id is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="订阅令牌无效")
-    user = db.get(User, user_id)
-    if user is None or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="订阅账号不存在或已停用")
-    return user

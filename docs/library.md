@@ -55,7 +55,7 @@ API 和 Worker 共享同一份文件卷，但使用不同的运行环境。Libre
 | `library_import_tasks` | 导入任务：批次、来源资料/版本快照、状态、持久化草稿、失败原因和生成数量 |
 | `library_import_items` | 任务生成的记录快照：记录编号、标题和关联记录 ID |
 
-文件本身存 `STORAGE_DIR/library/<document_id>/v<version>/...`，数据库保存元数据和路径，不用大字段存二进制。
+文件本身存 `STORAGE_DIR/library/documents/...`，数据库只保存相对对象键，不用大字段存二进制。
 
 ## 四、上传与版本状态机
 
@@ -86,16 +86,15 @@ processing
 
 自动归并需要同时满足：
 
-- 综合分不低于 `LIBRARY_AUTO_MERGE_SCORE`，默认 `0.88`
-- 正文相似度不低于 `LIBRARY_AUTO_MERGE_CONTENT_SCORE`，默认 `0.80`
+- 综合分不低于 `0.88`
+- 正文相似度不低于 `0.80`
 - 文件名相似度不低于 `0.60`
 - 同部门、同项目、同资料类型
 - 第一名比第二名至少高 `0.04`，避免多个候选难分时猜错
 
-不满足自动归并但达到 `LIBRARY_CONFIRM_MERGE_SCORE`（默认 `0.72`）时，只进入人工确认。
+不满足自动归并但综合分达到 `0.72` 时，只进入人工确认。
 真实需求常在文件名里只改日期、正文却改动较多，因此文件名噪点清理后相似度不低于
-`LIBRARY_CONFIRM_NAME_SCORE`（默认 `0.90`）、综合分不低于 `LIBRARY_CONFIRM_NEAR_SCORE`
-（默认 `0.60`）且正文仍有基本相关性时，也会进入人工确认。它不会自动归并，避免把“同名但不同需求”
+`0.90`、综合分不低于 `0.60` 且正文仍有基本相关性时，也会进入人工确认。它不会自动归并，避免把“同名但不同需求”
 悄悄合进同一资料。错误归并可以通过“拆分为独立资料”撤销。
 
 新上传会按当前规则自动识别并进入人工确认。算法升级前已经误拆的历史资料不会在迁移中自动合并；
@@ -154,7 +153,7 @@ PaddleOCR，而不是改上传和版本主流程。
 1. `pg_trgm` / `ILIKE`：标题、文件名、正文分块，适合编号、错误码、专有名词。
 2. pgvector：`bge-small-zh-v1.5` 语义召回，补同义表达和自然语言问法。
 
-语义召回会先按 `LIBRARY_SEARCH_SEMANTIC_MIN_SCORE`（默认 `0.55`）过滤，低于下限的最近邻不参与融合；
+语义召回会先按固定下限 `0.55` 过滤，低于下限的最近邻不参与融合；
 避免无关问题因为“总有一个最接近的向量”而返回资料。两路结果再使用 RRF 融合。默认只搜索当前版本；开启 `include_history=true` 后按
 “资料 ID + 版本 ID”合并，历史版本不会被当前版本覆盖。
 
@@ -187,34 +186,47 @@ Worker 用 PostgreSQL `SKIP LOCKED` 领取任务：
 
 ## 十、存储与备份
 
-开发环境文件在 `data/uploads/library`；Docker 生产环境在具名卷 `tracehub-uploads`。
+开发环境文件在 `data/uploads`；Docker 生产环境在具名卷 `tracehub-uploads`。
+
+```text
+data/uploads/
+├─ ledger/attachments/<shard>/<item_id>/<uuid><ext>
+├─ library/documents/<shard>/<document_id>/v<N>/
+│  ├─ original.<ext>
+│  └─ derived/
+│     ├─ preview.pdf
+│     ├─ preview.xlsx
+│     └─ searchable.pdf
+├─ library/staging/<yyyy>/<mm>/<batch_hash>/<upload_id>/
+│  ├─ original.<ext>
+│  └─ derived/
+└─ tmp/document-imports/<yyyy>/<mm>/<import_id>/
+```
+
+`shard` 是稳定 ID 对 256 取模的两位十六进制；上传成功或解析确认后，暂存和临时目录会被清理。
+数据库只存 `storage_key`，用户原始文件名只放在数据库字段里，不参与路径拼接。
+业务代码依赖 `app/core/storage.py` 的存储接口，接入 S3 / MinIO / OSS 时只增加适配器，不改附件和资料库业务。
 
 备份必须同时覆盖：
 
 1. PostgreSQL：资料元数据、版本关系、分块、任务和台账关联。
-2. `tracehub-uploads`：原文件、转换 PDF、OCR PDF。
+2. `tracehub-uploads` 下的 `ledger/attachments` 与 `library/documents`。
+
+`library/staging` 和 `tmp` 是可清理的工作区，不纳入长期备份。
 
 只备份数据库会留下“资料存在但原文件丢失”；只备份文件则无法恢复版本和证据链。
 建议先备份数据库，再对文件卷做一致性快照；恢复后用资料详情的下载/预览逐项抽查。
 
 ## 十一、运维与验收
 
-关键配置：
+资料库的格式白名单、相似度阈值、OCR 语言、转换超时和向量模型属于固定处理策略，
+统一维护在 `backend/app/core/library_policy.py`。`.env` 只保留运行模式、模型缓存目录和 Worker 资源限制：
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
 | `LIBRARY_INLINE_PROCESSING` | 开发 `true` / Docker `false` | 是否在 API 请求内处理 |
-| `LIBRARY_SUPPORTED_EXTENSIONS` | 八种格式 | 上传白名单 |
+| `LIBRARY_EMBEDDING_CACHE_DIR` | 空 | 本地向量模型缓存目录 |
 | `MAX_UPLOAD_MB` | `20` | 单文件大小上限 |
-| `LIBRARY_AUTO_MERGE_SCORE` | `0.88` | 自动归并综合分 |
-| `LIBRARY_AUTO_MERGE_CONTENT_SCORE` | `0.80` | 自动归并正文分 |
-| `LIBRARY_CONFIRM_MERGE_SCORE` | `0.72` | 人工确认阈值 |
-| `LIBRARY_CONFIRM_NEAR_SCORE` | `0.60` | 高相似文件名的人工确认综合分下限 |
-| `LIBRARY_CONFIRM_NAME_SCORE` | `0.90` | 高相似文件名的人工确认文件名分下限 |
-| `LIBRARY_OCR_ENGINE` | `tesseract` | OCR 适配器 |
-| `LIBRARY_OCR_LANGUAGES` | `chi_sim+eng` | Tesseract 语言包 |
-| `LIBRARY_EMBEDDING_MODEL` | `BAAI/bge-small-zh-v1.5` | 512 维本地向量模型 |
-| `LIBRARY_SEARCH_SEMANTIC_MIN_SCORE` | `0.55` | 语义检索最低余弦相似度 |
 | `LIBRARY_WORKER_CPUS` | `2` | Worker CPU 上限 |
 | `LIBRARY_WORKER_MEMORY_LIMIT` | `2g` | Worker 内存上限 |
 

@@ -20,7 +20,7 @@ from app.db.base import utcnow
 from app.models import Dept, Item, ItemStatus, LogKind, Priority, Project, Tag, UpdateLog, User
 from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS, PRIORITY_LABELS
 from app.schemas.item import ItemBatchRequest, ItemCreate, ItemUpdate
-from app.services import attachment_service, ticket_sync
+from app.services import attachment_service
 
 STALE_DAYS_DEFAULT = 14
 
@@ -115,7 +115,6 @@ def apply_keyword(stmt: Select, keyword: str) -> Select:
             Item.description.ilike(pattern),
             Item.raw_text.ilike(pattern),
             Item.source.ilike(pattern),
-            Item.external_ref.ilike(pattern),
         )
     )
 
@@ -235,8 +234,6 @@ def create_item(
     )
     db.commit()
     db.refresh(item)
-    if item.external_ref:
-        _notify_external(db, item, "created")
     return item
 
 
@@ -253,7 +250,6 @@ TRACKED_FIELDS = (
     "priority",
     "due_date",
     "estimated_days",
-    "external_ref",
 )
 
 # 字段变更写进时间线时用中文名，避免时间线上出现一排英文字段名
@@ -270,7 +266,6 @@ FIELD_LABELS = {
     "priority": "优先级",
     "due_date": "截止日期",
     "estimated_days": "估点",
-    "external_ref": "外部编号",
     "status": "状态",
     "tags": "标签",
 }
@@ -394,11 +389,6 @@ def _append_audit_change(
     )
 
 
-def _notify_external(db: Session, item: Item, event: str) -> None:
-    """状态变化推给外部工单系统。没绑外部编号或没配同步地址时是空操作。"""
-    ticket_sync.notify(db, item, event=event)
-
-
 def update_item(
     db: Session,
     item: Item,
@@ -462,8 +452,6 @@ def update_item(
         )
     db.commit()
     db.refresh(item)
-    if {"status", "external_ref"} & set(changes):
-        _notify_external(db, item, "updated")
     return item
 
 
@@ -523,7 +511,6 @@ def batch_update(
 
     now = utcnow()
     updated = 0
-    touched: list[Item] = []
     for item in found:
         changes: list[str] = []
         details: list[dict] = []
@@ -533,9 +520,6 @@ def batch_update(
             _append_audit_change(lookups, details, "status", item.status, payload.status)
             _apply_status(item, payload.status)
             changes.append("status")
-            status_changed = True
-        else:
-            status_changed = False
 
         if project is not None:
             if item.project_id != payload.project_id:
@@ -577,8 +561,6 @@ def batch_update(
             _append_audit_change(lookups, details, "tags", tags_before, [tag.name for tag in item.tags])
 
         item.last_activity_at = now
-        if status_changed:
-            touched.append(item)
         db.add(
             UpdateLog(
                 item_id=item.id,
@@ -596,8 +578,6 @@ def batch_update(
         updated += 1
 
     db.commit()
-    for item in touched:
-        _notify_external(db, item, "status_changed")
     return updated, missing
 
 
@@ -666,14 +646,8 @@ def change_status(
     new_status: str,
     actor: User,
     note: str | None = None,
-    *,
-    notify_external: bool = True,
 ) -> Item:
-    """改状态并留痕。
-
-    `notify_external=False` 用于"外部系统推过来的变化"：那边已经是新的，
-    再反向推一次会让两边互相触发。
-    """
+    """改状态并留痕。"""
     if new_status == item.status:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="状态未发生变化")
 
@@ -697,8 +671,6 @@ def change_status(
     )
     db.commit()
     db.refresh(item)
-    if notify_external:
-        _notify_external(db, item, "status_changed")
     return item
 
 

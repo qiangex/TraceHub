@@ -3,6 +3,7 @@
 import logging
 import threading
 
+from app.core import library_policy
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -13,7 +14,7 @@ _lock = threading.Lock()
 
 
 def available() -> bool:
-    if not settings.library_embedding_enabled:
+    if not library_policy.EMBEDDING_ENABLED:
         return False
     if _model_failed:
         return False
@@ -36,7 +37,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     except Exception:  # noqa: BLE001 - 模型异常不应阻断资料入库
         logger.warning("资料向量生成失败", exc_info=True)
         return []
-    return [vector[: settings.library_embedding_dimensions] for vector in vectors]
+    return [vector[: library_policy.EMBEDDING_DIMENSIONS] for vector in vectors]
 
 
 def embed_query(text: str) -> list[float] | None:
@@ -60,9 +61,9 @@ def _get_model():
                 else None
             )
             _model = TextEmbedding(
-                model_name=settings.library_embedding_model,
+                model_name=library_policy.EMBEDDING_MODEL,
                 cache_dir=cache_dir,
-                threads=settings.library_embedding_threads,
+                threads=library_policy.EMBEDDING_THREADS,
             )
         except Exception:  # noqa: BLE001 - 模型下载或依赖缺失时降级
             _model_failed = True

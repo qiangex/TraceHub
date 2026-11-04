@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import Float, bindparam, cast, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.config import settings
+from app.core import library_policy
 from app.core.data_scope import DataScope, apply_library_scope
 from app.models import LibraryChunk, LibraryDocument, LibraryVersion
 from app.models.library import VectorType
@@ -71,7 +71,7 @@ def find_candidates(
         stmt = stmt.where(LibraryDocument.id != exclude_document_id)
     if project_id is not None:
         stmt = stmt.where(LibraryDocument.project_id == project_id)
-    docs = list(db.execute(stmt.limit(settings.library_match_scan_limit)).scalars())
+    docs = list(db.execute(stmt.limit(library_policy.MATCH_SCAN_LIMIT)).scalars())
     semantic_ids = _semantic_candidate_ids(
         db,
         text=text,
@@ -95,7 +95,7 @@ def find_candidates(
         preliminary.append((recall_score, document, version, name_score, metadata_score))
 
     preliminary.sort(key=lambda item: item[0], reverse=True)
-    shortlisted = preliminary[: settings.library_match_detail_limit]
+    shortlisted = preliminary[: library_policy.MATCH_DETAIL_LIMIT]
     shortlisted_ids = {item[1].id for item in shortlisted}
     for item in preliminary:
         if item[1].id in semantic_ids and item[1].id not in shortlisted_ids:
@@ -162,7 +162,7 @@ def _semantic_candidate_ids(
             bindparam(
                 "match_embedding",
                 value=vector,
-                type_=VectorType(512),
+                type_=VectorType(library_policy.EMBEDDING_DIMENSIONS),
             )
         ),
         Float,
@@ -179,7 +179,7 @@ def _semantic_candidate_ids(
             LibraryChunk.embedding.is_not(None),
         )
         .order_by(distance)
-        .limit(settings.library_match_semantic_limit * 3)
+        .limit(library_policy.MATCH_SEMANTIC_LIMIT * 3)
     )
     if project_id is not None:
         stmt = stmt.where(LibraryDocument.project_id == project_id)
@@ -188,7 +188,7 @@ def _semantic_candidate_ids(
     for document_id in db.execute(stmt).scalars():
         if document_id not in ids:
             ids.append(document_id)
-        if len(ids) >= settings.library_match_semantic_limit:
+        if len(ids) >= library_policy.MATCH_SEMANTIC_LIMIT:
             break
     return set(ids)
 

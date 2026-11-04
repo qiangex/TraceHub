@@ -6,7 +6,7 @@ import { itemChangedBus } from '@/utils/event-bus';
 import { createItem, fetchItemDetail, fetchSimilarItems, updateItem } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 
-/** 列表里传进来的是摘要（没有描述 / 来源 / 外部编号），所以详情字段都按可选处理。 */
+/** 列表里传进来的是摘要（没有描述 / 来源），所以详情字段都按可选处理。 */
 export type FormItem = Api.Item.ListItem & Partial<Api.Item.Detail>;
 
 defineOptions({
@@ -37,7 +37,6 @@ const form = reactive<Api.Item.Payload>({
   priority: 'medium',
   due_date: null,
   estimated_days: null,
-  external_ref: null,
   tag_ids: []
 });
 
@@ -48,7 +47,7 @@ const deptOptions = computed(() => toDeptOptions(meta.depts));
 
 /**
  * 列表拿到的是摘要，编辑时再拉一次详情，
- * 否则保存会把描述、来源、外部编号这几项清空。
+ * 否则保存会把描述、来源这几项清空。
  */
 async function reset() {
   const target = props.item;
@@ -65,7 +64,6 @@ async function reset() {
     priority: target?.priority ?? 'medium',
     due_date: target?.due_date ?? null,
     estimated_days: target?.estimated_days ?? null,
-    external_ref: target?.external_ref ?? null,
     tag_ids: target?.tags.map(tag => tag.id) ?? []
   });
   similar.value = [];
@@ -84,7 +82,6 @@ async function reset() {
       source: detail.source ?? '',
       dept_id: detail.dept_id,
       estimated_days: detail.estimated_days ?? null,
-      external_ref: detail.external_ref ?? null,
       tag_ids: detail.tags.map(tag => tag.id)
     });
   } finally {
@@ -129,8 +126,7 @@ async function save() {
       ...form,
       title: form.title.trim(),
       description: form.description || null,
-      source: form.source || null,
-      external_ref: form.external_ref?.trim() || null
+      source: form.source || null
     };
 
     const { data: saved, error } = props.item ? await updateItem(props.item.id, payload) : await createItem(payload);
@@ -286,14 +282,6 @@ function submit() {
 
           <NFormItem label="来源">
             <NInput v-model:value="form.source" maxlength="120" placeholder="谁提的、哪个群、哪次会议" />
-          </NFormItem>
-
-          <NFormItem v-if="isEdit" label="外部编号">
-            <NInput
-              v-model:value="form.external_ref"
-              maxlength="128"
-              placeholder="对接的工单编号，如 jira:PROJ-128、zentao:3412"
-            />
           </NFormItem>
         </NForm>
       </NSpin>

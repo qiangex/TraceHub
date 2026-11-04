@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def llm_available(db: Session | None = None) -> bool:
-    """数据库配置或环境变量至少有一个可用模型时为真。"""
+    """数据库里至少配置了一个可用模型时为真。"""
     return has_available_model(db)
 
 

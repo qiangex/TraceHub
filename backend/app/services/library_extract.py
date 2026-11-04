@@ -11,7 +11,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from app.core.config import settings
+from app.core import library_policy
 from app.services import library_ocr, library_storage
 from app.services.documents.assets import ExtractedImage
 from app.services.documents.ooxml import docx_text_with_images, xlsx_images_by_row
@@ -42,8 +42,7 @@ class ExtractionResult:
 def extract(storage_key: str, extension: str, filename: str) -> ExtractionResult:
     """按格式提取可检索文本，并尽力生成统一预览产物。"""
     suffix = extension.lower()
-    path = library_storage.path_of(storage_key)
-    source = path.read_bytes()
+    source = library_storage.read_bytes(storage_key)
     if suffix in TEXT_EXTENSIONS:
         return _text_document(storage_key, source)
     if suffix == ".docx":
@@ -69,7 +68,7 @@ def sheet_preview(storage_key: str, extension: str, *, max_rows: int | None = No
     data = sheet_source_bytes(storage_key, extension)
     if data is None:
         return []
-    return _read_sheets(data, max_rows=max_rows or settings.library_sheet_preview_rows)
+    return _read_sheets(data, max_rows=max_rows or library_policy.SHEET_PREVIEW_ROWS)
 
 
 def sheet_source_bytes(storage_key: str, extension: str) -> bytes | None:
@@ -106,7 +105,7 @@ def _docx_document(storage_key: str, source: bytes) -> ExtractionResult:
     preview_key = None
     preview_status = "unavailable"
     if preview:
-        preview_key = library_storage.write_sibling_file(storage_key, "preview.pdf", preview)
+        preview_key = library_storage.write_derived_file(storage_key, "preview.pdf", preview)
         preview_status = "ready"
     else:
         warnings.append("LibreOffice 不可用，暂时无法生成 Word 版面预览")
@@ -140,7 +139,7 @@ def _legacy_word_document(storage_key: str) -> ExtractionResult:
     preview_key = None
     preview_status = "unavailable"
     if preview:
-        preview_key = library_storage.write_sibling_file(storage_key, "preview.pdf", preview)
+        preview_key = library_storage.write_derived_file(storage_key, "preview.pdf", preview)
         preview_status = "ready"
     else:
         warnings.append("LibreOffice 不可用，暂时无法生成 DOC 版面预览")
@@ -248,7 +247,7 @@ def _pdf_document(storage_key: str, source: bytes, filename: str) -> ExtractionR
     text = "\n\n".join(page for page in pages if page)
     chunks = _chunk_pdf_pages(pages, text, ocr_pages)
     searchable_key = (
-        library_storage.write_sibling_file(storage_key, "searchable.pdf", searchable)
+        library_storage.write_derived_file(storage_key, "searchable.pdf", searchable)
         if searchable is not None
         else None
     )
@@ -501,7 +500,7 @@ def _dedupe_warnings(warnings: list[str]) -> list[str]:
 
 
 def _ocr_image_bytes(content: bytes, filename: str) -> tuple[str | None, str | None]:
-    if not settings.library_image_ocr_enabled:
+    if not library_policy.IMAGE_OCR_ENABLED:
         return None, None
     try:
         engine = library_ocr.get_engine()
@@ -516,8 +515,8 @@ def _ocr_image_bytes(content: bytes, filename: str) -> tuple[str | None, str | N
         try:
             text = engine.image_text(
                 image_path,
-                languages=settings.library_ocr_languages,
-                timeout=settings.library_image_ocr_timeout_seconds,
+                languages=library_policy.OCR_LANGUAGES,
+                timeout=library_policy.IMAGE_OCR_TIMEOUT_SECONDS,
             )
         except library_ocr.OcrError as exc:
             logger.warning("资料图片 OCR 失败: %s", filename, exc_info=True)
@@ -531,15 +530,17 @@ def _run_ocr(storage_key: str, filename: str) -> bytes | None:
     except library_ocr.OcrError as exc:
         logger.warning("资料 OCR 引擎不可用: %s", exc)
         return None
-    source = library_storage.path_of(storage_key)
+    source = library_storage.read_bytes(storage_key)
     with tempfile.TemporaryDirectory(prefix="tracehub-ocr-") as temp_dir:
+        source_path = Path(temp_dir) / f"source{Path(storage_key).suffix}"
+        source_path.write_bytes(source)
         output = Path(temp_dir) / f"{Path(filename).stem}-ocr.pdf"
         try:
             engine.searchable_pdf(
-                source,
+                source_path,
                 output,
-                languages=settings.library_ocr_languages,
-                timeout=settings.library_ocr_timeout_seconds,
+                languages=library_policy.OCR_LANGUAGES,
+                timeout=library_policy.OCR_TIMEOUT_SECONDS,
             )
         except library_ocr.OcrError:
             logger.warning("资料 OCR 失败: %s", filename, exc_info=True)
@@ -548,8 +549,8 @@ def _run_ocr(storage_key: str, filename: str) -> bytes | None:
 
 
 def _convert_storage_file(storage_key: str, target_extension: str) -> bytes | None:
-    source = library_storage.path_of(storage_key)
-    return _convert_path(source, target_extension)
+    source = library_storage.read_bytes(storage_key)
+    return _convert_bytes(source, Path(storage_key).suffix, target_extension)
 
 
 def _convert_bytes(source: bytes, source_extension: str, target_extension: str) -> bytes | None:
@@ -563,16 +564,13 @@ def _legacy_sheet_workbook_bytes(
     storage_key: str,
     source: bytes,
 ) -> tuple[bytes | None, str | None]:
-    cached_path = library_storage.path_of(storage_key).with_name(SHEET_PREVIEW_FILENAME)
-    if cached_path.exists():
-        return cached_path.read_bytes(), library_storage.sibling_key_if_exists(
-            storage_key,
-            SHEET_PREVIEW_FILENAME,
-        )
+    cached_key = library_storage.derived_key_if_exists(storage_key, SHEET_PREVIEW_FILENAME)
+    if cached_key:
+        return library_storage.read_bytes(cached_key), cached_key
     converted = _convert_bytes(source, ".xls", ".xlsx")
     if converted is None:
         return None, None
-    preview_key = library_storage.write_sibling_file(
+    preview_key = library_storage.write_derived_file(
         storage_key,
         SHEET_PREVIEW_FILENAME,
         converted,
@@ -581,7 +579,7 @@ def _legacy_sheet_workbook_bytes(
 
 
 def _convert_path(source: Path, target_extension: str) -> bytes | None:
-    binary = shutil.which(settings.library_soffice_binary)
+    binary = shutil.which(library_policy.SOFFICE_BINARY)
     if not binary:
         return None
     with tempfile.TemporaryDirectory(prefix="tracehub-office-") as temp_dir:
@@ -604,7 +602,7 @@ def _convert_path(source: Path, target_extension: str) -> bytes | None:
                 command,
                 capture_output=True,
                 text=True,
-                timeout=settings.library_conversion_timeout_seconds,
+                timeout=library_policy.CONVERSION_TIMEOUT_SECONDS,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired):

@@ -11,7 +11,7 @@ declare namespace Api {
 
     type Priority = 'high' | 'medium' | 'low';
 
-    type LogKind = 'comment' | 'status_change' | 'field_change' | 'system' | 'external';
+    type LogKind = 'comment' | 'status_change' | 'field_change' | 'system';
 
     /** 列表行。 */
     interface ListItem {
@@ -69,8 +69,6 @@ declare namespace Api {
       raw_text?: string | null;
       reporter?: Api.User.Brief | null;
       completed_at?: string | null;
-      /** 外部工单编号，格式 <系统>:<编号> */
-      external_ref?: string | null;
       ai_meta?: Record<string, unknown> | null;
       /** 已报工人天合计 */
       actual_days: number;
@@ -91,7 +89,6 @@ declare namespace Api {
       priority?: Priority;
       due_date?: string | null;
       estimated_days?: number | null;
-      external_ref?: string | null;
       tag_ids?: number[];
     }
 

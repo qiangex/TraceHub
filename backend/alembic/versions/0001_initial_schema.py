@@ -50,6 +50,7 @@ def upgrade() -> None:
         sa.Column("available_models", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("role", sa.String(length=16), nullable=True),
         sa.Column("timeout_seconds", sa.Float(), nullable=False),
+        sa.Column("max_tokens", sa.Integer(), server_default="2048", nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False),
         sa.Column("last_test_at", sa.DateTime(), nullable=True),
         sa.Column("last_test_ok", sa.Boolean(), nullable=True),
@@ -75,6 +76,25 @@ def upgrade() -> None:
         ["role"],
         unique=True,
         postgresql_where=sa.text("role = 'fallback'"),
+    )
+    op.create_table(
+        "ai_settings",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("total_timeout_seconds", sa.Float(), nullable=False),
+        sa.Column("log_capture_bodies", sa.Boolean(), nullable=False),
+        sa.Column("log_body_max_chars", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.CheckConstraint("id = 1", name="ck_ai_settings_singleton"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.execute(
+        """
+        INSERT INTO ai_settings (
+            id, total_timeout_seconds, log_capture_bodies, log_body_max_chars
+        )
+        VALUES (1, 25, true, 100000)
+        """
     )
     op.create_table(
         "sys_dept",
@@ -277,7 +297,6 @@ def upgrade() -> None:
         sa.Column("due_date", sa.Date(), nullable=True),
         sa.Column("completed_at", sa.DateTime(), nullable=True),
         sa.Column("estimated_days", sa.Numeric(precision=6, scale=2), nullable=True),
-        sa.Column("external_ref", sa.String(length=128), nullable=True),
         sa.Column("ai_meta", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("last_activity_at", sa.DateTime(), nullable=False),
         sa.Column("deleted_at", sa.DateTime(), nullable=True),
@@ -294,7 +313,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_ledger_items_deleted_at"), "ledger_items", ["deleted_at"], unique=False)
     op.create_index(op.f("ix_ledger_items_dept_id"), "ledger_items", ["dept_id"], unique=False)
     op.create_index("ix_ledger_items_due_date", "ledger_items", ["due_date"], unique=False)
-    op.create_index(op.f("ix_ledger_items_external_ref"), "ledger_items", ["external_ref"], unique=False)
     op.create_index("ix_ledger_items_last_activity", "ledger_items", ["last_activity_at"], unique=False)
     op.create_index(op.f("ix_ledger_items_priority"), "ledger_items", ["priority"], unique=False)
     op.create_index(op.f("ix_ledger_items_project_id"), "ledger_items", ["project_id"], unique=False)
@@ -1160,7 +1178,6 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_ledger_items_project_id"), table_name="ledger_items")
     op.drop_index(op.f("ix_ledger_items_priority"), table_name="ledger_items")
     op.drop_index("ix_ledger_items_last_activity", table_name="ledger_items")
-    op.drop_index(op.f("ix_ledger_items_external_ref"), table_name="ledger_items")
     op.drop_index("ix_ledger_items_due_date", table_name="ledger_items")
     op.drop_index(op.f("ix_ledger_items_dept_id"), table_name="ledger_items")
     op.drop_index(op.f("ix_ledger_items_deleted_at"), table_name="ledger_items")
@@ -1182,6 +1199,7 @@ def downgrade() -> None:
     op.drop_index("ix_ai_call_logs_created_at", table_name="ai_call_logs")
     op.drop_index(op.f("ix_ai_call_logs_call_type"), table_name="ai_call_logs")
     op.drop_table("ai_call_logs")
+    op.drop_table("ai_settings")
     op.drop_index(op.f("ix_sys_user_username"), table_name="sys_user")
     op.drop_index(op.f("ix_sys_user_dept_id"), table_name="sys_user")
     op.drop_table("sys_user")

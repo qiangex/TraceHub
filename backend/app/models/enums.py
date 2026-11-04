@@ -56,7 +56,6 @@ class LogKind(StrEnum):
     STATUS_CHANGE = "status_change"  # 状态流转
     FIELD_CHANGE = "field_change"  # 字段变更
     SYSTEM = "system"  # 系统事件
-    EXTERNAL = "external"  # 外部系统写入（IM / Git 等）
 
 
 class WorklogKind(StrEnum):

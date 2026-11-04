@@ -184,10 +184,6 @@ watch([visible, () => props.itemId], ([show, id]) => {
                   <dd>{{ item.source ?? '-' }}</dd>
                 </div>
                 <div>
-                  <dt>外部编号</dt>
-                  <dd>{{ item.external_ref ?? '-' }}</dd>
-                </div>
-                <div>
                   <dt>最后活动</dt>
                   <dd class="tabular-nums">{{ formatDateTime(item.last_activity_at) }}</dd>
                 </div>

@@ -38,8 +38,7 @@ export const LOG_KINDS: Record<Api.Item.LogKind, string> = {
   comment: '留言',
   status_change: '状态变更',
   field_change: '字段更新',
-  system: '系统',
-  external: '外部同步'
+  system: '系统'
 };
 
 /** 未闭环状态：超期、提醒、待办都按这个集合判断。 */

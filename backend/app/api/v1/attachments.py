@@ -4,11 +4,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi import status as http_status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access
 from app.core.permissions import has_any_menu_access
+from app.core.storage import content_disposition, get_storage
 from app.models import Attachment, User
 from app.schemas.common import Message
 from app.schemas.item import AttachmentOut
@@ -73,18 +74,20 @@ def download_attachment(
     attachment_id: int,
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*RECORD_DETAIL_READ_MENUS))],
-) -> FileResponse:
+) -> StreamingResponse:
     attachment = db.get(Attachment, attachment_id)
     if attachment is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")
     _get_readable_item(db, user, attachment.item_id)
 
-    path = attachment_service.storage_root() / attachment.storage_key
-    if not path.exists():
+    storage = get_storage()
+    if not storage.exists(attachment.storage_key):
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
 
-    return FileResponse(
-        path, filename=attachment.filename, media_type=attachment.content_type or "application/octet-stream"
+    return StreamingResponse(
+        storage.iter_bytes(attachment.storage_key),
+        media_type=attachment.content_type or "application/octet-stream",
+        headers={"Content-Disposition": content_disposition(attachment.filename)},
     )
 
 
@@ -103,8 +106,8 @@ def delete_attachment(
         data_scope=resolve_data_scope(db, actor),
     )
 
-    path = attachment_service.storage_root() / attachment.storage_key
-    path.unlink(missing_ok=True)
+    storage_key = attachment.storage_key
     db.delete(attachment)
     db.commit()
+    attachment_service.delete_attachment_file(storage_key)
     return Message(detail="已删除")

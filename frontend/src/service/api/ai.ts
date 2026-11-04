@@ -86,6 +86,16 @@ export function setAiProviderFallback(id: number) {
   return request<Api.Ai.Provider>({ url: `/ai/providers/${id}/fallback`, method: 'post' });
 }
 
+/** AI 全局调用设置 */
+export function fetchAiSettings() {
+  return request<Api.Ai.Settings>({ url: '/ai/settings', method: 'get' });
+}
+
+/** 更新 AI 全局调用设置 */
+export function updateAiSettings(payload: Api.Ai.SettingsPayload) {
+  return request<Api.Ai.Settings>({ url: '/ai/settings', method: 'patch', data: payload });
+}
+
 /** 模型调用记录 */
 export function fetchAiCallLogs(filters: Api.Ai.CallLogFilters = {}) {
   return request<Api.Common.PageResult<Api.Ai.CallLog>>({

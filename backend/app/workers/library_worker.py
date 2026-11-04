@@ -7,6 +7,7 @@ import signal
 import socket
 import time
 
+from app.core import library_policy
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.services import library_jobs
@@ -35,7 +36,7 @@ def main() -> None:
             if job is None:
                 if args.once:
                     return
-                time.sleep(max(settings.library_worker_poll_seconds, 0.2))
+                time.sleep(max(library_policy.WORKER_POLL_SECONDS, 0.2))
                 continue
             logger.info("领取资料任务 job=%s kind=%s", job.id, job.kind)
             library_jobs.run_job(db, job)

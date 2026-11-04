@@ -1,8 +1,6 @@
 """附件文件的统一落盘与数据库记录。"""
 
 import logging
-import shutil
-import uuid
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -10,15 +8,10 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.storage import attachment_key, attachment_prefix, get_storage
 from app.models import Attachment, Item, User
 
 logger = logging.getLogger(__name__)
-
-
-def storage_root() -> Path:
-    root = Path(settings.storage_dir)
-    root.mkdir(parents=True, exist_ok=True)
-    return root
 
 
 def create_attachment(
@@ -39,10 +32,9 @@ def create_attachment(
 
     safe_name = Path(filename or "").name or "attachment"
     suffix = Path(safe_name).suffix
-    storage_key = f"{item.id}/{uuid.uuid4().hex}{suffix}"
-    target = storage_root() / storage_key
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+    storage_key = attachment_key(item.id, suffix)
+    storage = get_storage()
+    storage.write_bytes(storage_key, content)
 
     attachment = Attachment(
         item_id=item.id,
@@ -53,20 +45,30 @@ def create_attachment(
         size=len(content),
     )
     db.add(attachment)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        storage.delete(storage_key)
+        raise
     db.refresh(attachment)
     return attachment
 
 
+def delete_attachment_file(storage_key: str) -> None:
+    """数据库删除完成后再清文件；失败只记日志，供后续巡检。"""
+    try:
+        get_storage().delete(storage_key)
+    except Exception:
+        logger.warning("清理附件文件失败: %s", storage_key, exc_info=True)
+
+
 def delete_item_storage(item_ids: Iterable[int]) -> None:
     """删除记录目录及其中所有附件文件；记录已提交删除后再调用。"""
-    root = storage_root()
+    storage = get_storage()
     for item_id in set(item_ids):
-        directory = root / str(item_id)
         try:
-            shutil.rmtree(directory)
-        except FileNotFoundError:
-            continue
-        except OSError:
+            storage.delete_prefix(attachment_prefix(item_id))
+        except Exception:
             # 文件清理失败不能把已经完成的数据库删除回滚成 500，留日志供后续巡检。
-            logger.warning("清理附件目录失败: %s", directory, exc_info=True)
+            logger.warning("清理附件目录失败: item_id=%s", item_id, exc_info=True)

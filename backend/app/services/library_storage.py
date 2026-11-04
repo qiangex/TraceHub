@@ -1,128 +1,136 @@
-"""资料库文件落盘与路径收敛。"""
+"""资料库对象键与文件操作。"""
 
-import shutil
-import uuid
-from pathlib import Path
+import logging
+from pathlib import Path, PurePosixPath
 
 from fastapi import HTTPException, status
 
-from app.core.config import settings
+from app.core.storage import (
+    derived_key as build_derived_key,
+)
+from app.core.storage import (
+    document_derived_key,
+    document_original_key,
+    document_prefix,
+    get_storage,
+    staging_original_key,
+)
 from app.models import LibraryDocument, LibraryDraft, LibraryVersion
 
-
-def library_root() -> Path:
-    root = Path(settings.storage_dir) / "library"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+logger = logging.getLogger(__name__)
 
 
 def save_incoming(batch_id: str, filename: str, content: bytes) -> str:
-    safe_name = Path(filename or "").name or "document"
-    suffix = Path(safe_name).suffix.lower()
-    relative = Path("_incoming") / batch_id / f"{uuid.uuid4().hex}{suffix}"
-    target = library_root() / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
-    return relative.as_posix()
-
-
-def path_of(storage_key: str) -> Path:
-    root = library_root().resolve()
-    target = (root / storage_key).resolve()
-    if root not in target.parents and target != root:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="非法的资料文件路径")
-    return target
+    """把上传文件放进暂存区；正式路径要等资料和版本号确定后再生成。"""
+    suffix = Path(filename or "").suffix.lower()
+    storage_key = staging_original_key(batch_id, suffix)
+    get_storage().write_bytes(storage_key, content)
+    return storage_key
 
 
 def read_bytes(storage_key: str) -> bytes:
-    path = path_of(storage_key)
-    if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料文件已丢失")
-    return path.read_bytes()
+    try:
+        return get_storage().read_bytes(storage_key)
+    except FileNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料文件已丢失") from None
 
 
-def move_to_version(
+def derived_key(storage_key: str, filename: str) -> str:
+    return build_derived_key(storage_key, filename)
+
+
+def write_derived_file(storage_key: str, filename: str, content: bytes) -> str:
+    key = derived_key(storage_key, filename)
+    get_storage().write_bytes(key, content)
+    return key
+
+
+def derived_key_if_exists(storage_key: str, filename: str) -> str | None:
+    key = derived_key(storage_key, filename)
+    return key if get_storage().exists(key) else None
+
+
+def copy_to_version(
     draft: LibraryDraft,
     document: LibraryDocument,
     version_no: int,
 ) -> str:
-    """把暂存文件转成正式版本文件；数据库事务失败时由调用方保留暂存副本。"""
-    suffix = Path(draft.filename).suffix.lower()
-    relative = Path(str(document.id)) / f"v{version_no}" / f"original{suffix}"
-    target = library_root() / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    source = path_of(draft.storage_key)
-    if source.exists():
-        shutil.move(str(source), target)
-    return relative.as_posix()
+    """把暂存原件复制到正式版本路径；数据库提交成功后再清理暂存。"""
+    target_key = document_original_key(document.id, version_no, draft.extension)
+    _copy_once(draft.storage_key, target_key)
+    return target_key
 
 
-def write_version_file(document_id: int, version_no: int, filename: str, content: bytes) -> str:
-    relative = Path(str(document_id)) / f"v{version_no}" / filename
-    target = library_root() / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
-    return relative.as_posix()
-
-
-def write_sibling_file(storage_key: str, filename: str, content: bytes) -> str:
-    source = path_of(storage_key)
-    target = source.parent / filename
-    target.write_bytes(content)
-    return target.relative_to(library_root()).as_posix()
-
-
-def sibling_key_if_exists(storage_key: str, filename: str) -> str | None:
-    """返回已有同目录产物，供 Worker 缓存和后续 API 读取共用。"""
-    target = path_of(storage_key).with_name(filename)
-    if not target.exists():
-        return None
-    return target.relative_to(library_root()).as_posix()
-
-
-def move_to_version_key(
-    storage_key: str | None,
+def copy_derived_to_version(
+    source_key: str | None,
     document_id: int,
     version_no: int,
-    filename: str | None = None,
+    filename: str,
 ) -> str | None:
-    if not storage_key:
+    if not source_key:
         return None
-    source = path_of(storage_key)
-    target_name = filename or source.name
-    relative = Path(str(document_id)) / f"v{version_no}" / target_name
-    target = library_root() / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if source.exists():
-        shutil.move(str(source), target)
-    return relative.as_posix()
+    target_key = document_derived_key(document_id, version_no, filename)
+    if get_storage().exists(source_key):
+        _copy_once(source_key, target_key)
+        return target_key
+    return target_key if get_storage().exists(target_key) else None
 
 
-def delete_key(storage_key: str | None) -> None:
+def copy_version_to_document(
+    version: LibraryVersion,
+    document_id: int,
+    version_no: int,
+) -> None:
+    """归并资料时把版本文件复制到新资料目录，避免数据库和对象键脱节。"""
+    # 版本表没有单独的表格预览字段，只能从原文件旁的派生目录里找。
+    sheet_preview = derived_key_if_exists(version.storage_key, "preview.xlsx")
+
+    target_original = document_original_key(document_id, version_no, version.extension)
+    _copy_once(version.storage_key, target_original)
+    target_preview = copy_derived_to_version(version.preview_key, document_id, version_no, "preview.pdf")
+    target_searchable = copy_derived_to_version(
+        version.searchable_pdf_key,
+        document_id,
+        version_no,
+        "searchable.pdf",
+    )
+    copy_derived_to_version(sheet_preview, document_id, version_no, "preview.xlsx")
+
+    version.storage_key = target_original
+    version.preview_key = target_preview
+    version.searchable_pdf_key = target_searchable
+
+
+def discard_staging(storage_key: str | None) -> None:
+    """删除一次上传的整个暂存目录，包括派生预览。"""
     if not storage_key:
+        return
+    key = PurePosixPath(storage_key)
+    if not key.as_posix().startswith("library/staging/"):
         return
     try:
-        path_of(storage_key).unlink(missing_ok=True)
-    except HTTPException:
-        return
+        get_storage().delete_prefix(key.parent.as_posix())
+    except Exception:
+        logger.warning("清理上传暂存失败: %s", storage_key, exc_info=True)
 
 
 def delete_document_files(document_id: int) -> None:
-    directory = library_root() / str(document_id)
     try:
-        shutil.rmtree(directory)
-    except FileNotFoundError:
-        return
+        get_storage().delete_prefix(document_prefix(document_id))
+    except Exception:
+        logger.warning("清理资料文件失败: document_id=%s", document_id, exc_info=True)
 
 
-def delete_version_files(version: LibraryVersion) -> None:
-    for key in (version.storage_key, version.preview_key, version.searchable_pdf_key):
-        delete_key(key)
-
-
-def preview_file_path(version: LibraryVersion) -> Path | None:
+def preview_file_key(version: LibraryVersion) -> str | None:
     key = version.searchable_pdf_key or version.preview_key
-    if not key:
-        return None
-    path = path_of(key)
-    return path if path.exists() else None
+    if key and get_storage().exists(key):
+        return key
+    return None
+
+
+def _copy_once(source_key: str, target_key: str) -> None:
+    """重试时目标已存在视为成功，避免数据库回滚后无法再次归并。"""
+    storage = get_storage()
+    if storage.exists(target_key):
+        return
+    storage.copy(source_key, target_key)

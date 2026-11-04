@@ -13,8 +13,7 @@ const KIND_COLOR: Record<string, string> = {
   comment: '#2563eb',
   status_change: '#0891b2',
   field_change: '#b45309',
-  system: '#94a3b8',
-  external: '#ea580c'
+  system: '#94a3b8'
 };
 
 /** 字段变更的旧值/新值单独渲染，长内容换行而不是把时间线撑宽。 */

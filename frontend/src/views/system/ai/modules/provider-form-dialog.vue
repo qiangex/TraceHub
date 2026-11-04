@@ -32,6 +32,7 @@ const form = reactive({
   api_key: '',
   current_model: '',
   timeout_seconds: 60,
+  max_tokens: 2048,
   is_active: true
 });
 
@@ -81,6 +82,7 @@ watch(visible, open => {
     api_key: '',
     current_model: props.provider?.current_model ?? '',
     timeout_seconds: props.provider?.timeout_seconds ?? 60,
+    max_tokens: props.provider?.max_tokens ?? 2048,
     is_active: props.provider?.is_active ?? true
   });
 });
@@ -111,6 +113,7 @@ function connectionPayload(): Api.Ai.ProviderPayload | null {
     base_url: form.base_url.trim(),
     current_model: form.current_model.trim() || null,
     timeout_seconds: form.timeout_seconds,
+    max_tokens: form.max_tokens,
     is_active: form.is_active
   };
   if (clearApiKey.value) {
@@ -260,18 +263,25 @@ function submit() {
         </template>
       </NFormItem>
 
+      <NFormItem label="API Key">
+        <NInput
+          v-model:value="form.api_key"
+          type="password"
+          show-password-on="click"
+          :disabled="clearApiKey"
+          :placeholder="apiKeyPlaceholder"
+        />
+      </NFormItem>
+
       <div class="grid gap-x-16px md:grid-cols-2">
-        <NFormItem label="API Key">
-          <NInput
-            v-model:value="form.api_key"
-            type="password"
-            show-password-on="click"
-            :disabled="clearApiKey"
-            :placeholder="apiKeyPlaceholder"
-          />
-        </NFormItem>
         <NFormItem label="超时秒数">
           <NInputNumber v-model:value="form.timeout_seconds" :min="1" :max="300" class="w-full" />
+        </NFormItem>
+        <NFormItem label="最大输出 Token">
+          <NInputNumber v-model:value="form.max_tokens" :min="1" :max="32768" class="w-full" />
+          <template #feedback>
+            <span class="text-11px text-muted">限制单次回复长度；文档导入等长文本场景可能临时覆盖。</span>
+          </template>
         </NFormItem>
       </div>
       <div v-if="isEdit && provider?.has_api_key" class="mb-16px -mt-4px">

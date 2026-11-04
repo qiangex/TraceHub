@@ -25,7 +25,6 @@ class ItemCreate(BaseModel):
     priority: Priority = Priority.MEDIUM
     due_date: date | None = None
     estimated_days: float | None = Field(default=None, ge=0, le=3650, description="估点（计划人天）")
-    external_ref: str | None = Field(default=None, max_length=128)
     tag_ids: list[int] = Field(default_factory=list)
     ai_meta: dict | None = None
 
@@ -44,7 +43,6 @@ class ItemUpdate(BaseModel):
     priority: Priority | None = None
     due_date: date | None = None
     estimated_days: float | None = Field(default=None, ge=0, le=3650, description="估点（计划人天）")
-    external_ref: str | None = Field(default=None, max_length=128)
     tag_ids: list[int] | None = None
 
 
@@ -187,7 +185,6 @@ class ItemDetail(ItemBrief):
     raw_text: str | None = None
     reporter: UserBrief | None = None
     completed_at: datetime | None = None
-    external_ref: str | None = None
     ai_meta: dict | None = None
     # 工时小结：明细在 worklogs 接口里拿，这里只给估点 / 实际 / 差额三个数
     actual_days: float = 0

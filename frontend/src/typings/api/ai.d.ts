@@ -69,6 +69,7 @@ declare namespace Api {
       available_models: string[];
       role?: 'default' | 'fallback' | null;
       timeout_seconds: number;
+      max_tokens: number;
       is_active: boolean;
       created_at: string;
       updated_at: string;
@@ -82,7 +83,20 @@ declare namespace Api {
       clear_api_key?: boolean;
       current_model?: string | null;
       timeout_seconds: number;
+      max_tokens: number;
       is_active: boolean;
+    }
+
+    interface Settings {
+      total_timeout_seconds: number;
+      log_capture_bodies: boolean;
+      log_body_max_chars: number;
+    }
+
+    interface SettingsPayload {
+      total_timeout_seconds: number;
+      log_capture_bodies: boolean;
+      log_body_max_chars: number;
     }
 
     interface ProviderModels {

@@ -77,8 +77,8 @@ commit → completed（记录、附件、可选工时；来源固定到 version_
 - `rule`：只用规则，完全不碰模型；
 - `ai`：直接让大模型按语义结构化。
 
-没配置 `AI_PROVIDER` / `AI_API_KEY` 时，`llm_available=false`，只有规则可用，**功能不会因此不可用**；
-这条和 `services/ai/` 里其它 AI 能力是同一个套路。
+没在系统管理 → AI 能力 → 模型配置里配置默认或备用模型时，`llm_available=false`，
+只有规则可用，**功能不会因此不可用**；这条和 `services/ai/` 里其它 AI 能力是同一个套路。
 
 大模型那一层的硬约束写在 `services/documents/llm.py` 的提示词里：
 **只允许依据原文，不许编造项目名、人名、日期、工作量**；返回的每条都带

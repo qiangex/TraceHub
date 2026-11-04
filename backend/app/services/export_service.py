@@ -37,12 +37,11 @@ COLUMNS: list[tuple[str, Callable[[Item], object]]] = [
     ("完成时间", lambda item: item.completed_at),
     ("标签", lambda item: " ".join(tag.name for tag in item.tags)),
     ("来源", lambda item: item.source or ""),
-    ("外部编号", lambda item: item.external_ref or ""),
     ("创建时间", lambda item: item.created_at),
     ("最后更新", lambda item: item.last_activity_at),
 ]
 
-COLUMN_WIDTHS = [12, 10, 42, 56, 18, 12, 12, 10, 10, 14, 18, 18, 24, 18, 18, 18]
+COLUMN_WIDTHS = [12, 10, 42, 56, 18, 12, 12, 10, 10, 14, 18, 18, 24, 18, 18]
 
 TABLE_BORDER = Border(
     left=Side(style="thin", color="D1D5DB"),

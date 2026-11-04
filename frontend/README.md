@@ -34,8 +34,8 @@ pnpm lint
 > 于是 `vite.config.ts` 类型报错）。`.npmrc` 里关掉了 pnpm 的自动版本切换，
 > 所以涉及依赖变更时统一走 `npx -y pnpm@12.10.1 install`。
 
-账号由后端 `python -m app.bootstrap` 按 `BOOTSTRAP_ADMIN_*` 创建；示例值为
-`admin` / `admin123`，创建后可在系统管理中动态调整角色和权限。
+初始账号由后端基线迁移写入；示例值为 `admin` / `admin123`，
+创建后可在系统管理中动态调整角色和权限。
 
 ## 目录
 

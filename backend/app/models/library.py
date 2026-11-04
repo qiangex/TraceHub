@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import UserDefinedType
 
+from app.core.library_policy import EMBEDDING_DIMENSIONS
 from app.db.base import Base, TimestampMixin, utcnow
 
 
@@ -266,7 +267,7 @@ class LibraryChunk(Base):
     row_to: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ocr_used: Mapped[bool] = mapped_column(default=False, nullable=False)
     embedding_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    embedding: Mapped[list[float] | None] = mapped_column(VectorType(512), nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(VectorType(EMBEDDING_DIMENSIONS), nullable=True)
 
     version = relationship("LibraryVersion", back_populates="chunks")
 

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.data_scope import DataScope
+from app.core.storage import get_storage
 from app.models import ItemStatus, ItemType, Priority, User, Worklog, WorklogKind
 from app.schemas.document import (
     DocumentCommitRequest,
@@ -567,13 +568,13 @@ def commit_entries(
             if loaded_import is not None and key in loaded_import.images
         ]
         for image in entry_images:
-            path = loaded_import.root / image.key
+            image_key = f"{loaded_import.prefix}/{image.key}"
             attachment_service.create_attachment(
                 db,
                 item,
                 actor,
                 filename=image.filename,
-                content=path.read_bytes(),
+                content=get_storage().read_bytes(image_key),
                 content_type=image.content_type,
             )
             attachment_count += 1
@@ -591,7 +592,7 @@ def commit_entries(
     if worklog_count:
         db.commit()
     if loaded_import is not None:
-        assets.discard_batch(loaded_import.root)
+        assets.discard_batch(loaded_import.prefix)
 
     return {
         "created": len(created_items),

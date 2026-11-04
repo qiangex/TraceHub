@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.core.data_scope import resolve_data_scope
 from app.db.session import get_db
 from app.main import app as fastapi_app
-from app.models import User
+from app.models import AiProvider, User
 from app.schemas.document import DocumentCommitRequest, DocumentCommitResult
 from app.services.documents import commit_entries, parse_document
 
@@ -96,6 +96,22 @@ def _commit(client, headers, payload: dict):
         200,
         DocumentCommitResult.model_validate(result).model_dump(mode="json"),
     )
+
+
+def _enable_llm(client) -> None:
+    db, _ = _db_and_actor(client)
+    db.add(
+        AiProvider(
+            name="测试默认模型",
+            provider_type="local",
+            base_url="http://127.0.0.1:11434/v1",
+            current_model="qwen2.5:7b",
+            timeout_seconds=30,
+            is_active=True,
+            role="default",
+        )
+    )
+    db.commit()
 
 
 def test_document_options(client, auth_headers):
@@ -314,7 +330,9 @@ def test_docx_images_are_committed_as_attachments(client, auth_headers, tmp_path
     download = client.get(item["attachments"][0]["url"], headers=auth_headers)
     assert download.status_code == 200
     assert download.content == TINY_PNG
-    assert not (tmp_path / "uploads" / "_document_imports" / parsed["import_id"]).exists()
+    from app.core.storage import get_storage, import_batch_prefix
+
+    assert not get_storage().exists(f"{import_batch_prefix(parsed['import_id'])}/manifest.json")
 
 
 def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_path, monkeypatch):
@@ -325,8 +343,7 @@ def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_pa
     from app.services.documents import llm
 
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
@@ -395,8 +412,7 @@ def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
     from app.services.documents import llm
 
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
@@ -563,11 +579,9 @@ def test_full_model_failure_falls_back_to_rules_without_technical_warning(
     auth_headers,
     monkeypatch,
 ):
-    from app.core.config import settings
     from app.services.documents import llm
 
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
     monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: None)
 
     content = "## 2026-10-15 周四\n\n- [x] 模型失败时保留这条记录"
@@ -586,11 +600,9 @@ def test_partial_model_failure_falls_back_to_rules_without_user_warning(
     auth_headers,
     monkeypatch,
 ):
-    from app.core.config import settings
     from app.services.documents import llm
 
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
 
     def fake_chat_json(system, user, **kwargs):
         if "当前片段：1/2" not in user:
@@ -840,11 +852,9 @@ MESSY_TEXT = """这周的会开完了，几个事记一下。
 
 
 def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
-    from app.core.config import settings
     from app.services.documents import llm
 
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
     monkeypatch.setattr(
         llm,
         "chat_json",
@@ -893,12 +903,10 @@ def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
 
 
 def test_llm_description_is_not_rewritten_by_rule_cleanup(client, auth_headers, monkeypatch):
-    from app.core.config import settings
     from app.services.documents import llm
 
     description = "归档时间，改在和归档人一块写。字段显示在归档人姓名旁边，保存后同步更新时间。"
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
     monkeypatch.setattr(
         llm,
         "chat_json",
@@ -920,11 +928,9 @@ def test_llm_description_is_not_rewritten_by_rule_cleanup(client, auth_headers, 
 
 
 def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
-    from app.core.config import settings
     from app.services.documents import llm
 
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
 
     def _explode(system, user):
         raise AssertionError("mode=rule 时不应该调用大模型")
@@ -938,7 +944,6 @@ def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
 
 
 def test_auto_structured_markdown_uses_the_model_when_available(client, auth_headers, monkeypatch):
-    from app.core.config import settings
     from app.services.documents import llm
 
     prompts: list[str] = []
@@ -955,8 +960,7 @@ def test_auto_structured_markdown_uses_the_model_when_available(client, auth_hea
             ]
         }
 
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
+    _enable_llm(client)
     monkeypatch.setattr(llm, "chat_json", fake_chat_json)
 
     content = "## 2026-10-15 周四\n\n- [x] 记录导入失败的数据并提供下载\n"

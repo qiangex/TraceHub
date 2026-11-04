@@ -2,6 +2,7 @@
 
 from app.models.ai_call_log import AiCallLog
 from app.models.ai_provider import AiProvider
+from app.models.ai_setting import AiSetting
 from app.models.attachment import Attachment
 from app.models.dept import Dept
 from app.models.enums import (
@@ -35,6 +36,7 @@ from app.models.worklog import Worklog
 __all__ = [
     "AiCallLog",
     "AiProvider",
+    "AiSetting",
     "Attachment",
     "DataScope",
     "Dept",

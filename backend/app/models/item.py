@@ -88,9 +88,6 @@ class Item(Base, TimestampMixin):
     # 估点（计划人天）。从需求文档 / 工作量评估表里带出来的，和实际报工对账用。
     estimated_days: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
 
-    # 外部系统编号，为后期工具对接预留
-    external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
-
     # AI 解析出的附加信息（置信度、命中关键词等）
     ai_meta: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 

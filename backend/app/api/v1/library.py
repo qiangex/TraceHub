@@ -5,11 +5,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi import status as http_status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access
+from app.core.storage import content_disposition, get_storage
 from app.db.session import session_engine
 from app.models import LibraryItemLink, User
 from app.schemas.common import Message, Page
@@ -387,14 +388,20 @@ def get_library_preview_file(
     version_id: int,
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
-) -> FileResponse:
+) -> StreamingResponse:
     version = library_service.get_version(db, version_id, resolve_data_scope(db, user))
-    path = library_storage.preview_file_path(version)
-    if path is None and version.extension == ".pdf":
-        path = library_storage.path_of(version.storage_key)
-    if path is None or not path.exists():
+    storage = get_storage()
+    storage_key = library_storage.preview_file_key(version)
+    if storage_key is None and version.extension == ".pdf":
+        storage_key = version.storage_key if storage.exists(version.storage_key) else None
+    if storage_key is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="预览文件尚未生成")
-    return FileResponse(path, media_type="application/pdf", filename=f"{Path(version.original_filename).stem}.pdf")
+    filename = f"{Path(version.original_filename).stem}.pdf"
+    return StreamingResponse(
+        storage.iter_bytes(storage_key),
+        media_type="application/pdf",
+        headers={"Content-Disposition": content_disposition(filename, inline=True)},
+    )
 
 
 @router.get("/versions/{version_id}/download", summary="下载资料原文件")
@@ -402,15 +409,15 @@ def download_library_version(
     version_id: int,
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
-) -> FileResponse:
+) -> StreamingResponse:
     version = library_service.get_version(db, version_id, resolve_data_scope(db, user))
-    path = library_storage.path_of(version.storage_key)
-    if not path.exists():
+    storage = get_storage()
+    if not storage.exists(version.storage_key):
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="资料文件已丢失")
-    return FileResponse(
-        path,
+    return StreamingResponse(
+        storage.iter_bytes(version.storage_key),
         media_type=version.content_type or "application/octet-stream",
-        filename=version.original_filename,
+        headers={"Content-Disposition": content_disposition(version.original_filename)},
     )
 
 

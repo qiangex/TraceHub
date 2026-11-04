@@ -1,10 +1,7 @@
 """角色数据范围在记录、工时、统计和提醒接口中的行为。"""
 
-from urllib.parse import parse_qs, urlparse
-
 from sqlalchemy import select
 
-from app.core.config import settings
 from app.models import Menu
 
 
@@ -157,9 +154,7 @@ def test_self_data_scope_filters_records_worklogs_stats_and_reminders(
     client,
     auth_headers,
     db_session,
-    monkeypatch,
 ):
-    monkeypatch.setattr(settings, "calendar_token", "calendar-secret-0123456789abcdef01234567")
     dept = _create_dept(client, auth_headers, "数据范围测试部")
     ledger_menu = _ledger_menu_id(db_session)
     role = _create_role(client, auth_headers, "仅本人", [ledger_menu], "5")
@@ -199,14 +194,6 @@ def test_self_data_scope_filters_records_worklogs_stats_and_reminders(
     )
     assert reminders.status_code == 200
     assert [item["item"]["title"] for item in reminders.json()["items"]] == ["Alice 的记录"]
-
-    status = client.get("/api/v1/calendar/status", headers=headers)
-    assert status.status_code == 200
-    token = parse_qs(urlparse(status.json()["url"]).query)["token"][0]
-    calendar = client.get("/api/v1/calendar/items.ics", params={"token": token})
-    assert calendar.status_code == 200
-    assert "Alice 的记录" in calendar.text
-    assert "Bob 的记录" not in calendar.text
 
 
 def test_department_data_scope_can_include_children(client, auth_headers, db_session):

@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
+from app.core import library_policy
 from app.core.config import settings
 from app.core.data_scope import DataScope, apply_library_scope, assignable_dept_ids, default_business_dept_id
 from app.models import (
@@ -72,7 +73,7 @@ def upload_draft(
 ) -> tuple[LibraryDraft, LibraryJob]:
     """保存暂存文件并入队；正式的版本号要等相似度判断后再分配。"""
     extension = Path(filename or "").suffix.lower()
-    if extension not in set(settings.library_supported_extensions):
+    if extension not in library_policy.SUPPORTED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"暂不支持 {extension or '这种'} 格式",
@@ -115,7 +116,12 @@ def upload_draft(
     db.flush()
     job = LibraryJob(kind="ingest", draft_id=draft.id, status="queued")
     db.add(job)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        library_storage.discard_staging(storage_key)
+        raise
     db.refresh(draft)
     db.refresh(job)
     return draft, job
@@ -155,7 +161,7 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
 
     try:
         extracted = library_extract.extract(draft.storage_key, draft.extension, draft.filename)
-        draft.extracted_text = extracted.text[: settings.library_preview_text_limit]
+        draft.extracted_text = extracted.text[: library_policy.PREVIEW_TEXT_LIMIT]
         draft.preview_key = extracted.preview_key
         draft.searchable_pdf_key = extracted.searchable_pdf_key
         _embed_chunks(extracted.chunks)
@@ -174,8 +180,7 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
                 match_reason={"decision": "manual_version", "target_document_id": target.id},
                 actor_id=draft.uploader_id,
             )
-            db.commit()
-            return document
+            return _commit_promoted(db, draft, document)
 
         duplicate = _find_exact_duplicate(db, draft)
         if duplicate is not None and duplicate.document_id != draft.candidate_document_id:
@@ -204,9 +209,9 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
                 and best.document.category == draft.category
             )
             strong_unique = (
-                best.score >= settings.library_auto_merge_score
-                and best.content_score >= settings.library_auto_merge_content_score
-                and best.name_score >= 0.60
+                best.score >= library_policy.AUTO_MERGE_SCORE
+                and best.content_score >= library_policy.AUTO_MERGE_CONTENT_SCORE
+                and best.name_score >= library_policy.AUTO_MERGE_NAME_SCORE
                 and same_context
                 and best.score - second_score >= 0.04
             )
@@ -220,15 +225,14 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
                     match_reason={**best.reason, "decision": "auto_merge"},
                     actor_id=draft.uploader_id,
                 )
-                db.commit()
-                return document
+                return _commit_promoted(db, draft, document)
             near_name_version = (
-                best.name_score >= settings.library_confirm_name_score
-                and best.score >= settings.library_confirm_near_score
+                best.name_score >= library_policy.CONFIRM_NAME_SCORE
+                and best.score >= library_policy.CONFIRM_NEAR_SCORE
                 and best.content_score >= 0.20
                 and same_context
             )
-            if best.score >= settings.library_confirm_merge_score or near_name_version:
+            if best.score >= library_policy.CONFIRM_MERGE_SCORE or near_name_version:
                 draft.status = "needs_confirmation"
                 draft.candidate_document_id = best.document.id
                 draft.match_score = best.score
@@ -245,8 +249,7 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
             match_reason={**(best.reason if best else {}), "decision": "new_document"},
             actor_id=draft.uploader_id,
         )
-        db.commit()
-        return document
+        return _commit_promoted(db, draft, document)
     except Exception as exc:
         db.rollback()
         failed = db.get(LibraryDraft, draft_id)
@@ -284,7 +287,7 @@ def process_version(db: Session, version_id: int) -> LibraryVersion:
                     row_from=raw.get("row_from"),
                     row_to=raw.get("row_to"),
                     ocr_used=bool(raw.get("ocr_used")),
-                    embedding_model=settings.library_embedding_model if raw.get("embedding") else None,
+                    embedding_model=library_policy.EMBEDDING_MODEL if raw.get("embedding") else None,
                     embedding=raw.get("embedding"),
                 )
             )
@@ -312,13 +315,11 @@ def resolve_upload(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="这份上传不需要确认")
 
     if payload.action == "ignore":
-        library_storage.delete_key(draft.storage_key)
-        library_storage.delete_key(draft.preview_key)
-        library_storage.delete_key(draft.searchable_pdf_key)
         draft.status = "resolved"
         draft.resolved_at = datetime.now(UTC).replace(tzinfo=None)
         draft.error = "已忽略"
         db.commit()
+        library_storage.discard_staging(draft.storage_key)
         return None
 
     extracted = library_extract.ExtractionResult(
@@ -326,7 +327,7 @@ def resolve_upload(
         chunks=draft.chunks or [],
         preview_key=draft.preview_key,
         searchable_pdf_key=draft.searchable_pdf_key,
-        sheet_preview_key=library_storage.sibling_key_if_exists(
+        sheet_preview_key=library_storage.derived_key_if_exists(
             draft.storage_key,
             library_extract.SHEET_PREVIEW_FILENAME,
         ),
@@ -346,8 +347,7 @@ def resolve_upload(
             match_reason={**(draft.match_reason or {}), "decision": "manual_merge"},
             actor_id=actor.id,
         )
-        db.commit()
-        return document
+        return _commit_promoted(db, draft, document)
 
     if payload.action == "new_document":
         draft.title = (payload.title or draft.title).strip()[:255] or draft.title
@@ -360,8 +360,7 @@ def resolve_upload(
             match_reason={**(draft.match_reason or {}), "decision": "split_to_new_document"},
             actor_id=actor.id,
         )
-        db.commit()
-        return document
+        return _commit_promoted(db, draft, document)
 
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不支持的处理方式")
 
@@ -576,8 +575,8 @@ def find_version_candidates(
     return [
         candidate
         for candidate in candidates
-        if candidate.score >= settings.library_confirm_near_score
-        or candidate.name_score >= settings.library_confirm_name_score
+        if candidate.score >= library_policy.CONFIRM_NEAR_SCORE
+        or candidate.name_score >= library_policy.CONFIRM_NAME_SCORE
     ]
 
 
@@ -629,6 +628,7 @@ def merge_document_into(
     source.current_version_id = None
     db.flush()
     for offset, version in enumerate(source_versions):
+        library_storage.copy_version_to_document(version, target.id, next_no + offset)
         version.document_id = target.id
         version.version_no = next_no + offset
 
@@ -676,6 +676,7 @@ def merge_document_into(
     db.flush()
     db.execute(delete(LibraryDocument).where(LibraryDocument.id == source.id))
     db.commit()
+    library_storage.delete_document_files(source.id)
     return get_document(db, target.id, data_scope)
 
 
@@ -845,7 +846,7 @@ def preview_document(
             kind="markdown" if suffix in {".md", ".markdown"} else "text",
             filename=version.original_filename,
             content_type=version.content_type,
-            text=text[: settings.library_preview_text_limit],
+            text=text[: library_policy.PREVIEW_TEXT_LIMIT],
             download_url=download_url,
             locator_support=["line", "section"],
             ocr_used=ocr_used,
@@ -859,7 +860,7 @@ def preview_document(
                     kind="text",
                     filename=version.original_filename,
                     content_type="text/plain",
-                    text=text[: settings.library_preview_text_limit],
+                    text=text[: library_policy.PREVIEW_TEXT_LIMIT],
                     download_url=download_url,
                     locator_support=["sheet", "row"],
                     ocr_used=ocr_used,
@@ -900,7 +901,7 @@ def preview_document(
             kind="text",
             filename=version.original_filename,
             content_type="text/plain",
-            text=text[: settings.library_preview_text_limit],
+            text=text[: library_policy.PREVIEW_TEXT_LIMIT],
             download_url=download_url,
             locator_support=["section"],
             ocr_used=ocr_used,
@@ -1074,12 +1075,12 @@ def _promote_draft(
         ).scalar_one()
 
     next_no = max((version.version_no for version in document.versions), default=0) + 1
-    storage_key = library_storage.move_to_version(draft, document, next_no)
-    preview_key = library_storage.move_to_version_key(draft.preview_key, document.id, next_no, "preview.pdf")
-    searchable_key = library_storage.move_to_version_key(
+    storage_key = library_storage.copy_to_version(draft, document, next_no)
+    preview_key = library_storage.copy_derived_to_version(draft.preview_key, document.id, next_no, "preview.pdf")
+    searchable_key = library_storage.copy_derived_to_version(
         draft.searchable_pdf_key, document.id, next_no, "searchable.pdf"
     )
-    library_storage.move_to_version_key(
+    library_storage.copy_derived_to_version(
         extracted.sheet_preview_key,
         document.id,
         next_no,
@@ -1119,7 +1120,7 @@ def _promote_draft(
                 row_from=raw.get("row_from"),
                 row_to=raw.get("row_to"),
                 ocr_used=bool(raw.get("ocr_used")),
-                embedding_model=settings.library_embedding_model if raw.get("embedding") else None,
+                embedding_model=library_policy.EMBEDDING_MODEL if raw.get("embedding") else None,
                 embedding=raw.get("embedding"),
             )
         )
@@ -1139,6 +1140,17 @@ def _promote_draft(
         version_id=version.id,
         meta=match_reason,
     )
+    return document
+
+
+def _commit_promoted(
+    db: Session,
+    draft: LibraryDraft,
+    document: LibraryDocument,
+) -> LibraryDocument:
+    """先提交版本元数据，再清理暂存，避免提交失败时原件一起消失。"""
+    db.commit()
+    library_storage.discard_staging(draft.storage_key)
     return document
 
 

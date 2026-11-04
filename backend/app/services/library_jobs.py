@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core import library_policy
 from app.db.session import SessionLocal
 from app.models import LibraryJob
 from app.services import import_tasks, library_service
@@ -50,7 +50,7 @@ def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
     job.attempts += 1
     job.locked_by = worker_id
     job.started_at = now
-    job.lease_until = now + timedelta(seconds=settings.library_worker_lease_seconds)
+    job.lease_until = now + timedelta(seconds=library_policy.WORKER_LEASE_SECONDS)
     db.commit()
     db.refresh(job)
     return job
@@ -124,7 +124,10 @@ def run_job(db: Session, job: LibraryJob) -> None:
 
 def _heartbeat_loop(job_id: int, worker_id: str, stop: threading.Event) -> None:
     """长 OCR/转换期间持续续租；独立会话避免和业务事务互相锁住。"""
-    interval = max(5, min(settings.library_worker_heartbeat_seconds, settings.library_worker_lease_seconds // 3))
+    interval = max(
+        5,
+        min(library_policy.WORKER_HEARTBEAT_SECONDS, library_policy.WORKER_LEASE_SECONDS // 3),
+    )
     while not stop.wait(interval):
         try:
             with SessionLocal() as heartbeat_db:
@@ -146,7 +149,7 @@ def _renew_lease(db: Session, job_id: int, worker_id: str) -> bool:
             LibraryJob.status == "running",
             LibraryJob.locked_by == worker_id,
         )
-        .values(lease_until=now + timedelta(seconds=settings.library_worker_lease_seconds))
+        .values(lease_until=now + timedelta(seconds=library_policy.WORKER_LEASE_SECONDS))
     )
     db.commit()
     return bool(result.rowcount)

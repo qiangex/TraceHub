@@ -6,10 +6,8 @@ from app.api.v1 import (
     ai,
     attachments,
     auth,
-    calendar,
     depts,
     imports,
-    integrations,
     items,
     library,
     menus,
@@ -37,8 +35,6 @@ api_router.include_router(stats.router)
 api_router.include_router(reminders.router)
 api_router.include_router(attachments.router)
 api_router.include_router(ai.router)
-api_router.include_router(calendar.router)
-api_router.include_router(integrations.router)
 api_router.include_router(worklogs.router)
 api_router.include_router(imports.router)
 api_router.include_router(library.router)

@@ -6,18 +6,20 @@ import_id 暂存，确认入库时再转成记录附件。批次超过保留期�
 
 import hashlib
 import json
+import logging
 import mimetypes
 import re
-import shutil
 import time
-import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from fastapi import HTTPException, status
 
 from app.core.config import settings
+from app.core.storage import IMPORTS_ROOT, get_storage, import_batch_prefix, new_import_id
 from app.schemas.document import ParsedImage
+
+logger = logging.getLogger(__name__)
 
 IMPORT_RETENTION_SECONDS = 24 * 60 * 60
 MAX_IMPORT_IMAGES = 100
@@ -52,9 +54,9 @@ class DocumentImportBatch:
     """一次文档解析产生的图片批次。"""
 
     def __init__(self) -> None:
-        self.id = uuid.uuid4().hex
-        self.root = _imports_root() / self.id
-        self.root.mkdir(parents=True, exist_ok=False)
+        self.id = new_import_id()
+        self.prefix = import_batch_prefix(self.id)
+        self.storage = get_storage()
         self.images: dict[str, ParsedImage] = {}
         self._hashes: dict[str, str] = {}
         self._total_size = 0
@@ -77,8 +79,8 @@ class DocumentImportBatch:
 
         suffix, content_type = _image_identity(image)
         filename = _safe_filename(image.filename, suffix)
-        key = f"{uuid.uuid4().hex}{suffix}"
-        (self.root / key).write_bytes(image.content)
+        key = f"{hashlib.sha256(image.content + self.id.encode()).hexdigest()[:32]}{suffix}"
+        self.storage.write_bytes(self.object_key(key), image.content)
 
         parsed = ParsedImage(
             key=key,
@@ -108,18 +110,21 @@ class DocumentImportBatch:
             "created_at": time.time(),
             "images": {key: image.model_dump() for key, image in self.images.items()},
         }
-        (self.root / MANIFEST_NAME).write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2),
-            encoding="utf-8",
+        self.storage.write_bytes(
+            self.object_key(MANIFEST_NAME),
+            json.dumps(manifest, ensure_ascii=False, indent=2).encode(),
         )
 
     def discard(self) -> None:
-        shutil.rmtree(self.root, ignore_errors=True)
+        _delete_prefix(self.storage, self.prefix)
+
+    def object_key(self, filename: str) -> str:
+        return f"{self.prefix}/{filename}"
 
 
 @dataclass(frozen=True)
 class LoadedImport:
-    root: Path
+    prefix: str
     images: dict[str, ParsedImage]
 
 
@@ -130,59 +135,70 @@ def create_batch() -> DocumentImportBatch:
 
 def load_batch(import_id: str, owner_id: int) -> LoadedImport:
     """读取并校验待消费的导入批次。"""
-    root = _imports_root() / _safe_import_id(import_id)
-    manifest_path = root / MANIFEST_NAME
-    if not manifest_path.is_file():
+    storage = get_storage()
+    prefix = import_batch_prefix(_safe_import_id(import_id))
+    manifest_key = f"{prefix}/{MANIFEST_NAME}"
+    if not storage.exists(manifest_key):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="导入图片已过期，请重新解析文档")
 
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = json.loads(storage.read_bytes(manifest_key))
         owner = int(manifest["owner_id"])
         images = {
-            key: ParsedImage.model_validate(value)
+            _safe_image_key(key): ParsedImage.model_validate(value)
             for key, value in manifest["images"].items()
         }
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-        shutil.rmtree(root, ignore_errors=True)
+    except (KeyError, TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        _delete_prefix(storage, prefix)
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="导入图片已失效，请重新解析文档") from None
 
     if owner != owner_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权使用这次导入的图片")
-    if not all((root / key).is_file() for key in images):
-        shutil.rmtree(root, ignore_errors=True)
+    if not all(storage.exists(f"{prefix}/{key}") for key in images):
+        _delete_prefix(storage, prefix)
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="导入图片文件已丢失，请重新解析文档")
-    return LoadedImport(root=root, images=images)
+    return LoadedImport(prefix=prefix, images=images)
 
 
-def discard_batch(root: Path) -> None:
-    shutil.rmtree(root, ignore_errors=True)
+def discard_batch(prefix: str) -> None:
+    _delete_prefix(get_storage(), prefix)
 
 
 def purge_expired() -> None:
     """清理用户中途放弃、未确认入库的临时图片。"""
-    root = _imports_root()
     cutoff = time.time() - IMPORT_RETENTION_SECONDS
-    for child in root.iterdir() if root.exists() else []:
-        if not child.is_dir():
+    expired: dict[str, float] = {}
+    for item in get_storage().iter_objects(IMPORTS_ROOT):
+        parts = item.key.split("/")
+        if len(parts) < 6:
             continue
-        try:
-            modified = child.stat().st_mtime
-        except OSError:
-            continue
+        prefix = "/".join(parts[:5])
+        expired[prefix] = max(expired.get(prefix, 0.0), item.modified_at.timestamp())
+    for prefix, modified in expired.items():
         if modified < cutoff:
-            shutil.rmtree(child, ignore_errors=True)
-
-
-def _imports_root() -> Path:
-    root = Path(settings.storage_dir) / "_document_imports"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+            _delete_prefix(get_storage(), prefix)
 
 
 def _safe_import_id(import_id: str) -> str:
-    if len(import_id) != 32 or any(char not in "0123456789abcdef" for char in import_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="导入批次标识无效")
+    try:
+        import_batch_prefix(import_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="导入批次标识无效") from None
     return import_id
+
+
+def _safe_image_key(key: str) -> str:
+    path = PurePosixPath(key)
+    if path.name != key or not key or key in {".", ".."}:
+        raise ValueError("非法的图片键")
+    return key
+
+
+def _delete_prefix(storage, prefix: str) -> None:
+    try:
+        storage.delete_prefix(prefix)
+    except Exception:
+        logger.warning("清理导入临时文件失败: %s", prefix, exc_info=True)
 
 
 def _safe_filename(filename: str, suffix: str) -> str:

@@ -270,10 +270,6 @@ onMounted(load);
                   <dt>来源</dt>
                   <dd>{{ item.source ?? '-' }}</dd>
                 </div>
-                <div>
-                  <dt>外部编号</dt>
-                  <dd>{{ item.external_ref ?? '-' }}</dd>
-                </div>
               </dl>
             </div>
 

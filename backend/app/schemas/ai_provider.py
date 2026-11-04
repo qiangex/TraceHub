@@ -19,6 +19,7 @@ class ProviderCreate(BaseModel):
     api_key: str | None = Field(default=None, max_length=4096, repr=False, description="访问密钥，可留空")
     current_model: str | None = Field(default=None, max_length=200, description="当前使用的模型")
     timeout_seconds: float = Field(default=60.0, ge=1, le=300, description="请求超时秒数")
+    max_tokens: int = Field(default=2048, ge=1, le=32768, description="单次输出 token 上限")
     is_active: bool = Field(default=True, description="是否允许业务调用")
 
     @field_validator("name", "current_model")
@@ -49,6 +50,7 @@ class ProviderUpdate(BaseModel):
     clear_api_key: bool = False
     current_model: str | None = Field(default=None, max_length=200)
     timeout_seconds: float | None = Field(default=None, ge=1, le=300)
+    max_tokens: int | None = Field(default=None, ge=1, le=32768)
     is_active: bool | None = None
 
     @field_validator("name", "current_model")
@@ -86,9 +88,24 @@ class ProviderOut(BaseModel):
     available_models: list[str] = Field(default_factory=list)
     role: str | None = None
     timeout_seconds: float
+    max_tokens: int
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class AiSettingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    total_timeout_seconds: float
+    log_capture_bodies: bool
+    log_body_max_chars: int
+
+
+class AiSettingUpdate(BaseModel):
+    total_timeout_seconds: float | None = Field(default=None, ge=1, le=300)
+    log_capture_bodies: bool | None = None
+    log_body_max_chars: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
 class ProviderModelsOut(BaseModel):

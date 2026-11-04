@@ -221,7 +221,7 @@ def structure_text(
     由调用方用规则结果补齐缺口。两种情况都不该让整个导入不可用。
     """
     if not available(db):
-        return [], ["未配置大模型（AI_PROVIDER / AI_API_KEY），本次只用内置规则解析。"]
+        return [], ["未配置可用的大模型（系统管理 → AI 能力 → 模型配置），本次只用内置规则解析。"]
 
     context_lines = []
     if projects:

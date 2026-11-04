@@ -21,6 +21,8 @@ from app.schemas.ai import (
     WeeklyReportOut,
 )
 from app.schemas.ai_provider import (
+    AiSettingOut,
+    AiSettingUpdate,
     CallLogDetail,
     CallLogOptions,
     CallLogOut,
@@ -32,7 +34,7 @@ from app.schemas.ai_provider import (
 )
 from app.schemas.common import Page
 from app.schemas.item import ItemBrief, ItemDetail
-from app.services import ai_provider_service, item_service
+from app.services import ai_provider_service, ai_setting_service, item_service
 from app.services.ai import ingest, qa
 from app.services.search_service import similar_items
 
@@ -40,6 +42,23 @@ router = APIRouter(prefix="/ai", tags=["AI"])
 
 RECORD_MENUS = ("inbox", "records_ledger", "records_board", "search", "summary_worklogs")
 ITEM_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
+
+
+@router.get("/settings", response_model=AiSettingOut, summary="AI 调用设置")
+def get_settings(
+    db: DbSession,
+    _: Annotated[User, Depends(require_menu_access("sys_ai_models"))],
+) -> AiSettingOut:
+    return AiSettingOut.model_validate(ai_setting_service.resolve_ai_settings(db))
+
+
+@router.patch("/settings", response_model=AiSettingOut, summary="更新 AI 调用设置")
+def update_settings(
+    payload: AiSettingUpdate,
+    db: DbSession,
+    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+) -> AiSettingOut:
+    return AiSettingOut.model_validate(ai_setting_service.update_ai_settings(db, payload))
 
 
 @router.get("/providers", response_model=list[ProviderOut], summary="模型配置列表")

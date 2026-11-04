@@ -70,7 +70,7 @@ frontend/src/
 │  └─ custom/               与台账业务绑定的组件（page-header、item-card、quick-capture…）
 ├─ hooks/
 │  ├─ common/               底座内置通用 hooks（use-table、use-boolean…）与本地补充
-│  └─ business/             业务逻辑，如 use-ledger 管筛选、分页、导出、批量、日历订阅
+│  └─ business/             业务逻辑，如 use-ledger 管筛选、分页、导出、批量
 ├─ views/                   页面；页面私有模块放 views/<页面>/modules/
 ├─ theme/                   设计令牌（settings.ts）、主题变量（vars.ts）与 Naive UI 覆盖
 ├─ locales/                 中英文文案（langs/zh-cn.ts、langs/en-us.ts）
@@ -194,7 +194,7 @@ declare namespace Api {
 ### 3.6 逻辑收进 hooks
 
 - `hooks/common/`：跨页面复用的通用逻辑（底座已提供 `useTable` / `useBoolean` / `useLoading` 等，缺什么补什么）。
-- `hooks/business/`：具体业务逻辑（`use-ledger` 管筛选、分页、导出、批量、日历订阅）。
+- `hooks/business/`：具体业务逻辑（`use-ledger` 管筛选、分页、导出、批量）。
 - 页面组件只负责画界面和接事件；同一个页面出现第二处 `try/finally` 时，考虑抽 hook。
 - **列表"什么时候重新查库"必须有唯一触发点。** 台账的做法是把所有条件合成一个序列化快照
   `queryKey`，只留一个 watcher 去查；不要既 watch 字段又随手 `await reload()`，
@@ -348,8 +348,7 @@ Vue 模板里裸写属性会编译成空字符串：`<div draggable>` 得到的�
    默认不写 `title`；偶发的新建 / 编辑表单写成 `modules/xxx-form-dialog.vue` 弹窗。
 7. **权限**：页面的加载与直接 URL 访问由 `meta.menuKey`（或 `menuKeys`）对应菜单授权控制；
    按钮显隐和接口校验使用菜单表里的权限码（如 `system:user:add`）。不要把路由写死成 `roles: ['admin']`，
-   账号、角色和菜单关系由基线迁移初始化，`app.bootstrap` 只做账号缺失时的兜底；
-   之后全部在系统管理中动态维护。
+   账号、角色和菜单关系由基线迁移初始化，之后全部在系统管理中动态维护。
 8. **菜单和标签页**：不用管，`src/router/elegant/**` 由 dev/build 自动生成，标签页标题跟着路由走。
    （只有 `activeMenu` 这种字段生成器会沿用旧值，改名后要手动改 `routes.ts`。）
 9. **验证**：`pnpm typecheck && pnpm lint`，再跑第 9 节的浏览器清单。
@@ -368,7 +367,7 @@ backend/app/
 ├─ core/        config / deps（依赖与权限）/ security / time
 ├─ db/          base（Base、TimestampMixin、utcnow）/ session
 ├─ workers/     后台任务
-└─ main.py      FastAPI 入口；另含 bootstrap.py、weekly_report.py 可执行模块
+└─ main.py      FastAPI 入口；另有 weekly_report.py 可执行模块
 ```
 
 调用方向：`api → service → model`，`schemas` 双向用。
@@ -435,13 +434,22 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 
 - 标准 REST：**HTTP 状态码即结果**，响应体直接是数据，不包 `{code, data}` 信封。
 - 异常用 `HTTPException(status_code=..., detail="中文可读文案")`，`detail` 会直接展示给用户，所以要写成人话。
-- 文案用中文、面向使用者（"未配置 CALENDAR_TOKEN，日历订阅未开启"），不写英文内部错误。
+- 文案用中文、面向使用者（"记录不存在"），不写英文内部错误。
 
 ### 7.7 风格与测试
 
 - ruff：`line-length = 120`、`target-version = py312`、规则 `E/F/I/UP/B`，提交前必须过。
 - 每个模块、每个函数一句中文 docstring 说明用途。
 - 改行为就要补 / 改 `tests/test_*.py`，接口行为用 TestClient 测。
+
+### 7.8 文件存储
+
+- 数据库只存相对对象键，不存绝对路径，也不把用户文件名拼进路径。
+- 附件、资料正式文件、暂存和临时文件按 `app/core/storage.py` 的键生成器分域存放；
+  永久数据与可清理数据不能混在同一目录。
+- 业务层只调用 `get_storage()` 返回的存储接口，不直接读写 `settings.storage_dir`。
+- 原文件与可重建的 `preview.*` / `searchable.pdf` 分开；删除派生文件不能影响原件。
+- 新增存储结构要同时补下载/预览、清理和备份说明；新建阶段不保留旧对象键兼容。
 
 ---
 
@@ -461,7 +469,7 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 | **点导航切页后内容区整片空白，只有刷新才恢复**（不报错、不告警） | 该页根节点是 Fragment：多个并列根元素，或**根元素前后写了模板注释**（`comments` 默认 `true`，注释会编译成真实节点）。`<Transition mode="out-in">` 的退出回调挂在根节点上，Fragment 收不到，过渡永远停在"退出中"，此后每次切页都空白 | 页面合成单根节点；注释写在根元素内部，`<template>` 后第一行不要写注释 |
 | 页面切换没有动画、控制台告警 | 同上，根节点是 Fragment | 同上 |
 | 列表页点进详情后菜单高亮丢了 | 没配 `activeMenu` | 详情页 meta 上写 `activeMenu: '列表路由名'` |
-| 从列表打开编辑弹窗后，描述 / 来源 / 外部编号被清空 | 列表给的是摘要，没有详情字段 | 打开时补拉详情再填充（见 `item-form-dialog`） |
+| 从列表打开编辑弹窗后，描述 / 来源被清空 | 列表给的是摘要，没有详情字段 | 打开时补拉详情再填充（见 `item-form-dialog`） |
 | keep-alive 不生效 | 手写了 `defineOptions({ name })` 与路由名不一致 | 让插件按文件名自动注入，不手写 name |
 | 动态 import 报语法错误 | 漏了调用括号 | 写 `await import('@/store/modules/auth')` |
 | Naive UI 组件设不上宽度 | 组件自带 `width: 100%` | 用 `class="w-148px"` 或 inline `style="width: 220px"` |
@@ -497,7 +505,7 @@ cd frontend && rg -U -n '<template>\s*\n\s*<!--' src/views && echo "↑ 顶层�
 
 再在浏览器里过一遍（前端 `pnpm dev` 起在 9527，后端 `uvicorn app.main:app --port 18080`）：
 
-1. 登录 → 今日行动 → 台账（筛选 / 批量 / 导出 / 日历订阅）→ 看板拖拽 → 问答 → 周报 → 项目 → 设置三段 → 详情 → 404。
+1. 登录 → 今日行动 → 台账（筛选 / 批量 / 导出）→ 看板拖拽 → 问答 → 周报 → 项目 → 设置三段 → 详情 → 404。
    切页要**用导航栏一路点过去**（尤其从台账、问答切出去），每一跳都得有内容——空白属于 §4.8 的根节点问题。
 2. 浏览器控制台 **0 error、0 warning**。
 3. 换一次主题色 / 切一次深色模式，确认语义色跟着变。

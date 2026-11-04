@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
+from app.core import library_policy
 from app.core.config import settings
 from app.core.security import hash_password
+from app.core.storage import document_original_key, document_prefix, get_storage
 from app.models import (
     Dept,
     LibraryChunk,
@@ -110,6 +112,7 @@ def _commit_import_task(
 def test_markdown_upload_preview_search_and_recycle(
     client,
     auth_headers,
+    db_session,
     project,
 ):
     content = """# 借阅需求
@@ -141,6 +144,10 @@ def test_markdown_upload_preview_search_and_recycle(
     assert document["project_id"] == project.id
     assert document["version_count"] == 1
     assert document["current_version"]["version_no"] == 1
+    version = db_session.get(LibraryVersion, document["current_version"]["id"])
+    assert version.storage_key == document_original_key(document_id, 1, ".md")
+    assert get_storage().exists(version.storage_key)
+    assert list(get_storage().iter_objects("library/staging")) == []
 
     listed = client.get(DOCUMENTS_API, headers=auth_headers)
     assert listed.status_code == 200, listed.text
@@ -678,6 +685,7 @@ def test_near_identical_filename_with_large_edit_requires_confirmation(
 def test_existing_date_suffixed_documents_can_be_detected_and_merged(
     client,
     auth_headers,
+    db_session,
     project,
 ):
     common = (
@@ -740,8 +748,8 @@ def test_existing_date_suffixed_documents_can_be_detected_and_merged(
     )
     assert candidates.status_code == 200, candidates.text
     assert candidates.json()[0]["document"]["id"] == target_id
-    assert candidates.json()[0]["name_score"] >= settings.library_confirm_name_score
-    assert candidates.json()[0]["score"] >= settings.library_confirm_near_score
+    assert candidates.json()[0]["name_score"] >= library_policy.CONFIRM_NAME_SCORE
+    assert candidates.json()[0]["score"] >= library_policy.CONFIRM_NEAR_SCORE
 
     item = client.post(
         "/api/v1/items",
@@ -769,6 +777,10 @@ def test_existing_date_suffixed_documents_can_be_detected_and_merged(
     assert merged_body["current_version"]["id"] == source_version_id
     assert any(event["kind"] == "merge_in" for event in merged_body["events"])
     assert client.get(f"{DOCUMENTS_API}/{source_id}", headers=auth_headers).status_code == 404
+    moved_version = db_session.get(LibraryVersion, source_version_id)
+    assert moved_version.storage_key == document_original_key(target_id, 2, ".md")
+    assert get_storage().exists(moved_version.storage_key)
+    assert list(get_storage().iter_objects(document_prefix(source_id))) == []
 
     item_links = client.get(f"/api/v1/library/items/{item_id}/links", headers=auth_headers)
     assert item_links.status_code == 200, item_links.text
@@ -871,7 +883,7 @@ def test_similarity_candidates_are_limited_to_the_same_department(
         document_id=document.id,
         version_no=1,
         original_filename="隔离候选.md",
-        storage_key=f"{document.id}/v1/original.md",
+        storage_key=document_original_key(document.id, 1, ".md"),
         extension=".md",
         size=20,
         sha256="b" * 64,
@@ -960,7 +972,7 @@ def test_pgvector_semantic_search_returns_scalar_distance(
         document_id=document.id,
         version_no=1,
         original_filename="semantic.md",
-        storage_key="1/v1/original.md",
+        storage_key=document_original_key(1, 1, ".md"),
         extension=".md",
         size=10,
         sha256="a" * 64,
@@ -978,7 +990,7 @@ def test_pgvector_semantic_search_returns_scalar_distance(
             seq=0,
             content="权限校验失败时应保留原始错误码。",
             embedding=embedding,
-            embedding_model=settings.library_embedding_model,
+            embedding_model=library_policy.EMBEDDING_MODEL,
         )
     )
     document.current_version_id = version.id
@@ -1016,7 +1028,7 @@ def test_semantic_search_drops_unrelated_nearest_vectors(
         document_id=document.id,
         version_no=1,
         original_filename="semantic.md",
-        storage_key="1/v1/original.md",
+        storage_key=document_original_key(1, 1, ".md"),
         extension=".md",
         size=10,
         sha256="b" * 64,
@@ -1033,7 +1045,7 @@ def test_semantic_search_drops_unrelated_nearest_vectors(
             seq=0,
             content="权限校验失败时应保留原始错误码。",
             embedding=[1.0] + [0.0] * 511,
-            embedding_model=settings.library_embedding_model,
+            embedding_model=library_policy.EMBEDDING_MODEL,
         )
     )
     document.current_version_id = version.id
@@ -1070,12 +1082,14 @@ def test_pdf_ocr_marks_only_low_text_pages(db_session, monkeypatch):
     monkeypatch.setattr(library_extract, "_load_pdf_reader", lambda: object)
     monkeypatch.setattr(library_extract, "_extract_pdf_pages", lambda _source: next(pages))
     monkeypatch.setattr(library_extract, "_run_ocr", lambda *_args: b"ocr-pdf")
-    monkeypatch.setattr(library_storage, "write_sibling_file", lambda *_args: "searchable.pdf")
+    original_key = document_original_key(1, 1, ".pdf")
+    searchable_key = library_storage.derived_key(original_key, "searchable.pdf")
+    monkeypatch.setattr(library_storage, "write_derived_file", lambda *_args: searchable_key)
 
-    result = library_extract._pdf_document("1/v1/original.pdf", b"pdf", "mixed.pdf")
+    result = library_extract._pdf_document(original_key, b"pdf", "mixed.pdf")
 
     assert result.ocr_status == "done"
-    assert result.searchable_pdf_key == "searchable.pdf"
+    assert result.searchable_pdf_key == searchable_key
     assert any("密级校验" in chunk["content"] and chunk["ocr_used"] for chunk in result.chunks)
     assert all(not chunk["ocr_used"] for chunk in result.chunks if "正常提取" in chunk["content"])
 
@@ -1121,7 +1135,7 @@ def test_docx_embedded_image_ocr_is_indexed(monkeypatch):
 
 
 def test_unknown_ocr_engine_degrades_to_readable_warning(monkeypatch):
-    monkeypatch.setattr(settings, "library_ocr_engine", "missing-engine")
+    monkeypatch.setattr(library_ocr.library_policy, "OCR_ENGINE", "missing-engine")
 
     with pytest.raises(library_ocr.OcrError, match="不支持的 OCR 引擎"):
         library_ocr.get_engine()
@@ -1133,7 +1147,7 @@ def test_unknown_ocr_engine_degrades_to_readable_warning(monkeypatch):
 
 
 def test_worker_heartbeat_renews_lease_only_for_owner(db_session, monkeypatch):
-    monkeypatch.setattr(settings, "library_worker_lease_seconds", 600)
+    monkeypatch.setattr(library_jobs.library_policy, "WORKER_LEASE_SECONDS", 600)
     job = LibraryJob(
         kind="ingest",
         status="running",

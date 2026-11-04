@@ -22,6 +22,7 @@ from app.services.ai.gateway import (
     list_provider_models,
     write_call_log,
 )
+from app.services.ai_setting_service import resolve_ai_settings
 
 
 def list_providers(db: Session) -> list[AiProvider]:
@@ -53,6 +54,7 @@ def create_provider(db: Session, payload: ProviderCreate) -> AiProvider:
         current_model=payload.current_model,
         available_models=[],
         timeout_seconds=payload.timeout_seconds,
+        max_tokens=payload.max_tokens,
         is_active=payload.is_active,
     )
     db.add(provider)
@@ -119,11 +121,12 @@ def refresh_provider_models(db: Session, provider: AiProvider, *, user_id: int |
     request_id = uuid4().hex
     api_key = _provider_api_key(provider)
     request_url = f"{provider.base_url.rstrip('/')}/models"
+    runtime = resolve_ai_settings(db)
     try:
         result = list_provider_models(
             provider.base_url,
             api_key,
-            effective_timeout(provider.timeout_seconds),
+            effective_timeout(provider.timeout_seconds, runtime.total_timeout_seconds),
         )
     except AiRequestError as exc:
         write_call_log(

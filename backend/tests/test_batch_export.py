@@ -305,8 +305,10 @@ class TestPurge:
         )
         assert uploaded.status_code == 201, uploaded.text
 
-        item_dir = tmp_path / "uploads" / str(item["id"])
-        assert list(item_dir.iterdir())
+        attachment = db_session.execute(select(Attachment)).scalar_one()
+        attachment_path = tmp_path / "uploads" / attachment.storage_key
+        assert attachment_path.is_file()
+        assert attachment.storage_key.startswith("ledger/attachments/")
         assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
 
         response = client.post(
@@ -315,7 +317,7 @@ class TestPurge:
             headers=auth_headers,
         )
         assert response.status_code == 200, response.text
-        assert not item_dir.exists()
+        assert not attachment_path.exists()
 
         db_session.expire_all()
         assert db_session.get(Item, item["id"]) is None

@@ -2,7 +2,7 @@
 
 一个能搜的「需求 + 整改问题」台账。
 
-把各个项目的需求和日常沟通中需要整改的问题记到一个地方，随手能记、随时能查。后续在这个基础上长 AI 自动化和工具集成。
+把各个项目的需求和日常沟通中需要整改的问题记到一个地方，随手能记、随时能查。后续在这个基础上继续完善 AI 自动化。
 
 ## 已经能用的
 
@@ -23,7 +23,6 @@
 | AI 辅助 | 一句话出草稿、标题查重、跟进记录总结；都不依赖大模型 Key（没有 Key 时走内置规则，接入后自动升级） |
 | 模型管理 | 系统管理 → AI 能力下分模型配置、调用记录两个二级页面；统一接入外部 / 本地 / Magpie 的 OpenAI 兼容服务，维护全局唯一的默认与备用模型、自动降级、密钥掩码，以及调用次数、成功率、Token、耗时与失败审计 |
 | 跟进与附件 | 每条记录一条时间线，追加沟通记录、粘贴截图、上传附件 |
-| 外部接入 | 群机器人 / 邮件 / 脚本写入走 `/api/v1/integrations/*`（共享令牌鉴权）；外部工单按编号双向同步；日历订阅见下方配置 |
 | 基础数据 | 项目、标签、成员、AI 能力接入状态 |
 
 菜单按工作流分层（入口 → 记录管理 → 报表中心 → 系统管理），
@@ -64,20 +63,24 @@ make web     # 起前端 http://localhost:9527
 make library-worker  # 可选：关掉内联处理后，单独消费资料转换 / OCR / 向量任务
 ```
 
-首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表 + 初始化部门/角色/账号）。
-初始化数据由基线迁移写入；`app.bootstrap` 仅在账号缺失时兜底，账号和角色之后都可在系统管理中动态调整。
+首次准备跑一次 `make setup`（起库 + 装前后端依赖 + 建表并写入基线部门/角色/账号）。
+初始化数据由基线迁移写入，账号和角色之后都可在系统管理中动态调整。
 `make help` 列出全部命令：
 
 | 命令 | 作用 |
 | --- | --- |
-| `make setup` | 首次准备：起库 + 装依赖 + 建表 + 初始账号 |
+| `make setup` | 首次准备：起库 + 装依赖 + 建表并写入基线数据 |
 | `make db` / `make db-stop` | 起数据库并等到 healthy / 停数据库（数据保留在具名卷里） |
+| `make db-reset` | 清空数据库 schema 并重新执行迁移；上传文件保留，**数据库数据会丢失** |
 | `make api` / `make web` | 起后端 18080（带 `--reload`）/ 起前端 9527 |
 | `make library-worker` | 起资料库 Worker；本地需要 LibreOffice、OCRmyPDF、Tesseract |
-| `make migrate` / `make bootstrap` | 建表升级 / 创建初始账号 |
+| `make migrate` | 建表升级并写入基线初始数据 |
 | `make test` / `make lint` | 后端测试（PG 测试库 `tracehub_test`）/ 后端 ruff 检查 |
 
 `make` 只是把官方命令包了一层，参数都写在 `Makefile` 里，`make -n <目标>` 能看到实际执行什么。
+
+本项目只有 `0001` 基线迁移。若数据库已经执行过旧版 `0001`、后来结构又直接改了 `0001`，
+`alembic upgrade head` 不会重跑，需要执行 `make db-reset` 重建 schema。
 不想用 make，或者要自己调参数，照下面的手动命令来；**每段都标了在哪个目录跑**，别混着复制。
 
 ### 1. 数据库（在仓库根目录）
@@ -89,16 +92,15 @@ docker compose ps                 # 看状态，healthy 即可
 
 起一次就常驻，重启电脑后再执行一遍这条命令即可。`docker compose stop postgres` 只是停容器，数据保留。
 
-### 2. 后端（在 backend/）
+### 2. 配置与后端
 
-首次准备，只做一次：
+首次准备，只做一次。配置模板和后端命令的执行目录不同：
 
 ```bash
+cp .env.example .env              # 在仓库根目录执行；本地后端与 Docker 共用这一份
 cd backend
-cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
 uv sync                           # 安装依赖（Python 3.12+ 与 uv 需先装好）
 uv run alembic upgrade head       # 建表并初始化部门、角色、账号、菜单
-uv run python -m app.bootstrap    # 幂等兜底：初始化账号不存在时才创建
 ```
 
 日常启动，每次就这一条：
@@ -110,7 +112,7 @@ uv run uvicorn app.main:app --reload --port 18080
 
 接口文档 <http://127.0.0.1:18080/docs>，健康检查 <http://127.0.0.1:18080/health>。
 基线内置 `admin` / `admin123` 和 `aqiang` 两个初始化账号，密码只保存 bcrypt 哈希。
-`BOOTSTRAP_ADMIN_*` 仅用于初始化账号缺失时的兜底。默认密码仅供开发，**上线前务必在用户管理中修改**。
+默认密码仅供开发，**上线前务必在用户管理中修改**。
 
 ### 3. 前端（在 frontend/）
 
@@ -136,10 +138,8 @@ pnpm dev
 在仓库根目录执行：
 
 ```bash
-cp .env.example .env                 # API 容器要求 SECRET_KEY / INGEST_TOKEN 必填
+cp .env.example .env                 # API 容器要求 SECRET_KEY 必填
 openssl rand -hex 32                 # 生成后填进 .env 的 SECRET_KEY
-openssl rand -hex 16                 # 生成后填进 .env 的 INGEST_TOKEN
-# 同时设置 BOOTSTRAP_ADMIN_USERNAME / BOOTSTRAP_ADMIN_PASSWORD，首次启动会创建首个账号
 docker compose --profile app up -d   # 起 postgres + api + library-worker
 ```
 
@@ -155,30 +155,21 @@ OCR、文本分块、向量生成和版本识别。Worker 默认限制为 2 CPU 
 会走 OCR。检索使用 PostgreSQL `pg_trgm` + pgvector 混合召回，默认只搜当前版本，台账检索可显式包含历史版本。
 完整状态机、阈值、备份和降级说明见 [docs/library.md](docs/library.md)。
 
-## 运行时与外部接入配置
+## 运行时配置
 
-都在 `backend/.env` 里。外部接入项不配也不影响台账本身；资料库配置可按部署规模调整：
+都在仓库根目录 `.env` 里，本地后端和 Docker Compose 共用：
 
 | 配置 | 作用 |
 |---|---|
-| `INGEST_TOKEN` | 外部写入令牌。IM 机器人 / 邮件 / 脚本 / 外部工单推事件时放在请求头 `X-TraceHub-Token` 里 |
-| `CALENDAR_TOKEN` | 日历订阅签名密钥。留空则订阅入口关闭；台账工具栏的「日历订阅」按钮会按当前用户签发专属只读地址，订阅结果遵循该用户的角色数据范围 |
-| `TICKET_SYNC_URL` | 外部工单同步的回调地址。留空则只接收、不推送；配上之后本系统这边状态一变就 POST 过去（带 `TICKET_SYNC_TOKEN` 时会放在 `X-TraceHub-Token` 头里） |
-| `AI_PROVIDER` / `AI_API_KEY` | 环境变量兜底模型。系统管理 → AI 能力 → 模型配置里可维护默认 / 备用模型；页面配置缺失或全部失败时才用它，留空则 AI 功能走内置规则 |
 | `AI_CONFIG_ENCRYPTION_KEY` | 模型配置中 API Key 的加密密钥。留空时从 `SECRET_KEY` 派生；轮换该密钥前需先重新保存各模型配置的 Key |
-| `AI_TOTAL_TIMEOUT_SECONDS` | 一次 AI 调用（默认→备用→环境变量整条降级链）的总时间预算，默认 `25` 秒，应小于前端请求超时（30 秒），避免后端在前端已超时后还在跑 |
-| `AI_LOG_CAPTURE_BODIES` / `AI_LOG_BODY_MAX_CHARS` | 是否在调用记录中保存 Prompt 与上游响应正文，以及单条正文最大字符数。默认开启、保留 `100000` 字符；敏感环境可关闭 |
 | `LIBRARY_INLINE_PROCESSING` | 本地开发默认 `true`，请求内直接处理；Docker 生产默认 `false`，由 `library-worker` 消费 |
-| `LIBRARY_AUTO_MERGE_SCORE` / `LIBRARY_AUTO_MERGE_CONTENT_SCORE` | 自动版本归并的最低综合分和正文相似度；默认 `0.88 / 0.80` |
-| `LIBRARY_CONFIRM_MERGE_SCORE` | 进入人工确认的最低相似度，默认 `0.72` |
-| `LIBRARY_CONFIRM_NEAR_SCORE` / `LIBRARY_CONFIRM_NAME_SCORE` | 文件名几乎一致但正文改动较大时，进入人工确认的综合分 / 文件名分下限；默认 `0.60 / 0.90` |
-| `LIBRARY_OCR_ENGINE` | OCR 适配器名称，当前支持 `tesseract` |
-| `LIBRARY_EMBEDDING_MODEL` | 本地向量模型，默认 `BAAI/bge-small-zh-v1.5`，512 维 |
-| `LIBRARY_SEARCH_SEMANTIC_MIN_SCORE` | 资料语义检索的最低余弦相似度，默认 `0.55`；低于下限的最近邻不会当作命中 |
+| `LIBRARY_EMBEDDING_CACHE_DIR` | 本地向量模型缓存目录；留空使用 fastembed 默认位置 |
 
-外部工单同步约定：编号统一写成 `<系统>:<外部编号>`（`jira:PROJ-128`、`zentao:3412`），可以用界面上的
-「外部编号」手工绑，也可以让外部系统推事件时自动绑。对接 Jira / 禅道 / 自研只需写一个报文适配器，
-两边都只传最小字段，详见 [docs/design.md](docs/design.md) 第九节。
+资料库的格式白名单、相似度阈值、OCR 语言、转换超时、向量模型等属于固定处理策略，
+统一维护在 `backend/app/core/library_policy.py`，不再通过环境变量调整。
+
+AI 的模型连接、单模型超时、最大输出 Token 在「系统管理 → AI 能力 → 模型配置」里维护；
+总超时预算和调用正文日志策略在同一个页面的「调用设置」里维护；`.env` 只保留模型 Key 的加密密钥来源。
 
 ## 开发约定
 
@@ -190,17 +181,12 @@ cd frontend && pnpm build:test       # 前端构建
 cd frontend && pnpm lint             # 前端风格检查（oxlint + eslint）
 ```
 
-定时周报：命令行模块直接产出 Markdown，交给系统 cron 或 IM 机器人即可，不需要常驻调度进程。
+定时周报：命令行模块直接产出 Markdown，交给系统 cron 或其他调度器即可，不需要常驻调度进程。
 
 ```bash
 cd backend && uv run python -m app.weekly_report --days 7               # 打印近 7 天周报
 cd backend && uv run python -m app.weekly_report --days 30 --out /tmp/report.md
-cd backend && uv run python -m app.weekly_report --days 7 --push        # 生成后推到 DIGEST_WEBHOOK_URL
 ```
-
-配置 `DIGEST_WEBHOOK_URL` 后可直接把摘要推到群机器人或内部网关；`DIGEST_WEBHOOK_FORMAT=markdown`
-发送 `{"text": "..."}`，`json` 发送完整结构化报表。请求头带 `X-TraceHub-Token`（对应
-`DIGEST_WEBHOOK_TOKEN`）。推送失败会返回非零退出码，cron 能据此告警；本地 Markdown 仍会照常生成。
 
 写代码只用官方支持的写法：后端 `Annotated` 依赖注入、SQLAlchemy 2.0 `Mapped`/`select()`、Alembic 迁移（不用 `create_all`）；
 前端 Vue 3 `<script setup>` + Composition API，并遵守底座 SoybeanAdmin 自带的目录约定与路由生成机制。

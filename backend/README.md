@@ -23,13 +23,13 @@ docker compose up -d postgres
 docker compose ps                 # 看状态，healthy 即可
 ```
 
-再起后端（**在 backend/ 执行**）。首次准备，只做一次：
+再起后端。首次准备，只做一次；配置模板在仓库根目录复制，其余命令在 `backend/` 执行：
 
 ```bash
-cp .env.example .env              # 默认连 127.0.0.1:55432 上的 tracehub 库，一般不用改
+cp .env.example .env              # 在仓库根目录执行；本地后端与 Docker 共用
+cd backend
 uv sync                           # 安装依赖（含 dev 组的 pytest / ruff）
 uv run alembic upgrade head       # 建表并写入部门、角色、用户、菜单等初始化数据
-uv run python -m app.bootstrap    # 幂等兜底：初始化账号不存在时才创建
 ```
 
 日常启动，每次就这一条：
@@ -37,6 +37,9 @@ uv run python -m app.bootstrap    # 幂等兜底：初始化账号不存在时�
 ```bash
 uv run uvicorn app.main:app --reload --port 18080
 ```
+
+本项目只有 `0001` 基线迁移。若数据库已经执行过旧版 `0001`、后来结构又直接改了 `0001`，
+`alembic upgrade head` 不会重跑，需要在仓库根目录执行 `make db-reset` 重建 schema。
 
 | 入口 | 地址 |
 | --- | --- |
@@ -46,7 +49,7 @@ uv run uvicorn app.main:app --reload --port 18080
 | 健康检查 | <http://127.0.0.1:18080/health>（在 `/api/v1` 前缀之外） |
 
 基线迁移会写入当前初始化账号（`admin` / `admin123`、`aqiang`）、部门和角色，
-密码只保存 bcrypt 哈希。`BOOTSTRAP_ADMIN_*` 仅是初始化账号缺失时 `app.bootstrap` 的兜底配置。
+密码只保存 bcrypt 哈希。
 默认密码仅供开发，**上线前务必在用户管理中修改**。
 
 前端开发服务器在 9527，Vite 已把 `/api` 代理到 `127.0.0.1:18080`，本地联调不需要处理跨域。
@@ -66,13 +69,12 @@ backend/
 │  ├─ core/             config（配置）/ deps（依赖与权限）/ security（JWT、口令）/ time（时间口径）
 │  ├─ db/               base（Base、TimestampMixin、utcnow）/ session（引擎与会话）
 │  ├─ workers/          后台任务，目前是周期报表落盘
-│  ├─ bootstrap.py      初始化账号缺失时的幂等兜底
 │  └─ weekly_report.py  周报命令行入口
 ├─ alembic/             迁移脚本；versions/ 由 autogenerate 产出，不参与 ruff 检查
 ├─ tests/               pytest；直连 PostgreSQL 的独立测试库 tracehub_test
-├─ data/                运行时产物：uploads/（附件）、reports/（周期报表）
+├─ data/                运行时产物：uploads/（附件与资料）、reports/（周期报表）
 ├─ Dockerfile           生产镜像：python:3.12-slim + subversion + uv 官方静态二进制
-└─ pyproject.toml / uv.lock / alembic.ini / .env.example
+└─ pyproject.toml / uv.lock / alembic.ini
 ```
 
 依赖方向只有一条：`api → service → model`，`schemas` 两边都用。
@@ -95,8 +97,6 @@ backend/
 | 登录 | 需要 `Authorization: Bearer <access_token>` | `CurrentUser` |
 | 菜单访问 | 当前用户任一启用角色关联了对应菜单 | `CurrentUser` + `require_menu_access` |
 | 按钮权限 | 当前用户任一启用角色关联了对应按钮权限 | `CurrentUser` + `require_permission` |
-| 共享令牌 | 外部系统写入，请求头 `X-TraceHub-Token` | `verify_ingest_token` |
-| 订阅令牌 | 日历客户端，URL 查询参数 `token` | `verify_calendar_token` |
 
 ### 认证 `/auth`
 
@@ -163,13 +163,14 @@ backend/
 
 ### AI `/ai`
 
-模型配置有两个入口：系统管理 → AI 能力 → 模型配置（推荐，支持外部 / 本地 / Magpie 三类
-OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底。调用顺序是数据库默认模型 →
-数据库备用模型 → 环境变量 → 业务规则；页面只展示密钥掩码，完整 Key 加密落库。
+模型配置只有一个入口：系统管理 → AI 能力 → 模型配置（支持外部 / 本地 / Magpie 三类
+OpenAI 兼容服务）。单模型超时和最大输出 Token 也在模型配置里维护；总超时预算、
+调用正文日志策略在模型配置页的「调用设置」里维护。调用顺序是数据库默认模型 →
+数据库备用模型 → 业务规则；页面只展示密钥掩码，完整 Key 加密落库。
 
 没有可用模型时，下面的业务接口走服务端内置规则，一样能用；接入模型后自动升级为模型输出，
 **但不允许引入库外信息**。每次尝试都会写入调用记录（调用次数、成功率、Token、耗时、失败与备用切换），
-不保存完整 Prompt 和响应。
+是否保存完整 Prompt 和响应由模型配置页的「调用设置」控制。
 
 | 方法 | 路径 | 作用 | 鉴权 |
 | --- | --- | --- | --- |
@@ -177,6 +178,8 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | PATCH / DELETE | `/ai/providers/{id}` | 修改 / 删除模型配置 | `ai:provider:edit` / `ai:provider:remove` |
 | GET | `/ai/providers/{id}/models` | 拉取并缓存 `/models` 模型列表 | `ai:provider:test` |
 | POST | `/ai/providers/{id}/default` / `fallback` | 设置全局唯一的默认 / 备用模型 | `ai:provider:edit` |
+| GET | `/ai/settings` | 读取总超时与调用日志策略 | 菜单 |
+| PATCH | `/ai/settings` | 更新总超时与调用日志策略 | `ai:provider:edit` |
 | GET | `/ai/call-logs` | 调用记录，默认只查业务调用 | 调用记录菜单 |
 | GET | `/ai/call-logs/summary` | 调用次数、成功率、Token、耗时与备用切换统计 | 调用记录菜单 |
 | GET | `/ai/call-logs/options` | 调用记录筛选项 | 调用记录菜单 |
@@ -187,36 +190,11 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | GET | `/ai/weekly-report` | 周期报表草稿，1–90 天，可按项目 | 登录 |
 | POST | `/ai/ask` | 问答式检索，回答附检索条件与支撑记录 | 登录 |
 
-### 日历订阅 `/calendar`
-
-| 方法 | 路径 | 作用 | 鉴权 |
-| --- | --- | --- | --- |
-| GET | `/calendar/status` | 订阅开关与订阅地址 | 登录 |
-| GET | `/calendar/items.ics` | 未闭环记录的到期日历（iCalendar） | 订阅令牌 |
-
-日历客户端发不了自定义请求头，所以令牌只能放 URL 里。`/calendar/status` 会用 `CALENDAR_TOKEN`
-给当前用户签发专属只读令牌；查询时仍按该用户当前角色的数据范围过滤。没配置签名密钥时入口直接关闭。
-
-### 外部接入 `/integrations`
-
-全部用共享令牌鉴权，约定只传最小字段，各渠道的复杂报文由各自的适配器转换后再调用。
-
-| 方法 | 路径 | 作用 |
-| --- | --- | --- |
-| POST | `/integrations/items` | 通用记录写入，供脚本与自动化使用 |
-| POST | `/integrations/im/{channel}/webhook` | IM 机器人消息接入 |
-| POST | `/integrations/email/webhook` | 邮件转记录（主题 + 正文一起解析） |
-| POST | `/integrations/git/webhook` | 代码提交事件接入，解析提交信息里的 `TH-123` 回写时间线 |
-| POST | `/integrations/tickets/webhook` | 外部工单事件，按编号绑 `external_ref` 并同步状态 |
-
-反过来`TICKET_SYNC_URL` 配好之后，本系统这边的状态变化会推给外部系统。
-编号统一写成 `<系统>:<外部编号>`（`jira:PROJ-128`、`zentao:3412`）。
-
 ---
 
 ## 4. 配置
 
-全部配置项在 `app/core/config.py`，可以用环境变量或 `.env` 覆盖（`.env.example` 是模板）。
+全部配置项在 `app/core/config.py`，可以用环境变量或仓库根目录 `.env` 覆盖（根目录 `.env.example` 是模板）。
 下面只列需要关心的，其余用默认值即可。
 
 | 变量 | 默认值 | 说明 |
@@ -224,28 +202,19 @@ OpenAI 兼容服务），以及 `AI_PROVIDER` / `AI_API_KEY` 环境变量兜底�
 | `DATABASE_URL` | `postgresql+psycopg://tracehub:tracehub@127.0.0.1:55432/tracehub` | 项目唯一的库；端口对应 compose 的 `TRACEHUB_DB_PORT` |
 | `SECRET_KEY` | 开发占位值 | JWT 签名密钥，HS256 建议不短于 32 字节，**生产必须替换** |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080`（7 天） | 令牌有效期 |
-| `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 空 | 首次运行 `app.bootstrap` 时创建账号；只在账号不存在时生效 |
-| `BOOTSTRAP_ADMIN_DISPLAY_NAME` / `BOOTSTRAP_ADMIN_ROLE_NAME` | `管理员` / `系统管理员` | 初始账号昵称与初始角色名称，创建后均可动态修改 |
 | `TIMEZONE` | `Asia/Shanghai` | 决定"今天/本周"与超期判断按哪一天算（见第 6 节） |
-| `STORAGE_DIR` | 仓库根目录 `data/uploads` | 附件落盘目录；从 `backend/` 启动时相对写法为 `../data/uploads` |
+| `STORAGE_BACKEND` | `local` | 存储后端；业务层只依赖统一接口 |
+| `STORAGE_DIR` | 仓库根目录 `data/uploads` | 本地后端根目录；相对路径统一按仓库根目录解析 |
 | `MAX_UPLOAD_MB` | `20` | 单个附件大小上限 |
 | `CORS_ORIGINS` | `http://localhost:5173,...` | 允许的前端来源，逗号分隔；开发期走 Vite 代理时用不到 |
-| `AI_PROVIDER` | `none` | 环境变量兜底模型；`none` 不启用，`openai` 走 OpenAI 兼容接口 |
-| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | OpenAI 官方地址 / 空 / `gpt-4o-mini` | 页面未配置可用模型或调用全部失败时使用；Key 为空则 AI 功能降级为规则 |
 | `AI_CONFIG_ENCRYPTION_KEY` | 空 | 模型配置 API Key 的 Fernet 来源；留空时从 `SECRET_KEY` 派生 |
-| `AI_TIMEOUT_SECONDS` | `60` | 单个模型配置未单独设超时时的默认值 |
-| `AI_TOTAL_TIMEOUT_SECONDS` | `25` | 一次业务调用（默认→备用→环境变量整条降级链）的总时间预算；比单个超时更严格，保证后端先于前端请求超时返回 |
-| `AI_MAX_TOKENS` | `2048` | 单次对话最大输出 token；留空交给服务端默认 |
-| `AI_LOG_CAPTURE_BODIES` | `true` | 是否在调用详情中保存完整 Prompt 与上游响应正文 |
-| `AI_LOG_BODY_MAX_CHARS` | `100000` | 单条请求 / 响应正文最多保留的字符数，超出部分会标记截断 |
-| `INGEST_TOKEN` | `dev-ingest-token` | 外部写入共享令牌，放在 `X-TraceHub-Token` 头里 |
-| `CALENDAR_TOKEN` | 空 | 日历订阅令牌签名密钥；留空则 `/calendar/items.ics` 关闭 |
-| `TICKET_SYNC_URL` / `TICKET_SYNC_TOKEN` | 空 | 外部工单同步地址与令牌；不配则只接收、不推送 |
-生产环境至少要把 `SECRET_KEY` 和 `INGEST_TOKEN` 换成随机值：
+
+AI 模型连接、单模型超时、最大输出 Token 在「系统管理 → AI 能力 → 模型配置」里维护；
+总超时预算和调用正文日志策略在同一个页面的「调用设置」里维护；`.env` 只保留模型 Key 的加密密钥来源。
+生产环境至少要把 `SECRET_KEY` 换成随机值：
 
 ```bash
 export SECRET_KEY=$(openssl rand -hex 32)
-export INGEST_TOKEN=$(openssl rand -hex 16)
 ```
 
 ---
@@ -292,7 +261,7 @@ JSON 字段直接用 `sqlalchemy.dialects.postgresql.JSONB`，外键删除行为
 
 ## 7. 定时任务与运维命令
 
-周报**不需要常驻调度进程**，命令行模块直接产出 Markdown，交给系统 cron 或 IM 机器人即可：
+周报**不需要常驻调度进程**，命令行模块直接产出 Markdown，交给系统 cron 或其他调度器即可：
 
 ```bash
 uv run python -m app.weekly_report --days 7                    # 打印近 7 天
@@ -300,12 +269,7 @@ uv run python -m app.weekly_report --days 30 --out /tmp/report.md
 uv run python -m app.weekly_report --days 7 --project 1 --json
 
 uv run python -m app.workers.digest --days 7                   # 落到 data/reports/（md + json）
-uv run python -m app.weekly_report --days 7 --push              # 生成后推送到 DIGEST_WEBHOOK_URL
 ```
-
-摘要外送是可选的：`DIGEST_WEBHOOK_URL` 为空时命令只在本地产出报表；配置后按
-`DIGEST_WEBHOOK_FORMAT`（`markdown` / `json`）POST，令牌放在 `X-TraceHub-Token`。
-推送失败返回非零退出码，但不影响本地文件生成，适合交给 cron 做失败告警。
 
 用 Docker 起生产环境（在仓库根目录执行）：
 

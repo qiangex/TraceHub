@@ -38,6 +38,7 @@ class AiProvider(Base, TimestampMixin):
     available_models: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
     role: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     timeout_seconds: Mapped[float] = mapped_column(Float, default=60.0, nullable=False)
+    max_tokens: Mapped[int] = mapped_column(Integer, default=2048, server_default="2048", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
     last_test_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_test_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)

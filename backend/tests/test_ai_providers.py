@@ -4,12 +4,14 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from app.models import AiCallLog, AiProvider
+from app.models import AiCallLog, AiProvider, AiSetting
 from app.services.ai import gateway
 from app.services.ai import provider as provider_service
+from app.services.ai_setting_service import AiRuntimeSettings
 
 
 def _create_provider(client, headers, name: str = "本地 Ollama", **overrides):
@@ -20,12 +22,28 @@ def _create_provider(client, headers, name: str = "本地 Ollama", **overrides):
         "api_key": "secret-key-1234",
         "current_model": "qwen2.5:7b",
         "timeout_seconds": 30,
+        "max_tokens": 2048,
         "is_active": True,
         **overrides,
     }
     response = client.post("/api/v1/ai/providers", json=payload, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def _set_ai_settings(db_session, **overrides) -> None:
+    row = db_session.get(AiSetting, 1)
+    if row is None:
+        row = AiSetting(
+            id=1,
+            total_timeout_seconds=25.0,
+            log_capture_bodies=True,
+            log_body_max_chars=100_000,
+        )
+        db_session.add(row)
+    for field_name, value in overrides.items():
+        setattr(row, field_name, value)
+    db_session.commit()
 
 
 def test_provider_crud_masks_key_and_keeps_it_on_blank_update(client, auth_headers, db_session):
@@ -37,15 +55,17 @@ def test_provider_crud_masks_key_and_keeps_it_on_blank_update(client, auth_heade
     stored = db_session.get(AiProvider, created["id"])
     assert stored is not None
     assert stored.api_key_encrypted != "secret-key-1234"
+    assert stored.max_tokens == 2048
 
     updated = client.patch(
         f"/api/v1/ai/providers/{created['id']}",
-        json={"name": "本地模型", "api_key": ""},
+        json={"name": "本地模型", "api_key": "", "max_tokens": 4096},
         headers=auth_headers,
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["name"] == "本地模型"
     assert updated.json()["has_api_key"] is True
+    assert updated.json()["max_tokens"] == 4096
 
     cleared = client.patch(
         f"/api/v1/ai/providers/{created['id']}",
@@ -160,16 +180,22 @@ def test_default_failure_falls_back_and_records_tokens(
     db_session,
 ):
     primary = _create_provider(client, auth_headers, "主模型")
-    fallback = _create_provider(client, auth_headers, "备用模型", current_model="fallback-model")
+    fallback = _create_provider(
+        client,
+        auth_headers,
+        "备用模型",
+        current_model="fallback-model",
+        max_tokens=4096,
+    )
     client.post(f"/api/v1/ai/providers/{primary['id']}/default", headers=auth_headers)
     client.post(f"/api/v1/ai/providers/{fallback['id']}/fallback", headers=auth_headers)
 
-    calls: list[str] = []
+    calls: list[tuple[str, int | None]] = []
 
     def fake_perform_chat(
         base_url, api_key, model, messages, *, temperature, timeout_seconds, max_tokens=None
     ):
-        calls.append(model)
+        calls.append((model, max_tokens))
         if model == "qwen2.5:7b":
             raise gateway.AiRequestError("HTTP 429: rate limited", error_type="rate_limit", latency_ms=120)
         return gateway.ChatResult(
@@ -190,7 +216,7 @@ def test_default_failure_falls_back_and_records_tokens(
         user_id=admin_user.id,
     )
     assert content == "备用回复"
-    assert calls == ["qwen2.5:7b", "fallback-model"]
+    assert calls == [("qwen2.5:7b", 2048), ("fallback-model", 4096)]
 
     db_session.expire_all()
     logs = list(
@@ -368,7 +394,7 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
 ):
     provider = _create_provider(client, auth_headers)
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
-    monkeypatch.setattr(gateway.settings, "ai_log_body_max_chars", 80, raising=False)
+    _set_ai_settings(db_session, log_body_max_chars=80)
     monkeypatch.setattr(
         gateway,
         "perform_chat",
@@ -393,7 +419,7 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
     assert "内容已截断" in (log.request_body or "")
     assert "内容已截断" in (log.response_body or "")
 
-    monkeypatch.setattr(gateway.settings, "ai_log_capture_bodies", False, raising=False)
+    _set_ai_settings(db_session, log_capture_bodies=False)
     provider_service.chat(
         [{"role": "user", "content": "不再记录正文"}],
         db=db_session,
@@ -407,34 +433,42 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
     assert disabled.response_body is None
 
 
-def test_environment_configuration_remains_compatible(client, auth_headers, monkeypatch, db_session):
-    from app.core.config import settings
+def test_gateway_without_database_provider_returns_none(db_session):
+    assert provider_service.llm_available(db_session) is False
+    assert provider_service.chat([{"role": "user", "content": "hi"}], db=db_session) is None
 
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "env-key", raising=False)
-    monkeypatch.setattr(settings, "ai_base_url", "https://example.invalid/v1", raising=False)
-    monkeypatch.setattr(settings, "ai_model", "env-model", raising=False)
-    monkeypatch.setattr(
-        gateway,
-        "perform_chat",
-        lambda *args, **kwargs: gateway.ChatResult(
-            content="env reply",
-            model="env-model",
-            latency_ms=10,
-            input_tokens=1,
-            output_tokens=1,
-            total_tokens=2,
-        ),
+
+def test_ai_settings_defaults_and_update(client, auth_headers, db_session):
+    defaults = client.get("/api/v1/ai/settings", headers=auth_headers)
+    assert defaults.status_code == 200, defaults.text
+    assert defaults.json() == {
+        "total_timeout_seconds": 25.0,
+        "log_capture_bodies": True,
+        "log_body_max_chars": 100_000,
+    }
+
+    updated = client.patch(
+        "/api/v1/ai/settings",
+        json={
+            "total_timeout_seconds": 18,
+            "log_capture_bodies": False,
+            "log_body_max_chars": 20_000,
+        },
+        headers=auth_headers,
     )
-
-    assert provider_service.llm_available(db_session) is True
-    assert provider_service.chat([{"role": "user", "content": "hi"}], db=db_session) == "env reply"
+    assert updated.status_code == 200, updated.text
+    assert updated.json() == {
+        "total_timeout_seconds": 18.0,
+        "log_capture_bodies": False,
+        "log_body_max_chars": 20_000,
+    }
 
     db_session.expire_all()
-    log = db_session.execute(select(AiCallLog)).scalar_one()
-    assert log.provider_name.startswith("环境变量")
-    assert log.model == "env-model"
-    assert log.total_tokens == 2
+    row = db_session.get(AiSetting, 1)
+    assert row is not None
+    assert row.total_timeout_seconds == 18.0
+    assert row.log_capture_bodies is False
+    assert row.log_body_max_chars == 20_000
 
 
 def test_call_log_summary_and_options(client, auth_headers):
@@ -502,15 +536,14 @@ def test_upstream_cost_is_optional_and_keeps_reported_currency():
     )
 
 
-def test_effective_timeout_never_exceeds_total_budget(monkeypatch):
-    monkeypatch.setattr(gateway.settings, "ai_total_timeout_seconds", 10.0, raising=False)
-    assert gateway.effective_timeout(60) == 10.0
-    assert gateway.effective_timeout(4) == 4.0
+def test_effective_timeout_never_exceeds_total_budget():
+    assert gateway.effective_timeout(60, 10.0) == 10.0
+    assert gateway.effective_timeout(4, 10.0) == 4.0
 
 
 def test_provider_single_calls_use_total_budget(client, auth_headers, monkeypatch, db_session):
     created = _create_provider(client, auth_headers, timeout_seconds=300)
-    monkeypatch.setattr(gateway.settings, "ai_total_timeout_seconds", 10.0, raising=False)
+    _set_ai_settings(db_session, total_timeout_seconds=10.0)
     captured: dict[str, float] = {}
 
     def fake_list(base_url, api_key, timeout):
@@ -535,7 +568,7 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
     client.post(f"/api/v1/ai/providers/{primary['id']}/default", headers=auth_headers)
     client.post(f"/api/v1/ai/providers/{fallback['id']}/fallback", headers=auth_headers)
 
-    monkeypatch.setattr(gateway.settings, "ai_total_timeout_seconds", 5.0, raising=False)
+    _set_ai_settings(db_session, total_timeout_seconds=5.0)
     attempted: list[tuple[str, float]] = []
 
     def fake_perform_chat(
@@ -566,11 +599,22 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
 
 
 def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
-    monkeypatch.setattr(settings, "ai_model", "serial-model", raising=False)
+    provider = SimpleNamespace(
+        id=None,
+        name="串行模型",
+        base_url="http://127.0.0.1:11434/v1",
+        api_key_encrypted=None,
+        current_model="serial-model",
+        timeout_seconds=30,
+        max_tokens=2048,
+    )
+    monkeypatch.setattr(
+        gateway,
+        "_role_provider",
+        lambda db, role: provider if role == "default" else None,
+    )
+    monkeypatch.setattr(gateway, "write_call_log", lambda *args, **kwargs: None)
+    monkeypatch.setattr(gateway, "resolve_ai_settings", lambda db: AiRuntimeSettings())
     active = 0
     max_active = 0
     guard = threading.Lock()
@@ -599,7 +643,10 @@ def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(
             pool.map(
-                lambda _: gateway.gateway_chat([{"role": "user", "content": "hi"}]),
+                lambda _: gateway.gateway_chat(
+                    [{"role": "user", "content": "hi"}],
+                    db=object(),
+                ),
                 range(2),
             )
         )
@@ -609,11 +656,22 @@ def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
 
 
 def test_gateway_retries_rate_limit_and_honors_output_budget(monkeypatch):
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "ai_provider", "openai", raising=False)
-    monkeypatch.setattr(settings, "ai_api_key", "test-key", raising=False)
-    monkeypatch.setattr(settings, "ai_model", "retry-model", raising=False)
+    provider = SimpleNamespace(
+        id=None,
+        name="重试模型",
+        base_url="http://127.0.0.1:11434/v1",
+        api_key_encrypted=None,
+        current_model="retry-model",
+        timeout_seconds=30,
+        max_tokens=2048,
+    )
+    monkeypatch.setattr(
+        gateway,
+        "_role_provider",
+        lambda db, role: provider if role == "default" else None,
+    )
+    monkeypatch.setattr(gateway, "write_call_log", lambda *args, **kwargs: None)
+    monkeypatch.setattr(gateway, "resolve_ai_settings", lambda db: AiRuntimeSettings())
     calls: list[int | None] = []
     sleeps: list[float] = []
 
@@ -641,6 +699,7 @@ def test_gateway_retries_rate_limit_and_honors_output_budget(monkeypatch):
 
     result = gateway.gateway_chat(
         [{"role": "user", "content": "hi"}],
+        db=object(),
         max_tokens=4096,
         rate_limit_retries=1,
     )

@@ -6,18 +6,20 @@ import { useAuth } from '@/hooks/business/auth';
 import { useNaiveTable } from '@/hooks/common/table';
 import { useAppStore } from '@/store/modules/app';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import AiSettingsDialog from '../modules/ai-settings-dialog.vue';
 import { createProviderColumns } from '../modules/table-columns';
 import ProviderFormDialog from '../modules/provider-form-dialog.vue';
 
 /**
  * AI 能力 → 模型配置。
  *
- * 全局只维护一个默认和一个备用模型；业务调用由后端按"默认 → 备用 → 环境变量"降级。
+ * 全局只维护一个默认和一个备用模型；业务调用由后端按"默认 → 备用"降级。
  */
 const { hasAuth } = useAuth();
 const appStore = useAppStore();
 const refreshing = ref(false);
 const formVisible = ref(false);
+const settingsVisible = ref(false);
 const editing = ref<Api.Ai.Provider | null>(null);
 const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 
@@ -134,6 +136,10 @@ onMounted(refresh);
       <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
         <span class="text-12px text-muted">共 {{ data.length }} 个模型服务</span>
         <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
+          <NButton v-if="canEdit" size="small" @click="settingsVisible = true">
+            <template #icon><SvgIcon icon="mdi:tune-variant" /></template>
+            调用设置
+          </NButton>
           <NButton v-if="canAdd" size="small" type="primary" @click="openCreate">
             <template #icon><SvgIcon icon="mdi:plus" /></template>
             新增配置
@@ -175,6 +181,7 @@ onMounted(refresh);
       :allow-pull-models="canPullModels"
       @saved="refresh"
     />
+    <AiSettingsDialog v-model:visible="settingsVisible" />
   </div>
 </template>
 

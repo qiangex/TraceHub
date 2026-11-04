@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Protocol
 
-from app.core.config import settings
+from app.core import library_policy
 
 
 class OcrError(RuntimeError):
@@ -34,13 +34,13 @@ class TesseractOcrEngine:
     name = "tesseract"
 
     def image_text(self, image_path: Path, *, languages: str, timeout: int) -> str:
-        binary = _require_binary(settings.library_tesseract_binary, "Tesseract")
+        binary = _require_binary(library_policy.TESSERACT_BINARY, "Tesseract")
         command = [binary, str(image_path), "stdout", "-l", languages]
         result = _run(command, timeout=timeout, label=f"图片 OCR {image_path.name}")
         return " ".join(result.stdout.split())
 
     def searchable_pdf(self, source: Path, output: Path, *, languages: str, timeout: int) -> None:
-        binary = _require_binary(settings.library_ocr_binary, "OCRmyPDF")
+        binary = _require_binary(library_policy.OCR_BINARY, "OCRmyPDF")
         command = [
             binary,
             "--skip-text",
@@ -63,7 +63,7 @@ _ENGINES: dict[str, type[TesseractOcrEngine]] = {
 
 def get_engine() -> OcrEngine:
     """按配置返回 OCR 引擎；未知引擎明确失败，交给上层降级为警告。"""
-    name = (settings.library_ocr_engine or "").strip().lower()
+    name = (library_policy.OCR_ENGINE or "").strip().lower()
     engine_type = _ENGINES.get(name)
     if engine_type is None:
         raise OcrError(f"不支持的 OCR 引擎：{name or '未配置'}")

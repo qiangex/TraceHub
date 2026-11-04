@@ -38,7 +38,7 @@ cd frontend && pnpm typecheck && pnpm build:test && pnpm lint
 
 ## 交付前的浏览器检查
 
-登录 → 今日行动 → 台账（筛选/批量/导出/日历订阅）→ 看板拖拽 → 问答 → 周报 → 项目 → 设置三段 → 详情 → 404，
+登录 → 今日行动 → 台账（筛选/批量/导出）→ 看板拖拽 → 问答 → 周报 → 项目 → 设置三段 → 详情 → 404，
 控制台 **0 error、0 warning**；再用 390px 窄屏确认没有横向滚动、侧栏变抽屉。
 
 ## 文档
@@ -48,4 +48,4 @@ cd frontend && pnpm typecheck && pnpm build:test && pnpm lint
 | [docs/code-standards.md](docs/code-standards.md) | **编码约定唯一来源**：目录结构、分层规则、命名格式、新增页面步骤、已知的坑、检查清单 |
 | [docs/tech-stack.md](docs/tech-stack.md) | 技术选型与理由 |
 | [docs/design.md](docs/design.md) | 产品与交互设计 |
-| [README.md](README.md) | 能力清单、启动方式、外部接入配置 |
+| [README.md](README.md) | 能力清单、启动方式、运行时配置 |

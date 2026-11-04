@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import Float, bindparam, cast, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.config import settings
+from app.core import library_policy
 from app.core.data_scope import DataScope, apply_library_scope
 from app.models import LibraryChunk, LibraryDocument, LibraryVersion
 from app.models.library import VectorType
@@ -216,7 +216,7 @@ def _semantic_hits(
             bindparam(
                 "query_embedding",
                 value=vector,
-                type_=VectorType(512),
+                type_=VectorType(library_policy.EMBEDDING_DIMENSIONS),
             )
         ),
         Float,
@@ -246,7 +246,7 @@ def _semantic_hits(
     hits: list[DocumentHitData] = []
     for chunk, version, document, value in db.execute(stmt).all():
         similarity = max(0.0, 1.0 - float(value))
-        if similarity < settings.library_search_semantic_min_score:
+        if similarity < library_policy.SEARCH_SEMANTIC_MIN_SCORE:
             continue
         hits.append(
             DocumentHitData(

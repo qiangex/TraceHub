@@ -35,8 +35,6 @@ RUN if [ "$PRELOAD_EMBEDDING_MODEL" = "1" ]; then \
 
 COPY . .
 
-ENV PATH="/app/.venv/bin:$PATH" \
-    LIBRARY_SOFFICE_BINARY=/usr/bin/soffice \
-    LIBRARY_OCR_BINARY=/usr/bin/ocrmypdf
+ENV PATH="/app/.venv/bin:$PATH"
 
 CMD ["python", "-m", "app.workers.library_worker"]

@@ -38,25 +38,4 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
     except jwt.PyJWTError:
         return None
-    if payload.get("type") == "calendar":
-        return None
     return payload
-
-
-def create_calendar_feed_token(user_id: int) -> str:
-    """签发长期只读的日历订阅令牌，只能读取该用户数据范围内的到期记录。"""
-    payload = {"sub": str(user_id), "type": "calendar"}
-    return jwt.encode(payload, settings.calendar_token, algorithm=settings.algorithm)
-
-
-def decode_calendar_feed_token(token: str) -> int | None:
-    """校验日历订阅令牌并返回用户 ID；它与登录令牌使用不同密钥。"""
-    if not settings.calendar_token:
-        return None
-    try:
-        payload = jwt.decode(token, settings.calendar_token, algorithms=[settings.algorithm])
-    except jwt.PyJWTError:
-        return None
-    if payload.get("type") != "calendar" or not str(payload.get("sub", "")).isdigit():
-        return None
-    return int(payload["sub"])
