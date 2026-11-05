@@ -12,7 +12,7 @@ const loading = ref(false);
 const submitting = ref(false);
 const form = reactive<Api.Ai.SettingsPayload>({
   total_timeout_seconds: 25,
-  log_capture_bodies: true,
+  log_capture_bodies: false,
   log_body_max_chars: 100_000
 });
 

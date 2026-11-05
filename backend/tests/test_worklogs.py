@@ -138,6 +138,52 @@ def test_worklog_requires_content_or_item(client, auth_headers):
     assert response.status_code == 422
 
 
+def test_worklog_must_use_half_day_precision(client, auth_headers):
+    item = _create_item(client, auth_headers)
+    response = client.post(
+        API,
+        json={"item_id": item["id"], "work_date": "2026-04-11", "days": 0.1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+
+    worklog = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-11")
+    updated = client.patch(f"{API}/{worklog['id']}", json={"days": 1.1}, headers=auth_headers)
+    assert updated.status_code == 422
+
+
+def test_linked_worklog_project_must_match_item(client, auth_headers, project):
+    item = _create_item(client, auth_headers, project_id=project.id)
+    other = client.post(
+        "/api/v1/projects",
+        json={"name": "另一个项目"},
+        headers=auth_headers,
+    )
+    assert other.status_code == 201, other.text
+
+    denied = client.post(
+        API,
+        json={
+            "item_id": item["id"],
+            "project_id": other.json()["id"],
+            "work_date": "2026-04-11",
+            "days": 1,
+        },
+        headers=auth_headers,
+    )
+    assert denied.status_code == 400
+    assert denied.json()["detail"] == "关联工时的项目必须与记录所属项目一致"
+
+    worklog = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-11")
+    changed = client.patch(
+        f"{API}/{worklog['id']}",
+        json={"project_id": other.json()["id"]},
+        headers=auth_headers,
+    )
+    assert changed.status_code == 400
+    assert changed.json()["detail"] == "关联工时的项目必须与记录所属项目一致"
+
+
 def test_summary_groups_by_month_user_and_project(client, auth_headers, db_session, admin_user, project):
     other = User(
         username="lisi",
@@ -203,6 +249,37 @@ def test_report_and_excel_export(client, auth_headers):
     ]
     rows = list(worksheet.iter_rows(min_row=2, values_only=True))
     assert any(row[4] == "回收站加清空按钮" and row[8] == 2 for row in rows)
+
+
+def test_worklog_export_escapes_formulas_and_reports_truncation(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    created = client.post(
+        API,
+        json={
+            "title": "=2+2",
+            "content": "@SUM(A1:A2)",
+            "work_date": "2026-04-02",
+            "days": 1,
+        },
+        headers=auth_headers,
+    )
+    assert created.status_code == 201, created.text
+
+    export = client.get(f"{API}/export", params={"month": "2026-04"}, headers=auth_headers)
+    assert export.status_code == 200
+    worksheet = load_workbook(BytesIO(export.content)).active
+    assert worksheet.cell(row=2, column=5).value == "'=2+2"
+    assert worksheet.cell(row=2, column=6).value == "'@SUM(A1:A2)"
+
+    from app.services import worklog_service
+
+    monkeypatch.setattr(worklog_service, "count_all", lambda *args, **kwargs: 9)
+    truncated = client.get(f"{API}/export", params={"month": "2026-04"}, headers=auth_headers)
+    assert truncated.headers["X-Total-Count"] == "9"
+    assert truncated.headers["X-Truncated"] == "true"
 
 
 def test_worklog_title_is_separate_from_content(client, auth_headers):

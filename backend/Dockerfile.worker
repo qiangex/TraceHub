@@ -37,4 +37,10 @@ COPY . .
 
 ENV PATH="/app/.venv/bin:$PATH"
 
+RUN useradd --create-home --uid 10001 tracehub \
+    && mkdir -p /app/data/uploads /app/.cache/fastembed \
+    && chown -R tracehub:tracehub /app/data /app/.cache
+
+USER tracehub
+
 CMD ["python", "-m", "app.workers.library_worker"]

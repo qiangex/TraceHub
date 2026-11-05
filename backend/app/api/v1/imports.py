@@ -7,7 +7,8 @@ from fastapi import status as http_status
 
 from app.core.config import settings
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import DbSession, require_menu_access
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import PERM_IMPORT_ADD, PERM_IMPORT_COMMIT, PERM_IMPORT_RETRY
 from app.db.session import session_engine
 from app.models import LibraryImportTask, User
 from app.schemas.common import Page
@@ -88,7 +89,7 @@ def create_import_tasks(
     payload: ImportTaskCreate,
     background_tasks: BackgroundTasks,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*IMPORT_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_IMPORT_ADD, *IMPORT_MENUS))],
 ) -> ImportTaskBatchCreateResult:
     batch_id, tasks, jobs, errors = import_tasks.create_tasks(
         db,
@@ -126,7 +127,7 @@ def retry_import_task(
     task_id: int,
     background_tasks: BackgroundTasks,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*IMPORT_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_IMPORT_RETRY, *IMPORT_MENUS))],
 ) -> ImportTaskOut:
     job = import_tasks.retry_task(db, task_id, actor, resolve_data_scope(db, actor))
     if settings.library_inline_processing:
@@ -144,7 +145,7 @@ def commit_import_task(
     task_id: int,
     payload: ImportTaskCommitRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*IMPORT_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_IMPORT_COMMIT, *IMPORT_MENUS))],
 ) -> DocumentCommitResult:
     result = import_tasks.commit_task(
         db,

@@ -18,19 +18,30 @@ logger = logging.getLogger(__name__)
 
 def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
     now = datetime.now(UTC).replace(tzinfo=None)
-    recovered = db.execute(
-        update(LibraryJob)
-        .where(
-            LibraryJob.status == "running",
-            LibraryJob.lease_until.is_not(None),
-            LibraryJob.lease_until < now,
-            LibraryJob.attempts < LibraryJob.max_attempts,
-        )
-        .values(status="queued", locked_by=None, lease_until=None, available_at=now)
+    stale_jobs = list(
+        db.execute(
+            select(LibraryJob)
+            .where(
+                LibraryJob.status == "running",
+                LibraryJob.lease_until.is_not(None),
+                LibraryJob.lease_until < now,
+                LibraryJob.attempts < LibraryJob.max_attempts,
+            )
+            .with_for_update(skip_locked=True)
+        ).scalars()
     )
+    for stale in stale_jobs:
+        stale.status = "queued"
+        stale.locked_by = None
+        stale.lease_until = None
+        stale.available_at = now
+        if stale.kind == "import_parse":
+            task_id = int((stale.payload or {}).get("task_id") or 0)
+            if task_id > 0:
+                import_tasks.requeue_interrupted_parse(db, task_id)
     db.commit()
-    if recovered.rowcount:
-        logger.warning("重新入队 %s 个租约过期的资料任务", recovered.rowcount)
+    if stale_jobs:
+        logger.warning("重新入队 %s 个租约过期的资料任务", len(stale_jobs))
 
     job = db.execute(
         select(LibraryJob)

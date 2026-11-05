@@ -32,6 +32,7 @@ from app.schemas.library import (
     LibraryUploadResolveRequest,
 )
 from app.services import (
+    attachment_service,
     item_service,
     library_embeddings,
     library_extract,
@@ -39,7 +40,7 @@ from app.services import (
     library_storage,
     project_service,
 )
-from app.services.documents import commit_entries, parse_document
+from app.services.documents import assets, commit_entries, parse_document
 
 RELATION_LABELS = {
     "source": "来源文档",
@@ -89,6 +90,13 @@ def upload_draft(
     dept_id = _resolve_dept_id(db, actor, project_id, data_scope)
     if target_document_id is not None:
         target = get_document(db, target_document_id, data_scope)
+        if target.project_id is not None:
+            project_service.get_project(
+                db,
+                target.project_id,
+                data_scope=data_scope,
+                require_active=True,
+            )
         dept_id = target.dept_id
         project_id = target.project_id
     safe_filename = Path(filename or "").name or f"document{extension}"
@@ -171,6 +179,13 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
         forced_document_id = (draft.match_reason or {}).get("forced_document_id")
         if forced_document_id:
             target = get_document(db, int(forced_document_id), None)
+            if target.project_id is not None:
+                project_service.get_project(
+                    db,
+                    target.project_id,
+                    data_scope=None,
+                    require_active=True,
+                )
             document = _promote_draft(
                 db,
                 draft,
@@ -309,6 +324,7 @@ def resolve_upload(
     draft: LibraryDraft,
     payload: LibraryUploadResolveRequest,
     actor: User,
+    data_scope: DataScope | None = None,
 ) -> LibraryDocument | None:
     """人工确认版本归并方式；动作只影响当前暂存，不修改历史版本。"""
     if draft.status not in {"needs_confirmation", "duplicate"}:
@@ -337,7 +353,9 @@ def resolve_upload(
         target_id = payload.document_id or draft.candidate_document_id
         if target_id is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择要归入的资料")
-        target = _get_document_unscoped(db, target_id)
+        target = get_document(db, target_id, data_scope)
+        if target.dept_id != draft.dept_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="只能归并同一部门的资料")
         document = _promote_draft(
             db,
             draft,
@@ -460,7 +478,12 @@ def update_document(
 ) -> LibraryDocument:
     data = payload.model_dump(exclude_unset=True)
     if "project_id" in data and data["project_id"] is not None:
-        project = project_service.get_project(db, data["project_id"], data_scope=data_scope)
+        project = project_service.get_project(
+            db,
+            data["project_id"],
+            data_scope=data_scope,
+            require_active=True,
+        )
         data["dept_id"] = project.dept_id
     for field_name, value in data.items():
         setattr(document, field_name, value)
@@ -973,6 +996,7 @@ def commit_import(
     data_scope: DataScope | None,
     *,
     import_task_id: int | None = None,
+    commit: bool = True,
 ):
     version = get_version(db, payload.version_id, data_scope) if payload.version_id else document.current_version
     if version is None or version.document_id != document.id:
@@ -984,37 +1008,52 @@ def commit_import(
         create_worklogs=payload.create_worklogs,
         entries=payload.entries,
     )
-    result = commit_entries(db, base_payload, actor, data_scope=data_scope)
-    for item_brief in result["items"]:
-        existing = db.execute(
-            select(LibraryItemLink).where(
-                LibraryItemLink.version_id == version.id,
-                LibraryItemLink.item_id == item_brief.id,
-                LibraryItemLink.relation_type == payload.relation_type,
-            )
-        ).scalar_one_or_none()
-        if existing is None:
-            db.add(
-                LibraryItemLink(
-                    document_id=document.id,
-                    version_id=version.id,
-                    item_id=item_brief.id,
-                    relation_type=payload.relation_type,
-                    locator=payload.locator or {"imported_from": version.original_filename},
-                    quote=payload.quote,
-                    created_by=actor.id,
+    result: dict | None = None
+    try:
+        result = commit_entries(db, base_payload, actor, data_scope=data_scope, commit=False)
+        for item_brief in result["items"]:
+            existing = db.execute(
+                select(LibraryItemLink).where(
+                    LibraryItemLink.version_id == version.id,
+                    LibraryItemLink.item_id == item_brief.id,
+                    LibraryItemLink.relation_type == payload.relation_type,
                 )
-            )
-    add_event(
-        db,
-        document.id,
-        "import",
-        f"从 V{version.version_no} 导入 {result['created']} 条记录",
-        actor_id=actor.id,
-        version_id=version.id,
-        meta={"created": result["created"], "import_task_id": import_task_id},
-    )
-    db.commit()
+            ).scalar_one_or_none()
+            if existing is None:
+                db.add(
+                    LibraryItemLink(
+                        document_id=document.id,
+                        version_id=version.id,
+                        item_id=item_brief.id,
+                        relation_type=payload.relation_type,
+                        locator=payload.locator or {"imported_from": version.original_filename},
+                        quote=payload.quote,
+                        created_by=actor.id,
+                    )
+                )
+        add_event(
+            db,
+            document.id,
+            "import",
+            f"从 V{version.version_no} 导入 {result['created']} 条记录",
+            actor_id=actor.id,
+            version_id=version.id,
+            meta={"created": result["created"], "import_task_id": import_task_id},
+        )
+        if commit:
+            db.commit()
+        else:
+            db.flush()
+    except Exception:
+        db.rollback()
+        if result is not None:
+            for storage_key in result.get("_attachment_keys", []):
+                attachment_service.delete_attachment_file(storage_key)
+            if import_prefix := result.get("_import_prefix"):
+                assets.discard_batch(import_prefix)
+        raise
+    if commit and (import_prefix := result.get("_import_prefix")):
+        assets.discard_batch(import_prefix)
     return result
 
 
@@ -1185,7 +1224,12 @@ def _resolve_dept_id(
     data_scope: DataScope | None,
 ) -> int:
     if project_id is not None:
-        return project_service.get_project(db, project_id, data_scope=data_scope).dept_id
+        return project_service.get_project(
+            db,
+            project_id,
+            data_scope=data_scope,
+            require_active=True,
+        ).dept_id
     if data_scope is None:
         if actor.dept_id is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先配置部门")

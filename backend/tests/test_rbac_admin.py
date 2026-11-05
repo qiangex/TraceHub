@@ -4,7 +4,7 @@ import re
 
 from sqlalchemy import select
 
-from app.models import Dept, Menu, Role
+from app.models import Dept, Menu, Role, User
 from app.schemas.menu import MenuCreate
 from app.services import menu_service
 
@@ -245,10 +245,99 @@ def test_button_permission_does_not_grant_page_api(client, auth_headers, db_sess
     me = client.get("/api/v1/auth/me", headers=headers).json()
     assert me["permissions"] == ["system:role:edit"]
 
+    target = _create_role(client, auth_headers, "target_editable")
+    denied = client.patch(
+        f"/api/v1/roles/{target['id']}",
+        json={"role_name": "越权改名"},
+        headers=headers,
+    )
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "没有访问该功能的菜单权限"
+
     role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
-    assigned = _assign_permissions(client, auth_headers, role["id"], [role_page.id])
+    assigned = _assign_permissions(client, auth_headers, role["id"], [role_page.id, role_edit_button.id])
     assert assigned.status_code == 200, assigned.text
     assert client.get("/api/v1/roles", headers=headers).status_code == 200
+    assert client.patch(
+        f"/api/v1/roles/{target['id']}",
+        json={"role_name": "有页面后改名"},
+        headers=headers,
+    ).status_code == 200
+
+
+def test_role_editor_cannot_grant_pages_outside_own_menu_access(
+    client,
+    auth_headers,
+    db_session,
+):
+    role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    user_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
+    assign_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:role:assign")
+    ).scalar_one()
+    member_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:role:member")
+    ).scalar_one()
+
+    operator_role = _create_role(
+        client,
+        auth_headers,
+        "role_editor_limited",
+        [role_page.id, assign_button.id, member_button.id],
+    )
+    _create_user(client, auth_headers, "role-editor-limited", [operator_role["id"]])
+    operator_headers = _login(client, "role-editor-limited")
+
+    target = _create_role(client, auth_headers, "target_role_limited")
+    denied_configure = _assign_permissions(
+        client,
+        operator_headers,
+        target["id"],
+        [user_page.id],
+    )
+    assert denied_configure.status_code == 403
+    assert denied_configure.json()["detail"] == "不能授予超出自身页面权限的角色"
+
+    user_reader = _create_role(client, auth_headers, "user_reader_limited", [user_page.id])
+    denied_assign = client.put(
+        f"/api/v1/roles/{user_reader['id']}/users",
+        json={"user_ids": [db_session.execute(select(User.id).limit(1)).scalar_one()]},
+        headers=operator_headers,
+    )
+    assert denied_assign.status_code == 403
+    assert denied_assign.json()["detail"] == "不能授予超出自身页面权限的角色"
+
+
+def test_user_edit_button_without_page_cannot_manage_others(client, auth_headers, db_session):
+    user_edit_button = Menu(
+        menu_name="用户修改",
+        menu_type="F",
+        perms="system:user:edit",
+        status="0",
+    )
+    db_session.add(user_edit_button)
+    db_session.commit()
+    db_session.refresh(user_edit_button)
+
+    role = _create_role(client, auth_headers, "orphan_user_editor", [user_edit_button.id])
+    operator = _create_user(client, auth_headers, "orphan-user-editor", [role["id"]])
+    headers = _login(client, "orphan-user-editor")
+
+    response = client.patch(
+        f"/api/v1/users/{operator['id']}",
+        json={"display_name": "只能改自己"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    admin_id = client.get("/api/v1/auth/me", headers=auth_headers).json()["id"]
+    denied = client.patch(
+        f"/api/v1/users/{admin_id}",
+        json={"display_name": "越权修改"},
+        headers=headers,
+    )
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "没有修改用户资料的权限"
 
 
 def test_current_user_returns_assigned_menu_route_keys(client, auth_headers, db_session):
@@ -391,17 +480,19 @@ def test_disabled_menu_parent_revokes_page_and_button_permissions(client, auth_h
 
 
 def test_unassigned_menu_parent_revokes_child_permission(client, auth_headers, db_session):
+    dept_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_dept")).scalar_one()
     add_button = Menu(
         menu_name="部门新增",
         menu_type="F",
         perms="system:dept:add",
         status="0",
+        parent_id=dept_menu.id,
     )
     db_session.add(add_button)
     db_session.commit()
     db_session.refresh(add_button)
 
-    role = _create_role(client, auth_headers, "orphan_button", [add_button.id])
+    role = _create_role(client, auth_headers, "orphan_button", [dept_menu.id, add_button.id])
     _create_user(client, auth_headers, "orphan-button", [role["id"]])
     headers = _login(client, "orphan-button")
 
@@ -456,6 +547,233 @@ def test_read_only_record_menus_cannot_write_worklogs_or_attachments(
         headers=headers,
     ).status_code == 403
     assert user["id"] in {entry["id"] for entry in client.get("/api/v1/users/options", headers=headers).json()}
+
+
+def test_page_menu_without_button_permission_cannot_write(
+    client,
+    auth_headers,
+    db_session,
+):
+    ledger_menu = db_session.execute(
+        select(Menu).where(Menu.route_name == "records_ledger")
+    ).scalar_one()
+    add_button = db_session.execute(
+        select(Menu).where(Menu.perms == "ledger:item:add")
+    ).scalar_one()
+    role = _create_role(client, auth_headers, "ledger_page_only", [ledger_menu.id])
+    _create_user(client, auth_headers, "ledger-page-only", [role["id"]])
+    headers = _login(client, "ledger-page-only")
+
+    denied = client.post("/api/v1/items", json={"title": "没有按钮权限"}, headers=headers)
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "没有访问该功能的权限"
+
+    _assign_permissions(client, auth_headers, role["id"], [ledger_menu.id, add_button.id])
+    allowed = client.post("/api/v1/items", json={"title": "有按钮权限"}, headers=headers)
+    assert allowed.status_code == 201, allowed.text
+
+
+def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
+    client,
+    auth_headers,
+    db_session,
+    admin_user,
+):
+    user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
+    role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    member_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:role:member")
+    ).scalar_one()
+    assign_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:role:assign")
+    ).scalar_one()
+    user_edit_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:user:edit")
+    ).scalar_one()
+
+    role = _create_role(
+        client,
+        auth_headers,
+        "bounded_admin",
+        [user_menu.id, role_menu.id, member_button.id, assign_button.id, user_edit_button.id],
+    )
+    operator = _create_user(client, auth_headers, "bounded-admin", [role["id"]])
+    headers = _login(client, "bounded-admin")
+
+    assigned = client.put(
+        f"/api/v1/roles/{admin_user.roles[0].id}/users",
+        json={"user_ids": [admin_user.id, operator["id"]]},
+        headers=headers,
+    )
+    assert assigned.status_code == 403
+    assert assigned.json()["detail"] == "只有内置管理员可以分配系统管理员角色"
+
+    changed = client.put(
+        f"/api/v1/roles/{admin_user.roles[0].id}/permissions",
+        json={
+            "data_scope": "5",
+            "menu_check_strictly": True,
+            "dept_check_strictly": True,
+            "menu_ids": [],
+            "dept_ids": [],
+        },
+        headers=headers,
+    )
+    assert changed.status_code == 400
+    assert changed.json()["detail"] == "系统管理员角色权限由系统维护，不能修改"
+
+    reset = client.patch(
+        f"/api/v1/users/{admin_user.id}",
+        json={"password": "attacker-chosen"},
+        headers=headers,
+    )
+    assert reset.status_code == 403
+    assert reset.json()["detail"] == "内置管理员密码只能由本人修改"
+
+    own_roles = client.patch(
+        f"/api/v1/users/{operator['id']}",
+        json={"role_ids": []},
+        headers=headers,
+    )
+    assert own_roles.status_code == 400
+    assert own_roles.json()["detail"] == "不能修改自己的角色"
+
+
+def test_operator_cannot_manage_users_or_roles_above_own_privileges(
+    client,
+    auth_headers,
+    db_session,
+):
+    user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
+    role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    ledger_menu = db_session.execute(
+        select(Menu).where(Menu.route_name == "records_ledger")
+    ).scalar_one()
+    buttons = {
+        permission: db_session.execute(
+            select(Menu).where(Menu.perms == permission, Menu.menu_type == "F")
+        ).scalar_one()
+        for permission in (
+            "system:user:edit",
+            "system:user:remove",
+            "system:role:edit",
+            "system:role:remove",
+            "ledger:item:add",
+        )
+    }
+
+    higher_role = _create_role(
+        client,
+        auth_headers,
+        "higher_privilege_role",
+        [ledger_menu.id, buttons["ledger:item:add"].id],
+    )
+    target = _create_user(client, auth_headers, "higher-privilege-user", [higher_role["id"]])
+
+    operator_role = _create_role(
+        client,
+        auth_headers,
+        "bounded_account_admin",
+        [
+            user_menu.id,
+            role_menu.id,
+            buttons["system:user:edit"].id,
+            buttons["system:user:remove"].id,
+            buttons["system:role:edit"].id,
+            buttons["system:role:remove"].id,
+        ],
+    )
+    _create_user(client, auth_headers, "bounded-account-admin", [operator_role["id"]])
+    headers = _login(client, "bounded-account-admin")
+
+    takeover = client.patch(
+        f"/api/v1/users/{target['id']}",
+        json={"password": "attacker-chosen"},
+        headers=headers,
+    )
+    assert takeover.status_code == 403
+    assert takeover.json()["detail"] == "不能授予超出自身权限的角色"
+
+    role_change = client.patch(
+        f"/api/v1/roles/{higher_role['id']}",
+        json={"role_name": "越权修改高权限角色"},
+        headers=headers,
+    )
+    assert role_change.status_code == 403
+    assert role_change.json()["detail"] == "不能授予超出自身权限的角色"
+
+    role_delete = client.delete(f"/api/v1/roles/{higher_role['id']}", headers=headers)
+    assert role_delete.status_code == 403
+    assert role_delete.json()["detail"] == "不能授予超出自身权限的角色"
+
+
+def test_role_permission_assignment_cannot_exceed_operator_scope(
+    client,
+    auth_headers,
+    db_session,
+):
+    role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    assign_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:role:assign")
+    ).scalar_one()
+    ledger_menu = db_session.execute(
+        select(Menu).where(Menu.route_name == "records_ledger")
+    ).scalar_one()
+    item_add_button = db_session.execute(
+        select(Menu).where(Menu.perms == "ledger:item:add")
+    ).scalar_one()
+
+    operator_role = _create_role(
+        client,
+        auth_headers,
+        "bounded_role_assigner",
+        [role_menu.id, assign_button.id],
+    )
+    scoped = _assign_permissions(
+        client,
+        auth_headers,
+        operator_role["id"],
+        [role_menu.id, assign_button.id],
+        data_scope="5",
+    )
+    assert scoped.status_code == 200, scoped.text
+    _create_user(client, auth_headers, "bounded-role-assigner", [operator_role["id"]])
+    headers = _login(client, "bounded-role-assigner")
+    target = _create_role(client, auth_headers, "target_role")
+
+    denied_permissions = _assign_permissions(
+        client,
+        headers,
+        target["id"],
+        [ledger_menu.id, item_add_button.id],
+    )
+    assert denied_permissions.status_code == 403
+    assert denied_permissions.json()["detail"] == "不能授予超出自身权限的角色"
+
+    denied_scope = _assign_permissions(
+        client,
+        headers,
+        target["id"],
+        [role_menu.id, assign_button.id],
+        data_scope="1",
+    )
+    assert denied_scope.status_code == 403
+    assert denied_scope.json()["detail"] == "不能授予超出自身数据范围的角色"
+
+    unchanged = client.get(f"/api/v1/roles/{target['id']}", headers=auth_headers)
+    assert unchanged.status_code == 200
+    assert unchanged.json()["menu_ids"] == []
+    assert unchanged.json()["data_scope"] == "1"
+
+    allowed = _assign_permissions(
+        client,
+        headers,
+        target["id"],
+        [role_menu.id, assign_button.id],
+        data_scope="5",
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["data_scope"] == "5"
 
 
 def test_purge_requires_record_write_menu(client, auth_headers, db_session, project):
@@ -876,7 +1194,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
         headers=auth_headers,
     )
     assert removed_role.status_code == 400
-    assert removed_role.json()["detail"] == "系统管理员账号不能移除系统管理员角色"
+    assert removed_role.json()["detail"] == "不能修改自己的角色"
 
     second_admin_roles = client.patch(
         f"/api/v1/users/{second_admin['id']}",

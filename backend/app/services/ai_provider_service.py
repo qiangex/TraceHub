@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import case, distinct, func, select
 from sqlalchemy.orm import Session
 
-from app.core.ai_security import decrypt_api_key, encrypt_api_key
+from app.core.ai_security import decrypt_api_key, encrypt_api_key, validate_ai_base_url
 from app.models import AiCallLog, AiProvider
 from app.schemas.ai_provider import (
     CallLogOption,
@@ -46,6 +46,7 @@ def get_provider(db: Session, provider_id: int) -> AiProvider:
 
 def create_provider(db: Session, payload: ProviderCreate) -> AiProvider:
     _ensure_name_available(db, payload.name)
+    _ensure_base_url_safe(payload.base_url, payload.provider_type)
     provider = AiProvider(
         name=payload.name,
         provider_type=payload.provider_type,
@@ -70,6 +71,19 @@ def update_provider(db: Session, provider: AiProvider, payload: ProviderUpdate) 
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="配置名称不能为空")
     if data.get("name"):
         _ensure_name_available(db, data["name"], exclude_id=provider.id)
+    next_base_url = data.get("base_url", provider.base_url)
+    next_provider_type = data.get("provider_type", provider.provider_type)
+    _ensure_base_url_safe(next_base_url, next_provider_type)
+    if (
+        "base_url" in fields_set
+        and next_base_url != provider.base_url
+        and "api_key" not in fields_set
+        and not payload.clear_api_key
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="修改模型地址时必须重新提供 API Key，或先清除旧 Key",
+        )
 
     next_role = provider.role
     next_model = data.get("current_model", provider.current_model)
@@ -123,10 +137,12 @@ def refresh_provider_models(db: Session, provider: AiProvider, *, user_id: int |
     request_url = f"{provider.base_url.rstrip('/')}/models"
     runtime = resolve_ai_settings(db)
     try:
+        _ensure_base_url_safe(provider.base_url, provider.provider_type)
         result = list_provider_models(
             provider.base_url,
             api_key,
             effective_timeout(provider.timeout_seconds, runtime.total_timeout_seconds),
+            provider.provider_type,
         )
     except AiRequestError as exc:
         write_call_log(
@@ -331,6 +347,13 @@ def _provider_api_key(provider: AiProvider) -> str | None:
             detail="API Key 无法解密，请重新保存密钥",
         )
     return api_key
+
+
+def _ensure_base_url_safe(base_url: str, provider_type: str) -> None:
+    try:
+        validate_ai_base_url(base_url, provider_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 def _http_error(exc: AiRequestError) -> HTTPException:

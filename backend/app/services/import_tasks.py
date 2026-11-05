@@ -1,13 +1,16 @@
 """资料库导入任务：批量入队、后台解析、草稿持久化和确认入库。"""
 
 import logging
+import threading
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import false, func, or_, select, update
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, selectinload
 
+from app.core import library_policy
 from app.core.data_scope import DataScope, resolve_data_scope
 from app.models import (
     LibraryImportItem,
@@ -22,10 +25,12 @@ from app.schemas.import_task import (
     ImportTaskStats,
 )
 from app.schemas.library import LibraryImportCommitRequest
-from app.services import library_service, project_service
+from app.services import attachment_service, library_service, project_service
+from app.services.documents import assets
 
 logger = logging.getLogger(__name__)
 
+IMPORT_PARSE_MAX_ATTEMPTS = 2
 RUNNING_STATUSES = ("queued", "parsing", "committing")
 VIEW_STATUSES = {
     "active": RUNNING_STATUSES,
@@ -43,7 +48,12 @@ def create_tasks(
 ) -> tuple[str, list[LibraryImportTask], list[LibraryJob], list[str]]:
     """为每份资料创建一个独立任务；单份校验失败不影响其他任务入队。"""
     if payload.project_id is not None:
-        project_service.get_project(db, payload.project_id, data_scope=data_scope)
+        project_service.get_project(
+            db,
+            payload.project_id,
+            data_scope=data_scope,
+            require_active=True,
+        )
 
     batch_id = uuid.uuid4().hex
     tasks: list[LibraryImportTask] = []
@@ -86,7 +96,8 @@ def create_tasks(
             kind="import_parse",
             status="queued",
             payload={"task_id": task.id},
-            max_attempts=1,
+            # 第一次失败由任务记录解释原因；多留一次给 Worker 崩溃后的租约恢复。
+            max_attempts=IMPORT_PARSE_MAX_ATTEMPTS,
         )
         db.add(job)
         db.flush()
@@ -187,7 +198,7 @@ def retry_task(
         kind="import_parse",
         status="queued",
         payload={"task_id": task.id},
-        max_attempts=1,
+        max_attempts=IMPORT_PARSE_MAX_ATTEMPTS,
     )
     db.add(job)
     db.commit()
@@ -203,6 +214,12 @@ def commit_task(
     data_scope: DataScope,
 ) -> dict:
     task = get_task(db, task_id, data_scope)
+    db.execute(
+        select(LibraryImportTask.id)
+        .where(LibraryImportTask.id == task.id)
+        .with_for_update()
+    ).scalar_one()
+    db.refresh(task)
     if task.status != "awaiting_confirmation":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务当前不在待核对状态")
     if task.document_id is None or task.version_id is None:
@@ -215,9 +232,12 @@ def commit_task(
 
     draft = DocumentParseResult.model_validate(task.draft or {})
     task.status = "committing"
+    task.started_at = _now()
     task.error = None
     db.commit()
 
+    heartbeat = _start_commit_heartbeat(db, task.id)
+    result: dict | None = None
     try:
         result = library_service.commit_import(
             db,
@@ -239,6 +259,7 @@ def commit_task(
             actor,
             data_scope,
             import_task_id=task.id,
+            commit=False,
         )
 
         now = _now()
@@ -259,10 +280,14 @@ def commit_task(
         task.finished_at = now
         task.error = None
         db.commit()
-        return result
     except Exception as exc:  # noqa: BLE001 - 失败原因必须展示在任务历史中
         logger.exception("导入任务生成记录失败 task=%s", task_id)
         db.rollback()
+        if result is not None:
+            for storage_key in result.get("_attachment_keys", []):
+                attachment_service.delete_attachment_file(storage_key)
+            if import_prefix := result.get("_import_prefix"):
+                assets.discard_batch(import_prefix)
         failed = db.get(LibraryImportTask, task_id)
         if failed is not None:
             failed.status = "failed"
@@ -270,6 +295,11 @@ def commit_task(
             failed.finished_at = _now()
             db.commit()
         raise
+    finally:
+        _stop_heartbeat(heartbeat)
+    if import_prefix := result.get("_import_prefix"):
+        assets.discard_batch(import_prefix)
+    return result
 
 
 def list_tasks(
@@ -283,6 +313,7 @@ def list_tasks(
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[LibraryImportTask], int]:
+    recover_stale_tasks(db)
     stmt = _apply_task_scope(select(LibraryImportTask), data_scope)
     statuses = VIEW_STATUSES.get(view)
     if statuses:
@@ -320,6 +351,7 @@ def get_task(
     task_id: int,
     data_scope: DataScope,
 ) -> LibraryImportTask:
+    recover_stale_tasks(db)
     task = db.execute(
         _apply_task_scope(
             select(LibraryImportTask)
@@ -334,6 +366,7 @@ def get_task(
 
 
 def task_stats(db: Session, data_scope: DataScope) -> ImportTaskStats:
+    recover_stale_tasks(db)
     stmt = _apply_task_scope(
         select(LibraryImportTask.status, func.count(LibraryImportTask.id)).group_by(
             LibraryImportTask.status
@@ -348,6 +381,116 @@ def task_stats(db: Session, data_scope: DataScope) -> ImportTaskStats:
         completed=counts.get("completed", 0),
         failed=counts.get("failed", 0),
     )
+
+
+def recover_stale_tasks(db: Session) -> int:
+    """把进程中断后仍停在运行态的任务转为失败，恢复重试入口。"""
+    now = _now()
+    cutoff = now - timedelta(seconds=library_policy.IMPORT_TASK_STALE_SECONDS)
+    active_parse_ids = _active_parse_task_ids(db, now)
+    stale_tasks = list(
+        db.execute(
+            select(LibraryImportTask)
+            .where(
+                LibraryImportTask.status.in_(("parsing", "committing")),
+                LibraryImportTask.updated_at < cutoff,
+            )
+            .with_for_update(of=LibraryImportTask, skip_locked=True)
+        ).scalars()
+    )
+
+    recovered = 0
+    for task in stale_tasks:
+        # 解析 Worker 还有有效租约时不能抢跑，可能只是大文件处理得比较久。
+        if task.status == "parsing" and task.id in active_parse_ids:
+            continue
+        task.status = "failed"
+        task.error = "任务处理超时，已自动停止，请重新解析"
+        task.finished_at = now
+        recovered += 1
+
+    if recovered:
+        db.commit()
+        logger.warning("自动恢复 %s 个卡住的导入任务", recovered)
+    return recovered
+
+
+def requeue_interrupted_parse(db: Session, task_id: int) -> None:
+    """Worker 租约过期后把同名解析任务放回排队态，供下一次领取继续执行。"""
+    task = db.get(LibraryImportTask, task_id)
+    if task is None or task.status != "parsing":
+        return
+    task.status = "queued"
+    task.started_at = None
+    task.finished_at = None
+    task.error = None
+
+
+def _active_parse_task_ids(db: Session, now: datetime) -> set[int]:
+    payloads = db.execute(
+        select(LibraryJob.payload).where(
+            LibraryJob.kind == "import_parse",
+            LibraryJob.status == "running",
+            LibraryJob.lease_until.is_not(None),
+            LibraryJob.lease_until >= now,
+        )
+    ).scalars()
+    task_ids: set[int] = set()
+    for payload in payloads:
+        task_id = (payload or {}).get("task_id")
+        if task_id is not None:
+            task_ids.add(int(task_id))
+    return task_ids
+
+
+def _start_commit_heartbeat(
+    db: Session,
+    task_id: int,
+) -> tuple[threading.Event, threading.Thread] | None:
+    """入库阶段没有 Worker 租约，用独立会话持续刷新活动时间。"""
+    bind = db.get_bind()
+    if not isinstance(bind, Engine):
+        return None
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=_commit_heartbeat_loop,
+        args=(bind, task_id, stop),
+        name=f"import-task-{task_id}-heartbeat",
+        daemon=True,
+    )
+    thread.start()
+    return stop, thread
+
+
+def _commit_heartbeat_loop(bind: Engine, task_id: int, stop: threading.Event) -> None:
+    interval = max(
+        5,
+        min(library_policy.WORKER_HEARTBEAT_SECONDS, library_policy.IMPORT_TASK_STALE_SECONDS // 3),
+    )
+    while not stop.wait(interval):
+        try:
+            with Session(bind=bind, expire_on_commit=False) as heartbeat_db:
+                result = heartbeat_db.execute(
+                    update(LibraryImportTask)
+                    .where(
+                        LibraryImportTask.id == task_id,
+                        LibraryImportTask.status == "committing",
+                    )
+                    .values(updated_at=_now())
+                )
+                heartbeat_db.commit()
+            if not result.rowcount:
+                return
+        except Exception:  # noqa: BLE001 - 心跳失败不影响主事务，超时恢复会兜底
+            continue
+
+
+def _stop_heartbeat(heartbeat: tuple[threading.Event, threading.Thread] | None) -> None:
+    if heartbeat is None:
+        return
+    stop, thread = heartbeat
+    stop.set()
+    thread.join(timeout=5)
 
 
 def _apply_task_scope(stmt, data_scope: DataScope):

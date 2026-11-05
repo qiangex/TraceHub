@@ -150,6 +150,14 @@ def _ledger_menu_id(db_session) -> int:
     return db_session.execute(select(Menu.id).where(Menu.route_name == "records_ledger")).scalar_one()
 
 
+def _route_menu_id(db_session, route_name: str) -> int:
+    return db_session.execute(select(Menu.id).where(Menu.route_name == route_name)).scalar_one()
+
+
+def _button_menu_ids(db_session, *permissions: str) -> list[int]:
+    return list(db_session.execute(select(Menu.id).where(Menu.perms.in_(permissions))).scalars())
+
+
 def test_self_data_scope_filters_records_worklogs_stats_and_reminders(
     client,
     auth_headers,
@@ -157,7 +165,13 @@ def test_self_data_scope_filters_records_worklogs_stats_and_reminders(
 ):
     dept = _create_dept(client, auth_headers, "数据范围测试部")
     ledger_menu = _ledger_menu_id(db_session)
-    role = _create_role(client, auth_headers, "仅本人", [ledger_menu], "5")
+    role = _create_role(
+        client,
+        auth_headers,
+        "仅本人",
+        [ledger_menu, *_button_menu_ids(db_session, "ledger:worklog:edit")],
+        "5",
+    )
     alice = _create_user(client, auth_headers, "scope-alice", [role["id"]], dept["id"])
     bob = _create_user(client, auth_headers, "scope-bob", [role["id"]], dept["id"])
 
@@ -233,10 +247,176 @@ def test_department_data_scope_can_include_children(client, auth_headers, db_ses
     assert {item["title"] for item in with_children.json()["items"]} == {"父部门记录", "子部门记录"}
 
 
+def test_empty_custom_scope_cannot_create_business_data(client, auth_headers, db_session):
+    dept = _create_dept(client, auth_headers, "空范围部门")
+    menu_ids = [
+        _route_menu_id(db_session, "records_ledger"),
+        _route_menu_id(db_session, "records_projects"),
+        _route_menu_id(db_session, "records_library"),
+        *_button_menu_ids(
+            db_session,
+            "ledger:item:add",
+            "ledger:project:add",
+            "ledger:worklog:add",
+            "library:document:upload",
+        ),
+    ]
+    role = _create_role(
+        client,
+        auth_headers,
+        "空自定义范围",
+        menu_ids,
+        "2",
+        dept_ids=[],
+    )
+    user = _create_user(client, auth_headers, "scope-empty", [role["id"]], dept["id"])
+    headers = _login(client, "scope-empty")
+
+    item = client.post(
+        "/api/v1/items",
+        json={"title": "不应创建", "type": "requirement", "due_date": "2026-10-30"},
+        headers=headers,
+    )
+    assert item.status_code == 403, item.text
+    assert item.json()["detail"] == "没有可用的数据归属部门"
+
+    project = client.post(
+        "/api/v1/projects",
+        json={"name": "不应创建的项目"},
+        headers=headers,
+    )
+    assert project.status_code == 403, project.text
+    assert "没有" in project.json()["detail"]
+
+    worklog = client.post(
+        "/api/v1/worklogs",
+        json={
+            "user_id": user["id"],
+            "title": "不应创建",
+            "content": "不应创建",
+            "work_date": "2026-10-22",
+            "days": 1,
+        },
+        headers=headers,
+    )
+    assert worklog.status_code == 403, worklog.text
+
+    upload = client.post(
+        "/api/v1/library/uploads",
+        files={"file": ("note.txt", b"empty scope", "text/plain")},
+        data={"category": "other"},
+        headers=headers,
+    )
+    assert upload.status_code == 403, upload.text
+    assert upload.json()["detail"] == "没有可用的资料归属部门"
+
+
+def test_user_and_role_member_management_respect_data_scope(client, auth_headers, db_session):
+    own_dept = _create_dept(client, auth_headers, "成员范围本部门")
+    other_dept = _create_dept(client, auth_headers, "成员范围其他部门")
+    manager_role = _create_role(
+        client,
+        auth_headers,
+        "成员范围管理员",
+        [
+            _route_menu_id(db_session, "sys_user"),
+            _route_menu_id(db_session, "sys_role"),
+            *_button_menu_ids(
+                db_session,
+                "system:user:add",
+                "system:user:edit",
+                "system:user:remove",
+                "system:role:member",
+            ),
+        ],
+        "3",
+    )
+    manager = _create_user(
+        client,
+        auth_headers,
+        "scope-user-manager",
+        [manager_role["id"]],
+        own_dept["id"],
+    )
+    other_user = _create_user(client, auth_headers, "scope-user-other", [], other_dept["id"])
+    target_role = _create_role(
+        client,
+        auth_headers,
+        "成员范围目标角色",
+        [],
+        "2",
+        dept_ids=[own_dept["id"]],
+    )
+    assigned = client.put(
+        f"/api/v1/roles/{target_role['id']}/users",
+        json={"user_ids": [other_user["id"]]},
+        headers=auth_headers,
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    headers = _login(client, "scope-user-manager")
+
+    users = client.get("/api/v1/users", headers=headers)
+    assert users.status_code == 200, users.text
+    assert {entry["id"] for entry in users.json()} == {manager["id"]}
+
+    options = client.get(f"/api/v1/roles/{target_role['id']}/user-options", headers=headers)
+    assert options.status_code == 200, options.text
+    assert {entry["id"] for entry in options.json()} == {manager["id"]}
+
+    forbidden_patch = client.patch(
+        f"/api/v1/users/{other_user['id']}",
+        json={"display_name": "越权修改"},
+        headers=headers,
+    )
+    assert forbidden_patch.status_code == 403
+
+    forbidden_create = client.post(
+        "/api/v1/users",
+        json={
+            "username": "scope-user-outside",
+            "display_name": "越权新建",
+            "password": "pass1234",
+            "dept_id": other_dept["id"],
+            "role_ids": [],
+        },
+        headers=headers,
+    )
+    assert forbidden_create.status_code == 403
+
+    forbidden_assign = client.put(
+        f"/api/v1/roles/{target_role['id']}/users",
+        json={"user_ids": [other_user["id"]]},
+        headers=headers,
+    )
+    assert forbidden_assign.status_code == 403
+
+    # 整体覆盖时不能把关在数据范围外的既有成员顺手删掉。
+    preserved = client.put(
+        f"/api/v1/roles/{target_role['id']}/users",
+        json={"user_ids": []},
+        headers=headers,
+    )
+    assert preserved.status_code == 200, preserved.text
+    assert other_user["id"] not in {entry["id"] for entry in preserved.json()}
+    admin_users = client.get(
+        f"/api/v1/roles/{target_role['id']}/users",
+        headers=auth_headers,
+    )
+    assert admin_users.status_code == 200
+    assert other_user["id"] in {entry["id"] for entry in admin_users.json()}
+
+
 def test_purge_all_respects_self_data_scope(client, auth_headers, db_session):
     dept = _create_dept(client, auth_headers, "彻底删除范围测试部")
     ledger_menu = _ledger_menu_id(db_session)
-    role = _create_role(client, auth_headers, "彻底删除仅本人", [ledger_menu], "5")
+    role = _create_role(
+        client,
+        auth_headers,
+        "彻底删除仅本人",
+        [ledger_menu, *_button_menu_ids(db_session, "ledger:item:remove")],
+        "5",
+    )
     alice = _create_user(client, auth_headers, "purge-scope-alice", [role["id"]], dept["id"])
     bob = _create_user(client, auth_headers, "purge-scope-bob", [role["id"]], dept["id"])
 

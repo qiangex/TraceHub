@@ -14,5 +14,5 @@ class AiSetting(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
     total_timeout_seconds: Mapped[float] = mapped_column(Float, default=25.0, nullable=False)
-    log_capture_bodies: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    log_capture_bodies: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     log_body_max_chars: Mapped[int] = mapped_column(Integer, default=100_000, nullable=False)

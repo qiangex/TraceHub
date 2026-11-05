@@ -6,7 +6,16 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Dept, Item, Project, User, Worklog
+from app.models import (
+    Dept,
+    Item,
+    LibraryDocument,
+    LibraryDraft,
+    LibraryImportTask,
+    Project,
+    User,
+    Worklog,
+)
 from app.schemas.dept import DeptBrief, DeptCreate, DeptNode, DeptOut, DeptUpdate
 
 
@@ -159,6 +168,22 @@ def delete_dept(db: Session, dept: Dept) -> None:
         db.execute(select(Worklog.id).where(Worklog.dept_id == dept.id).limit(1)).scalar_one_or_none()
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有工时记录，不能删除")
+    if (
+        db.execute(
+            select(LibraryDocument.id).where(LibraryDocument.dept_id == dept.id).limit(1)
+        ).scalar_one_or_none()
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有资料，不能删除")
+    if (
+        db.execute(select(LibraryDraft.id).where(LibraryDraft.dept_id == dept.id).limit(1)).scalar_one_or_none()
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有上传暂存，不能删除")
+    if (
+        db.execute(
+            select(LibraryImportTask.id).where(LibraryImportTask.dept_id == dept.id).limit(1)
+        ).scalar_one_or_none()
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有导入任务，不能删除")
     db.delete(dept)
     db.commit()
 

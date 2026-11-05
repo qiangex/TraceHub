@@ -9,7 +9,7 @@ import os
 import re
 import shutil
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -38,6 +38,8 @@ class Storage(Protocol):
     """业务层依赖的最小对象存储接口。"""
 
     def write_bytes(self, key: str, content: bytes) -> None: ...
+
+    def write_chunks(self, key: str, chunks: Iterable[bytes]) -> int: ...
 
     def read_bytes(self, key: str) -> bytes: ...
 
@@ -70,6 +72,23 @@ class LocalStorage:
         try:
             temporary.write_bytes(content)
             os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def write_chunks(self, key: str, chunks: Iterable[bytes]) -> int:
+        target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+        total = 0
+        try:
+            with temporary.open("wb") as file:
+                for chunk in chunks:
+                    if not chunk:
+                        continue
+                    file.write(chunk)
+                    total += len(chunk)
+            os.replace(temporary, target)
+            return total
         finally:
             temporary.unlink(missing_ok=True)
 

@@ -5,9 +5,10 @@ Word / Markdown 里的排版千奇百怪，机器切分一定有偏差，入库�
 这也和现有的 AI 能力（只出草稿）保持一致。
 """
 
+import math
 from datetime import date
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import ItemStatus, ItemType, Priority
 from app.schemas.item import ItemBrief
@@ -33,20 +34,43 @@ class ParsedEntry(BaseModel):
     status: ItemStatus = ItemStatus.PENDING
     priority: Priority = Priority.MEDIUM
     due_date: date | None = None
-    estimated_days: float | None = Field(default=None, description="估点（计划人天）")
+    estimated_days: float | None = Field(
+        default=None, ge=0, le=3650, multiple_of=0.5, description="估点（计划人天）"
+    )
 
     occurred_on: date | None = Field(default=None, description="文档里这条的日期，回填成记录创建时间")
     completed_on: date | None = Field(default=None, description="文档里写明的完成日期")
 
-    days: float | None = Field(default=None, description="条目自带的人天，如【4天】、（0.5天）")
+    days: float | None = Field(
+        default=None, gt=0, le=365, multiple_of=0.5, description="条目自带的人天，如【4天】、（0.5天）"
+    )
     group: str | None = Field(default=None, description="所属分组标题（Markdown 的 ## 行）")
-    group_days: float | None = Field(default=None, description="分组标题上的人天，如【报3天工时】")
+    group_days: float | None = Field(
+        default=None, gt=0, le=365, multiple_of=0.5, description="分组标题上的人天，如【报3天工时】"
+    )
 
     matched: list[str] = Field(default_factory=list, description="命中的解析信号")
     confidence: float = 0.5
     warning: str | None = Field(default=None, description="这条需要人工确认的地方")
     selected: bool = Field(default=True, description="前端默认是否勾选")
     images: list[ParsedImage] = Field(default_factory=list, description="确认入库时一并写入附件的图片")
+
+    @field_validator("estimated_days", "days", "group_days", mode="before")
+    @classmethod
+    def _normalize_half_day(cls, value: object) -> object:
+        """导入草稿统一按 0.5 人天取整；否则用户核对完才在提交时收到 422。"""
+        if value in (None, ""):
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return value
+        if not math.isfinite(number):
+            return value
+        rounded = int(number * 2 + 0.5) / 2
+        if 0 < number < 0.5:
+            return 0.5
+        return rounded
 
 
 class DocumentOptions(BaseModel):
@@ -81,7 +105,7 @@ class DocumentCommitEntry(BaseModel):
     status: ItemStatus = ItemStatus.PENDING
     priority: Priority = Priority.MEDIUM
     due_date: date | None = None
-    estimated_days: float | None = Field(default=None, ge=0, le=3650)
+    estimated_days: float | None = Field(default=None, ge=0, le=3650, multiple_of=0.5)
     occurred_on: date | None = None
     completed_on: date | None = None
     project_id: int | None = None
@@ -89,7 +113,9 @@ class DocumentCommitEntry(BaseModel):
     tag_ids: list[int] = Field(default_factory=list)
     image_keys: list[str] = Field(default_factory=list, description="解析阶段分配给这条记录的图片")
 
-    work_days: float | None = Field(default=None, gt=0, le=365, description="顺手报一笔工时；不填就不报")
+    work_days: float | None = Field(
+        default=None, gt=0, le=365, multiple_of=0.5, description="顺手报一笔工时；不填就不报"
+    )
     work_date: date | None = Field(default=None, description="报工日期，不填用 occurred_on，再没有就用今天")
 
 

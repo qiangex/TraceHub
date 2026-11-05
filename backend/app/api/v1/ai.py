@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import status as http_status
 
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import DbSession, require_menu_access, require_permission
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import PERM_AI_LOG_VIEW, PERM_ITEM_ADD
 from app.core.time import local_day_bounds
 from app.db.base import utcnow
 from app.models import User
@@ -56,7 +57,7 @@ def get_settings(
 def update_settings(
     payload: AiSettingUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+    _: Annotated[User, Depends(require_menu_permission("ai:provider:edit", "sys_ai_models"))],
 ) -> AiSettingOut:
     return AiSettingOut.model_validate(ai_setting_service.update_ai_settings(db, payload))
 
@@ -78,7 +79,7 @@ def list_providers(
 def create_provider(
     payload: ProviderCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("ai:provider:add"))],
+    _: Annotated[User, Depends(require_menu_permission("ai:provider:add", "sys_ai_models"))],
 ) -> ProviderOut:
     return ProviderOut.model_validate(ai_provider_service.create_provider(db, payload))
 
@@ -88,7 +89,7 @@ def update_provider(
     provider_id: int,
     payload: ProviderUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+    _: Annotated[User, Depends(require_menu_permission("ai:provider:edit", "sys_ai_models"))],
 ) -> ProviderOut:
     provider = ai_provider_service.get_provider(db, provider_id)
     return ProviderOut.model_validate(ai_provider_service.update_provider(db, provider, payload))
@@ -102,7 +103,7 @@ def update_provider(
 def delete_provider(
     provider_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("ai:provider:remove"))],
+    _: Annotated[User, Depends(require_menu_permission("ai:provider:remove", "sys_ai_models"))],
 ) -> None:
     ai_provider_service.delete_provider(db, ai_provider_service.get_provider(db, provider_id))
 
@@ -111,7 +112,7 @@ def delete_provider(
 def fetch_provider_models(
     provider_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_permission("ai:provider:test"))],
+    actor: Annotated[User, Depends(require_menu_permission("ai:provider:test", "sys_ai_models"))],
 ) -> ProviderModelsOut:
     provider = ai_provider_service.get_provider(db, provider_id)
     models = ai_provider_service.refresh_provider_models(db, provider, user_id=actor.id)
@@ -127,7 +128,7 @@ def fetch_provider_models(
 def set_default_provider(
     provider_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+    _: Annotated[User, Depends(require_menu_permission("ai:provider:edit", "sys_ai_models"))],
 ) -> ProviderOut:
     provider = ai_provider_service.get_provider(db, provider_id)
     return ProviderOut.model_validate(ai_provider_service.set_provider_role(db, provider, "default"))
@@ -137,7 +138,7 @@ def set_default_provider(
 def set_fallback_provider(
     provider_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("ai:provider:edit"))],
+    _: Annotated[User, Depends(require_menu_permission("ai:provider:edit", "sys_ai_models"))],
 ) -> ProviderOut:
     provider = ai_provider_service.get_provider(db, provider_id)
     return ProviderOut.model_validate(ai_provider_service.set_provider_role(db, provider, "fallback"))
@@ -146,7 +147,7 @@ def set_fallback_provider(
 @router.get("/call-logs", response_model=Page[CallLogOut], summary="模型调用记录")
 def call_logs(
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+    _: Annotated[User, Depends(require_menu_permission(PERM_AI_LOG_VIEW, "sys_ai_logs"))],
     start_date: Annotated[date | None, Query(description="调用日期不早于")] = None,
     end_date: Annotated[date | None, Query(description="调用日期不晚于")] = None,
     provider_id: Annotated[int | None, Query(description="模型配置 ID")] = None,
@@ -183,7 +184,7 @@ def call_logs(
 @router.get("/call-logs/summary", response_model=CallLogSummary, summary="模型调用统计")
 def call_log_summary(
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+    _: Annotated[User, Depends(require_menu_permission(PERM_AI_LOG_VIEW, "sys_ai_logs"))],
     start_date: Annotated[date | None, Query(description="调用日期不早于")] = None,
     end_date: Annotated[date | None, Query(description="调用日期不晚于")] = None,
     provider_id: Annotated[int | None, Query(description="模型配置 ID")] = None,
@@ -210,7 +211,7 @@ def call_log_summary(
 @router.get("/call-logs/options", response_model=CallLogOptions, summary="调用记录筛选项")
 def call_log_options(
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+    _: Annotated[User, Depends(require_menu_permission(PERM_AI_LOG_VIEW, "sys_ai_logs"))],
 ) -> CallLogOptions:
     return ai_provider_service.call_log_options(db)
 
@@ -219,7 +220,7 @@ def call_log_options(
 def call_log_detail(
     log_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_ai_logs"))],
+    _: Annotated[User, Depends(require_menu_permission(PERM_AI_LOG_VIEW, "sys_ai_logs"))],
 ) -> CallLogDetail:
     return CallLogDetail.model_validate(ai_provider_service.get_call_log(db, log_id))
 
@@ -249,7 +250,7 @@ def parse(
 def quick_add(
     payload: ParseRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_ADD, *ITEM_WRITE_MENUS))],
 ) -> ItemDetail:
     _, item = ingest.ingest_text(
         db,

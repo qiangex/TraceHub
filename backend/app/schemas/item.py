@@ -24,7 +24,9 @@ class ItemCreate(BaseModel):
     status: ItemStatus = ItemStatus.PENDING
     priority: Priority = Priority.MEDIUM
     due_date: date | None = None
-    estimated_days: float | None = Field(default=None, ge=0, le=3650, description="估点（计划人天）")
+    estimated_days: float | None = Field(
+        default=None, ge=0, le=3650, multiple_of=0.5, description="估点（计划人天）"
+    )
     tag_ids: list[int] = Field(default_factory=list)
     ai_meta: dict | None = None
 
@@ -42,7 +44,9 @@ class ItemUpdate(BaseModel):
     status: ItemStatus | None = None
     priority: Priority | None = None
     due_date: date | None = None
-    estimated_days: float | None = Field(default=None, ge=0, le=3650, description="估点（计划人天）")
+    estimated_days: float | None = Field(
+        default=None, ge=0, le=3650, multiple_of=0.5, description="估点（计划人天）"
+    )
     tag_ids: list[int] | None = None
 
 

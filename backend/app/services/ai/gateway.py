@@ -16,7 +16,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.ai_security import decrypt_api_key
+from app.core.ai_security import decrypt_api_key, pin_ai_request_url, validate_ai_base_url
 from app.models import AiCallLog, AiProvider
 from app.services.ai_setting_service import AiRuntimeSettings, resolve_ai_settings
 
@@ -169,6 +169,17 @@ def _headers(api_key: str | None) -> dict[str, str]:
     return headers
 
 
+def _pinned_request(url: str, provider_type: str) -> tuple[str, dict[str, str], dict[str, str]]:
+    """解析并固定目标 IP；Host 与 SNI 仍使用原域名，证书校验也按原域名进行。"""
+    try:
+        target = pin_ai_request_url(url, provider_type)
+    except ValueError as exc:
+        raise AiRequestError(str(exc), error_type="configuration") from exc
+    headers = {"Host": target.host_header}
+    extensions = {"sni_hostname": target.sni_hostname} if target.sni_hostname else {}
+    return target.url, headers, extensions
+
+
 def _safe_message(value: object, api_key: str | None = None) -> str:
     """错误摘要只保留响应里的可读信息，不落完整响应或请求内容。"""
     message = str(value or "").strip() or "模型服务响应异常"
@@ -289,13 +300,19 @@ def list_provider_models(
     base_url: str,
     api_key: str | None,
     timeout_seconds: float,
+    provider_type: str = "local",
 ) -> ModelListResult:
     """调用 OpenAI 兼容的 /models 接口，返回模型与审计信息。"""
     started = time.perf_counter()
     request_url = _url(base_url, "models")
+    pinned_url, host_headers, extensions = _pinned_request(request_url, provider_type)
     try:
         with httpx.Client(timeout=timeout_seconds) as client:
-            response = client.get(request_url, headers=_headers(api_key))
+            response = client.get(
+                pinned_url,
+                headers={**_headers(api_key), **host_headers},
+                extensions=extensions,
+            )
     except httpx.TimeoutException as exc:
         raise AiRequestError(
             "连接模型服务超时",
@@ -376,17 +393,20 @@ def perform_chat(
     temperature: float,
     timeout_seconds: float,
     max_tokens: int | None = None,
+    provider_type: str = "local",
 ) -> ChatResult:
     """直接调用一个 OpenAI 兼容的 /chat/completions 服务。"""
     started = time.perf_counter()
     payload = _chat_payload(model, messages, temperature=temperature, max_tokens=max_tokens)
     request_url = _url(base_url, "chat/completions")
+    pinned_url, host_headers, extensions = _pinned_request(request_url, provider_type)
     try:
         with httpx.Client(timeout=timeout_seconds) as client:
             response = client.post(
-                request_url,
+                pinned_url,
                 json=payload,
-                headers=_headers(api_key),
+                headers={**_headers(api_key), **host_headers},
+                extensions=extensions,
             )
     except httpx.TimeoutException as exc:
         raise AiRequestError(
@@ -529,6 +549,7 @@ class _ProviderCandidate:
     provider_id: int | None
     name: str
     base_url: str
+    provider_type: str
     api_key: str | None
     model: str
     timeout_seconds: float
@@ -545,6 +566,7 @@ def _candidate_from_provider(provider: AiProvider) -> _ProviderCandidate:
         provider_id=provider.id,
         name=provider.name,
         base_url=provider.base_url,
+        provider_type=getattr(provider, "provider_type", "local"),
         api_key=api_key,
         model=provider.current_model or "",
         timeout_seconds=provider.timeout_seconds,
@@ -632,6 +654,27 @@ def gateway_chat(
                 error_message=candidate.config_error,
             )
             continue
+        try:
+            validate_ai_base_url(candidate.base_url, candidate.provider_type)
+        except ValueError as exc:
+            call_attempt += 1
+            write_call_log(
+                db,
+                request_id=request_id,
+                attempt=call_attempt,
+                provider_id=candidate.provider_id,
+                provider_name=candidate.name,
+                model=candidate.model,
+                usage_scene=scene,
+                user_id=user_id,
+                call_type=call_type,
+                success=False,
+                latency_ms=0,
+                fallback_used=fallback_used,
+                error_type="configuration",
+                error_message=str(exc),
+            )
+            continue
 
         slot = _provider_slot(candidate)
         rate_limit_retry = 0
@@ -686,6 +729,7 @@ def gateway_chat(
                         temperature=temperature,
                         timeout_seconds=timeout_seconds,
                         max_tokens=call_max_tokens,
+                        provider_type=candidate.provider_type,
                     )
                     parsed = response_parser(result.content) if response_parser else result.content
                 except AiRequestError as exc:

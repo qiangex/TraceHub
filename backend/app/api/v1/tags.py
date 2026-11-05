@@ -4,7 +4,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from app.core.deps import CurrentUser, DbSession, require_menu_access
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import PERM_TAG_ADD, PERM_TAG_EDIT, PERM_TAG_REMOVE
 from app.models import User
 from app.schemas.tag import TagCreate, TagOut, TagUpdate
 from app.services import tag_service
@@ -35,8 +36,7 @@ def list_tags(
 def create_tag(
     payload: TagCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_tag"))],
-    actor: CurrentUser,
+    _: Annotated[User, Depends(require_menu_permission(PERM_TAG_ADD, "sys_tag"))],
 ) -> TagOut:
     return TagOut.model_validate(tag_service.create_tag(db, payload))
 
@@ -46,8 +46,7 @@ def update_tag(
     tag_id: int,
     payload: TagUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_tag"))],
-    actor: CurrentUser,
+    _: Annotated[User, Depends(require_menu_permission(PERM_TAG_EDIT, "sys_tag"))],
 ) -> TagOut:
     tag = tag_service.get_tag(db, tag_id)
     return TagOut.model_validate(tag_service.update_tag(db, tag, payload))
@@ -57,7 +56,6 @@ def update_tag(
 def delete_tag(
     tag_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_tag"))],
-    actor: CurrentUser,
+    _: Annotated[User, Depends(require_menu_permission(PERM_TAG_REMOVE, "sys_tag"))],
 ) -> None:
     tag_service.delete_tag(db, tag_service.get_tag(db, tag_id))

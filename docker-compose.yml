@@ -26,10 +26,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tracehub}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tracehub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
       POSTGRES_DB: ${POSTGRES_DB:-tracehub}
     ports:
-      - "${TRACEHUB_DB_PORT:-55432}:5432"
+      - "127.0.0.1:${TRACEHUB_DB_PORT:-55432}:5432"
     volumes:
       - tracehub-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -51,12 +51,24 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tracehub}:${POSTGRES_PASSWORD:-tracehub}@postgres:5432/${POSTGRES_DB:-tracehub}
+      ENVIRONMENT: production
+      POSTGRES_USER: ${POSTGRES_USER:-tracehub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
+      POSTGRES_DB: ${POSTGRES_DB:-tracehub}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
       # API 启动时显式提供，避免生产环境悄悄用上开发默认值。
       # 不用 ${VAR:?}：Compose 会在选择服务前解析整个文件，导致只启动
       # postgres 的 `make db` 也被 API 专用变量拦截。
       SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_IP_MAX_ATTEMPTS: ${LOGIN_IP_MAX_ATTEMPTS:-20}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-300}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       STORAGE_DIR: /app/data/uploads
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
       TZ: ${TZ:-Asia/Shanghai}
       TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
       # 生产请求只入队；转换 / OCR / 向量由 library-worker 消费。
@@ -64,6 +76,7 @@ services:
       LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:9527}
       AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
+      LOCAL_AI_ALLOWED_HOSTS: ${LOCAL_AI_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
     ports:
       - "${TRACEHUB_API_PORT:-18080}:8000"
     volumes:
@@ -98,14 +111,23 @@ services:
       api:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tracehub}:${POSTGRES_PASSWORD:-tracehub}@postgres:5432/${POSTGRES_DB:-tracehub}
+      ENVIRONMENT: production
+      POSTGRES_USER: ${POSTGRES_USER:-tracehub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
+      POSTGRES_DB: ${POSTGRES_DB:-tracehub}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
       SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       HOME: /tmp
       STORAGE_DIR: /app/data/uploads
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
       TZ: ${TZ:-Asia/Shanghai}
       TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
       LIBRARY_INLINE_PROCESSING: "false"
       LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
+      AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
+      LOCAL_AI_ALLOWED_HOSTS: ${LOCAL_AI_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
     volumes:
       - tracehub-uploads:/app/data/uploads
     networks:

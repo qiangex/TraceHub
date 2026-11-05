@@ -12,7 +12,7 @@ from app.core.data_scope import resolve_data_scope
 from app.db.session import get_db
 from app.main import app as fastapi_app
 from app.models import AiProvider, User
-from app.schemas.document import DocumentCommitRequest, DocumentCommitResult
+from app.schemas.document import DocumentCommitRequest, DocumentCommitResult, ParsedEntry
 from app.services.documents import commit_entries, parse_document
 
 OPTIONS_API = "/api/v1/imports/options"
@@ -78,6 +78,19 @@ def _upload(client, headers, content: bytes, filename: str, **params):
     except HTTPException as exc:
         return ServiceResponse(exc.status_code, {"detail": exc.detail})
     return ServiceResponse(200, result.model_dump(mode="json"))
+
+
+def test_parsed_entry_normalizes_day_values_to_half_day_steps():
+    for raw, expected in ((0.1, 0.5), (0.7, 0.5), (1.2, 1.0), (2.26, 2.5)):
+        entry = ParsedEntry(
+            title="带小数人天的草稿",
+            estimated_days=raw,
+            days=raw,
+            group_days=raw,
+        )
+        assert entry.estimated_days == expected
+        assert entry.days == expected
+        assert entry.group_days == expected
 
 
 def _commit(client, headers, payload: dict):

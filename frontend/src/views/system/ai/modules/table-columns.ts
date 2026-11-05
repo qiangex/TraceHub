@@ -15,8 +15,6 @@ const SCENE_LABELS: Record<string, string> = {
   'ai.summarize': '跟进总结',
   'ai.weekly_report': '周期报表',
   'document.structure': '文档结构化',
-  'provider.test_connection': '连接测试',
-  'provider.test_chat': '测试对话',
   'provider.models': '模型刷新',
   general: '通用'
 };

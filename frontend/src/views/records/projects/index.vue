@@ -148,7 +148,7 @@ async function load() {
   startLoading();
   try {
     await metaStore.load();
-    const [summaryRes, projectRes] = await Promise.all([fetchProjectSummary(), fetchProjects()]);
+    const [summaryRes, projectRes] = await Promise.all([fetchProjectSummary(), fetchProjects(true)]);
 
     summaries.value = summaryRes.data ?? [];
     projects.value = projectRes.data ?? [];

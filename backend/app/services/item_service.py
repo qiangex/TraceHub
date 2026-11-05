@@ -197,6 +197,8 @@ def create_item(
     payload: ItemCreate,
     actor: User,
     data_scope: DataScope | None = None,
+    *,
+    commit: bool = True,
 ) -> Item:
     project = ensure_project(db, payload.project_id, data_scope=data_scope)
     reporter = ensure_assignee(db, payload.reporter_id, data_scope=data_scope) if payload.reporter_id else actor
@@ -232,7 +234,10 @@ def create_item(
             occurred_at=item.created_at,
         )
     )
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(item)
     return item
 
@@ -584,6 +589,7 @@ def batch_update(
 def batch_soft_delete(
     db: Session,
     item_ids: list[int],
+    actor: User,
     data_scope: DataScope | None = None,
 ) -> tuple[int, list[int]]:
     """批量移入回收站，返回 (删除条数, 不存在或无权访问的 ID)。"""
@@ -598,6 +604,15 @@ def batch_soft_delete(
     now = utcnow()
     for item in found:
         item.deleted_at = now
+        db.add(
+            UpdateLog(
+                item_id=item.id,
+                author_id=actor.id,
+                kind=LogKind.SYSTEM,
+                body="记录移入回收站",
+                occurred_at=now,
+            )
+        )
     db.commit()
     return len(found), missing
 
@@ -689,13 +704,33 @@ def add_log(db: Session, item: Item, body: str, actor: User | None, kind: str = 
     return log
 
 
-def soft_delete(db: Session, item: Item) -> None:
-    item.deleted_at = utcnow()
+def soft_delete(db: Session, item: Item, actor: User) -> None:
+    now = utcnow()
+    item.deleted_at = now
+    db.add(
+        UpdateLog(
+            item_id=item.id,
+            author_id=actor.id,
+            kind=LogKind.SYSTEM,
+            body="记录移入回收站",
+            occurred_at=now,
+        )
+    )
     db.commit()
 
 
-def restore(db: Session, item: Item) -> Item:
+def restore(db: Session, item: Item, actor: User) -> Item:
     item.deleted_at = None
+    now = utcnow()
+    db.add(
+        UpdateLog(
+            item_id=item.id,
+            author_id=actor.id,
+            kind=LogKind.SYSTEM,
+            body="记录从回收站恢复",
+            occurred_at=now,
+        )
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -739,7 +774,7 @@ def ensure_project(
 ) -> Project | None:
     if project_id is None:
         return None
-    stmt = select(Project).where(Project.id == project_id)
+    stmt = select(Project).where(Project.id == project_id, Project.status == "active")
     stmt = apply_project_scope(stmt, data_scope)
     project = db.execute(stmt).scalar_one_or_none()
     if project is None:
@@ -793,6 +828,8 @@ def _resolve_item_dept_id(
         if dept_id is None:
             dept_id = default_business_dept_id(db, actor, data_scope)
     if dept_id is None:
+        if data_scope is not None and not data_scope.unrestricted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有可用的数据归属部门")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
     return dept_id
 
@@ -806,6 +843,8 @@ def _validate_dept_id(
     if dept_id is None:
         dept_id = _first_active_dept_id(db) if data_scope is None else default_business_dept_id(db, actor, data_scope)
     if dept_id is None:
+        if data_scope is not None and not data_scope.unrestricted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有可用的数据归属部门")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
     if data_scope is not None and dept_id not in assignable_dept_ids(db, actor, data_scope):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")

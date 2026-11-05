@@ -20,6 +20,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from app.core.login_guard import reset_login_failures
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import get_db
@@ -67,6 +68,7 @@ def engine() -> Iterator[Engine]:
 @pytest.fixture(autouse=True)
 def _reset_database(engine: Engine) -> Iterator[None]:
     """等价于"每个用例一个干净的库"：清空表 + 自增归零。"""
+    reset_login_failures()
     table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
@@ -148,6 +150,29 @@ _ADMIN_BUTTON_PERMISSIONS = (
     "ai:provider:edit",
     "ai:provider:remove",
     "ai:provider:test",
+    "ledger:item:add",
+    "ledger:item:edit",
+    "ledger:item:remove",
+    "ledger:worklog:add",
+    "ledger:worklog:edit",
+    "ledger:worklog:remove",
+    "ledger:attachment:add",
+    "ledger:attachment:remove",
+    "ledger:project:add",
+    "ledger:project:edit",
+    "ledger:project:remove",
+    "system:tag:add",
+    "system:tag:edit",
+    "system:tag:remove",
+    "library:document:upload",
+    "library:document:edit",
+    "library:document:remove",
+    "library:link:add",
+    "library:link:remove",
+    "library:import:add",
+    "library:import:retry",
+    "library:import:commit",
+    "ai:log:view",
 )
 
 

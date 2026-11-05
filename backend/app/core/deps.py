@@ -30,18 +30,25 @@ def get_current_user(
     user = db.get(User, int(payload["sub"]))
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不存在或已停用")
+    if payload.get("ver") != user.token_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已失效，请重新登录")
     return user
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def require_permission(permission: str):
-    """生成统一按钮权限依赖，只按角色的菜单授权判断。"""
+def require_menu_permission(permission: str, *route_keys: str):
+    """同时要求按钮权限与业务页面入口，避免跨页面调用写接口。"""
 
     def dependency(db: DbSession, user: CurrentUser) -> User:
         if not has_permission(db, user, permission):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该功能的权限")
+        if route_keys and not has_any_menu_access(db, user, route_keys):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="没有访问该功能的菜单权限",
+            )
         return user
 
     return dependency

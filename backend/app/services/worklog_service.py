@@ -25,6 +25,7 @@ from app.core.data_scope import (
     can_access_worklog,
     default_business_dept_id,
 )
+from app.core.excel import safe_excel_text
 from app.models import Dept, Item, Project, User, Worklog
 from app.models.enums import WORKLOG_KIND_LABELS, WorklogKind
 from app.schemas.worklog import WorklogCreate, WorklogUpdate
@@ -52,6 +53,11 @@ SORT_JOINS = {
     "dept_name": (DEPT_SORT, Worklog.dept_id == DEPT_SORT.id),
 }
 DEFAULT_SORT = "-work_date"
+
+
+def _work_item_key():
+    """记录和独立工时统一成可去重的工作项键。"""
+    return func.coalesce(func.cast(Worklog.item_id, String), func.concat("log:", Worklog.id))
 
 
 @dataclass
@@ -168,6 +174,21 @@ def fetch_all(
     return list(db.execute(stmt).unique().scalars())
 
 
+def count_all(
+    db: Session,
+    filters: WorklogFilters,
+    data_scope: DataScope | None = None,
+    ids: list[int] | None = None,
+) -> int:
+    stmt = apply_filters(select(func.count(Worklog.id)), filters, data_scope)
+    if ids is not None:
+        unique_ids = list(dict.fromkeys(ids))
+        if not unique_ids:
+            return 0
+        stmt = stmt.where(Worklog.id.in_(unique_ids))
+    return int(db.execute(stmt).scalar_one())
+
+
 def get_worklog(
     db: Session,
     worklog_id: int,
@@ -193,6 +214,15 @@ def create_worklog(
     if not content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请填写工作内容")
 
+    if (
+        item is not None
+        and payload.project_id is not None
+        and payload.project_id != item.project_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="关联工时的项目必须与记录所属项目一致",
+        )
     project_id = payload.project_id if payload.project_id is not None else (item.project_id if item else None)
     project = _get_project(db, project_id, data_scope)
     reporting_user = _ensure_user_in_scope(db, payload.user_id or actor.id, data_scope)
@@ -252,6 +282,13 @@ def update_worklog(
             content = data.get("title") or worklog.title
         data["content"] = content
     if "project_id" in data:
+        if worklog.item_id is not None:
+            item = db.get(Item, worklog.item_id)
+            if item is not None and data["project_id"] != item.project_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="关联工时的项目必须与记录所属项目一致",
+                )
         _get_project(db, data["project_id"], data_scope)
     if "dept_id" in data:
         data["dept_id"] = _validate_dept_id(db, actor, data_scope, data["dept_id"])
@@ -265,7 +302,10 @@ def update_worklog(
 def _get_project(db: Session, project_id: int | None, data_scope: DataScope | None) -> Project | None:
     if project_id is None:
         return None
-    stmt = apply_project_scope(select(Project).where(Project.id == project_id), data_scope)
+    stmt = apply_project_scope(
+        select(Project).where(Project.id == project_id, Project.status == "active"),
+        data_scope,
+    )
     project = db.execute(stmt).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
@@ -306,6 +346,8 @@ def _resolve_worklog_dept_id(
         if dept_id is None:
             dept_id = default_business_dept_id(db, actor, data_scope)
     if dept_id is None:
+        if data_scope is not None and not data_scope.unrestricted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有可用的数据归属部门")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
     return dept_id
 
@@ -317,10 +359,15 @@ def _validate_dept_id(
     dept_id: int | None,
 ) -> int:
     if dept_id is None:
-        resolved = default_business_dept_id(db, actor, data_scope)
+        if data_scope is None:
+            resolved = actor.dept_id or _first_active_dept_id(db)
+        else:
+            resolved = default_business_dept_id(db, actor, data_scope)
     else:
         resolved = dept_id
     if resolved is None:
+        if data_scope is not None and not data_scope.unrestricted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有可用的数据归属部门")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
     if data_scope is not None and resolved not in assignable_dept_ids(db, actor, data_scope):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
@@ -371,7 +418,7 @@ def _group_rows(
             label_expr.label("label"),
             func.coalesce(func.sum(Worklog.days), 0).label("days"),
             func.count(Worklog.id).label("count"),
-            func.count(func.distinct(Worklog.item_id)).label("item_count"),
+            func.count(func.distinct(_work_item_key())).label("item_count"),
         ),
         filters,
         data_scope,
@@ -402,7 +449,7 @@ def summary(
         apply_filters(select(func.count(Worklog.id)), filters, data_scope)
     ).scalar_one()
     # 关联记录按记录去重；独立工时没有记录 ID，就按每条报工算一个工作项。
-    work_item_key = func.coalesce(func.cast(Worklog.item_id, String), func.concat("log:", Worklog.id))
+    work_item_key = _work_item_key()
     item_count = db.execute(
         apply_filters(select(func.count(func.distinct(work_item_key))), filters, data_scope)
     ).scalar_one()
@@ -419,7 +466,7 @@ def summary(
             func.coalesce(User.display_name, "未指派").label("label"),
             func.coalesce(func.sum(Worklog.days), 0).label("days"),
             func.count(Worklog.id).label("count"),
-            func.count(func.distinct(Worklog.item_id)).label("item_count"),
+            func.count(func.distinct(work_item_key)).label("item_count"),
         )
         .select_from(Worklog)
         .outerjoin(User, User.id == Worklog.user_id)
@@ -635,7 +682,7 @@ def to_xlsx(worklogs: list[Worklog]) -> bytes:
         cell.border = EXPORT_BORDER
 
     for worklog in worklogs:
-        worksheet.append([getter(worklog) for _header, getter in EXPORT_COLUMNS])
+        worksheet.append([safe_excel_text(getter(worklog)) for _header, getter in EXPORT_COLUMNS])
 
     for row in worksheet.iter_rows(min_row=2):
         for index, cell in enumerate(row, start=1):

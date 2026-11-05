@@ -86,6 +86,23 @@ def test_update_item_estimated_days(client, auth_headers):
     assert any(log["kind"] == "field_change" and "估点" in log["body"] for log in updated["logs"])
 
 
+def test_estimate_must_use_half_day_precision(client, auth_headers):
+    response = client.post(
+        "/api/v1/items",
+        json={"title": "精度非法", "estimated_days": 0.1},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+
+    item = create_item(client, auth_headers, estimated_days=1)
+    updated = client.patch(
+        f"/api/v1/items/{item['id']}",
+        json={"estimated_days": 1.1},
+        headers=auth_headers,
+    )
+    assert updated.status_code == 422
+
+
 def test_status_change_sets_completed_at(client, auth_headers):
     item = create_item(client, auth_headers)
     response = client.post(f"/api/v1/items/{item['id']}/status", json={"to": "done"}, headers=auth_headers)
@@ -127,6 +144,27 @@ def test_soft_delete_and_restore(client, auth_headers):
     restored = client.post(f"/api/v1/items/{item['id']}/restore", headers=auth_headers)
     assert restored.status_code == 200
     assert restored.json()["id"] == item["id"]
+    assert [log["body"] for log in restored.json()["logs"][:2]] == [
+        "记录从回收站恢复",
+        "记录移入回收站",
+    ]
+
+
+def test_archived_project_cannot_accept_new_items(client, auth_headers, project):
+    archived = client.patch(
+        f"/api/v1/projects/{project.id}",
+        json={"status": "archived"},
+        headers=auth_headers,
+    )
+    assert archived.status_code == 200, archived.text
+
+    response = client.post(
+        "/api/v1/items",
+        json={"title": "归档项目新记录", "project_id": project.id},
+        headers=auth_headers,
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "项目不存在"
 
 
 def test_trash_view_only_returns_deleted(client, auth_headers):
@@ -180,6 +218,23 @@ def test_board_groups_by_status(client, auth_headers):
     assert len(by_key["pending"]["items"]) == 1
     assert len(by_key["in_progress"]["items"]) == 1
     assert "done" in by_key  # 空列保留，看板不会忽隐忽现
+
+
+def test_board_reports_truncation(client, auth_headers, monkeypatch):
+    create_item(client, auth_headers, title="看板截断")
+
+    from app.services import item_service
+
+    original = item_service.list_items
+    monkeypatch.setattr(
+        item_service,
+        "list_items",
+        lambda *args, **kwargs: (original(*args, **kwargs)[0], 501),
+    )
+    response = client.get("/api/v1/items/board", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["X-Total-Count"] == "501"
+    assert response.headers["X-Truncated"] == "true"
 
 
 def test_sort_by_priority_uses_rank_not_alphabet(client, auth_headers):

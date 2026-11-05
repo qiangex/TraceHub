@@ -34,7 +34,8 @@ uv run uvicorn app.main:app --reload --port 18080
 | 健康检查 | <http://127.0.0.1:18080/health> |
 
 基线迁移会写入 `admin` / `admin123` 和 `aqiang` 两个开发账号，密码只保存 bcrypt 哈希。
-上线前必须在用户管理中修改默认密码。
+生产环境会拒绝默认管理员密码启动，首次部署需先执行迁移并预置新的 bcrypt 哈希，
+具体步骤见 [仓库 README 的生产部署](../README.md#生产部署)。
 
 ## 2. 接口
 
@@ -49,7 +50,7 @@ uv run uvicorn app.main:app --reload --port 18080
 | 模块 | 作用 |
 | --- | --- |
 | `/auth` | 登录、当前用户、退出 |
-| `/items`、`/attachments` | 记录、看板、批量、CSV、跟进、附件和回收站 |
+| `/items`、`/attachments` | 记录、看板、批量、XLSX、跟进、附件和回收站 |
 | `/projects`、`/tags` | 项目和标签 |
 | `/depts`、`/users`、`/roles`、`/menus` | 部门、成员、角色和菜单 |
 | `/search`、`/stats`、`/reminders` | 检索、统计和提醒 |
@@ -62,7 +63,11 @@ uv run uvicorn app.main:app --reload --port 18080
 完整模板见仓库根目录 [../.env.example](../.env.example)，应用配置读取在
 `app/core/config.py`。
 
-- `SECRET_KEY` 生产环境必须替换，建议使用 `openssl rand -hex 32`。
+- `SECRET_KEY` 生产环境必须替换为至少 32 位的随机值，可用 `openssl rand -hex 32`。
+- 生产环境同时拒绝弱数据库口令；Compose 部署需显式设置至少 12 位的 `POSTGRES_PASSWORD`。
+- Compose 固定用 `POSTGRES_*` 自动编码连接串；本地后端直连外部库时才设置 `DATABASE_URL` 并先做 URL 编码。
+- `TRUSTED_PROXY_IPS` 只填写反向代理的直连地址，用于安全解析 `X-Forwarded-For`。
+- 登录失败按账号和来源 IP 分别限流，计数在 API 进程内维护，多副本部署需要网关或共享存储配合。
 - AI 模型连接、超时和调用日志策略在「系统管理 → AI 能力 → 模型配置」中维护。
 - 资料库格式白名单、相似度阈值、OCR 语言和向量模型固定维护在
   `app/core/library_policy.py`，不通过环境变量调整。
@@ -77,7 +82,7 @@ uv run alembic revision --autogenerate -m "add xxx field"
 uv run alembic downgrade -1
 ```
 
-- `0001_initial_schema.py` 是合并后的一次性表结构和初始化数据，后续变更从 `0002` 开始。
+- `0001_initial_schema.py` 是唯一的初始化迁移，包含当前完整表结构和默认数据；后续变更从 `0002` 开始追加。
 - 如果本地执行过旧版 `0001` 后又直接修改了它，需要到仓库根目录执行 `make db-reset` 重建 schema。
 - 迁移只按 PostgreSQL 方言生成和验证，不维护跨方言兼容分支。
 

@@ -7,7 +7,14 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
-from app.core.permissions import PROTECTED_ADMIN_ROLE_KEY, PROTECTED_ADMIN_USERNAME
+from app.core.data_scope import DataScope, apply_user_scope, can_access_user, resolve_data_scope
+from app.core.permissions import (
+    PROTECTED_ADMIN_ROLE_KEY,
+    PROTECTED_ADMIN_USERNAME,
+    ensure_can_assign_role,
+    ensure_can_configure_role,
+    is_protected_admin_user,
+)
 from app.models import Dept, Menu, Role, User, user_roles
 from app.schemas.menu import MenuNode
 from app.schemas.role import (
@@ -74,7 +81,8 @@ def create_role(db: Session, payload: RoleCreate) -> Role:
     return role
 
 
-def update_role(db: Session, role: Role, payload: RoleUpdate) -> Role:
+def update_role(db: Session, role: Role, payload: RoleUpdate, actor: User) -> Role:
+    ensure_can_assign_role(db, actor, role)
     data = payload.model_dump(exclude_unset=True)
     if role.role_key == PROTECTED_ADMIN_ROLE_KEY and data.get("status") == "1":
         raise HTTPException(
@@ -101,7 +109,8 @@ def generate_role_key(db: Session) -> str:
     raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="生成权限字符失败，请重试")
 
 
-def delete_role(db: Session, role: Role) -> None:
+def delete_role(db: Session, role: Role, actor: User) -> None:
+    ensure_can_assign_role(db, actor, role)
     if role.role_key == PROTECTED_ADMIN_ROLE_KEY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -111,22 +120,44 @@ def delete_role(db: Session, role: Role) -> None:
     db.commit()
 
 
-def assign_role_permissions(db: Session, role: Role, payload: RolePermissionUpdate) -> RoleDetail:
+def assign_role_permissions(
+    db: Session,
+    role: Role,
+    payload: RolePermissionUpdate,
+    actor: User,
+) -> RoleDetail:
     """在一次事务内更新角色的菜单权限与数据权限。"""
+    if role.role_key == PROTECTED_ADMIN_ROLE_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="系统管理员角色权限由系统维护，不能修改",
+        )
+    menus = _load_menus(db, payload.menu_ids)
+    depts = _load_depts(db, payload.dept_ids)
+    ensure_can_configure_role(
+        db,
+        actor,
+        role_key=role.role_key,
+        menus=menus,
+        data_scope=payload.data_scope,
+        dept_ids={dept.id for dept in depts},
+        dept_check_strictly=payload.dept_check_strictly,
+    )
+
     role.data_scope = payload.data_scope
     role.menu_check_strictly = payload.menu_check_strictly
     role.dept_check_strictly = payload.dept_check_strictly
-    role.menus = _load_menus(db, payload.menu_ids)
-    role.depts = _load_depts(db, payload.dept_ids)
+    role.menus = menus
+    role.depts = depts
     db.commit()
     db.refresh(role)
     return get_role_detail(db, role)
 
 
-def list_role_users(db: Session, role: Role) -> list[User]:
+def list_role_users(db: Session, role: Role, data_scope: DataScope | None = None) -> list[User]:
     """返回已经分配到当前角色的用户。"""
     stmt = (
-        select(User)
+        apply_user_scope(select(User), data_scope)
         .join(user_roles, user_roles.c.user_id == User.id)
         .where(user_roles.c.role_id == role.id)
         .order_by(User.username, User.id)
@@ -134,13 +165,16 @@ def list_role_users(db: Session, role: Role) -> list[User]:
     return list(db.execute(stmt).scalars())
 
 
-def list_role_user_options(db: Session) -> list[User]:
+def list_role_user_options(db: Session, data_scope: DataScope | None = None) -> list[User]:
     """角色分配用户弹窗的候选用户，避免要求额外的用户管理权限。"""
-    return list(db.execute(select(User).order_by(User.username, User.id)).scalars())
+    stmt = apply_user_scope(select(User), data_scope).order_by(User.username, User.id)
+    return list(db.execute(stmt).scalars())
 
 
-def set_role_users(db: Session, role: Role, user_ids: list[int]) -> list[User]:
+def set_role_users(db: Session, role: Role, user_ids: list[int], actor: User) -> list[User]:
     """用完整用户集合替换角色成员，分配与取消授权在同一个事务内完成。"""
+    ensure_can_assign_role(db, actor, role)
+    scope = resolve_data_scope(db, actor)
     selected_ids = set(user_ids)
     if selected_ids:
         existing_users = list(db.execute(select(User).where(User.id.in_(selected_ids))).scalars())
@@ -155,8 +189,17 @@ def set_role_users(db: Session, role: Role, user_ids: list[int]) -> list[User]:
     assigned_ids = set(
         db.execute(select(user_roles.c.user_id).where(user_roles.c.role_id == role.id)).scalars()
     )
-    remove_ids = assigned_ids - selected_ids
-    add_ids = selected_ids - assigned_ids
+    assigned_users = list(db.execute(select(User).where(User.id.in_(assigned_ids))).scalars())
+    # 看不见的既有成员不能被“整体覆盖”误删；新增/移除只作用于可见范围。
+    invisible_assigned_ids = {
+        user.id for user in assigned_users if not can_access_user(user, scope)
+    }
+    for user in existing_users:
+        if not can_access_user(user, scope):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该用户数据范围的权限")
+    effective_ids = selected_ids | invisible_assigned_ids
+    remove_ids = assigned_ids - effective_ids
+    add_ids = effective_ids - assigned_ids
     protected_admin_id = db.execute(
         select(User.id).where(User.username == PROTECTED_ADMIN_USERNAME)
     ).scalar_one_or_none()
@@ -165,6 +208,8 @@ def set_role_users(db: Session, role: Role, user_ids: list[int]) -> list[User]:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="系统管理员账号不能移除系统管理员角色",
         )
+    if role.role_key == PROTECTED_ADMIN_ROLE_KEY and not is_protected_admin_user(actor):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有内置管理员可以管理管理员角色成员")
 
     if remove_ids:
         db.execute(
@@ -180,7 +225,7 @@ def set_role_users(db: Session, role: Role, user_ids: list[int]) -> list[User]:
         )
 
     db.commit()
-    return list_role_users(db, role)
+    return list_role_users(db, role, scope)
 
 
 def _load_menus(db: Session, menu_ids: list[int]) -> list[Menu]:

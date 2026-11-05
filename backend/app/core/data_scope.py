@@ -89,16 +89,8 @@ def assignable_dept_ids(db: Session, user: User, data_scope: DataScope) -> set[i
     if result:
         return result
 
-    if user.dept_id is not None and user.dept_id in active_ids:
-        return {user.dept_id}
-    return set(
-        db.execute(
-            select(Dept.id)
-            .where(Dept.parent_id.is_(None), Dept.status == "0")
-            .order_by(Dept.id)
-            .limit(1)
-        ).scalars()
-    )
+    # 空范围必须保持为空；兜底到本人部门或根部门会绕过角色的部门授权。
+    return set()
 
 
 def default_business_dept_id(
@@ -122,6 +114,21 @@ def can_access_user(user: User, data_scope: DataScope | None) -> bool:
     if data_scope.include_self and user.id == data_scope.user_id:
         return True
     return user.dept_id is not None and user.dept_id in data_scope.dept_ids
+
+
+def apply_user_scope(stmt: Select, data_scope: DataScope | None) -> Select:
+    """按成员所属部门，或当前用户本人过滤账号。"""
+    if data_scope is None or data_scope.unrestricted:
+        return stmt
+
+    conditions = []
+    if data_scope.dept_ids:
+        conditions.append(User.dept_id.in_(data_scope.dept_ids))
+    if data_scope.include_self and data_scope.user_id is not None:
+        conditions.append(User.id == data_scope.user_id)
+    if not conditions:
+        return stmt.where(false())
+    return stmt.where(_scope_filter(*conditions))
 
 
 def can_access_worklog(worklog: Worklog, data_scope: DataScope | None) -> bool:

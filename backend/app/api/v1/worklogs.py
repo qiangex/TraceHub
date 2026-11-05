@@ -9,8 +9,13 @@ from fastapi import status as http_status
 from fastapi.responses import Response
 
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import DbSession, require_menu_access
-from app.core.permissions import has_any_menu_access
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import (
+    PERM_WORKLOG_ADD,
+    PERM_WORKLOG_EDIT,
+    PERM_WORKLOG_REMOVE,
+    has_any_menu_access,
+)
 from app.models import User
 from app.schemas.common import Page
 from app.schemas.worklog import (
@@ -140,14 +145,17 @@ def export_worklogs(
     user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
     filters: FiltersDep,
 ) -> Response:
-    worklogs = worklog_service.fetch_all(db, filters, data_scope=resolve_data_scope(db, user))
+    data_scope = resolve_data_scope(db, user)
+    total = worklog_service.count_all(db, filters, data_scope=data_scope)
+    worklogs = worklog_service.fetch_all(db, filters, data_scope=data_scope)
     name = worklog_service.xlsx_filename()
     return Response(
         content=worklog_service.to_xlsx(worklogs),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
             "Content-Disposition": f"attachment; filename=\"worklog.xlsx\"; filename*=UTF-8''{quote(name)}",
-            "X-Total-Count": str(len(worklogs)),
+            "X-Total-Count": str(total),
+            "X-Truncated": str(total > len(worklogs)).lower(),
         },
     )
 
@@ -156,7 +164,7 @@ def export_worklogs(
 def create_worklog(
     payload: WorklogCreate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*WORKLOG_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_ADD, *WORKLOG_WRITE_MENUS))],
 ):
     return WorklogOut.model_validate(
         worklog_service.create_worklog(
@@ -172,7 +180,7 @@ def create_worklog(
 def batch_delete_worklogs(
     payload: WorklogBatchDeleteRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*WORKLOG_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_REMOVE, *WORKLOG_WRITE_MENUS))],
 ):
     deleted, missing = worklog_service.batch_delete_worklogs(
         db,
@@ -187,7 +195,7 @@ def update_worklog(
     worklog_id: int,
     payload: WorklogUpdate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*WORKLOG_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_EDIT, *WORKLOG_WRITE_MENUS))],
 ):
     data_scope = resolve_data_scope(db, actor)
     worklog = worklog_service.get_worklog(db, worklog_id, data_scope=data_scope)
@@ -200,7 +208,7 @@ def update_worklog(
 def delete_worklog(
     worklog_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*WORKLOG_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_REMOVE, *WORKLOG_WRITE_MENUS))],
 ) -> None:
     data_scope = resolve_data_scope(db, actor)
     worklog_service.delete_worklog(

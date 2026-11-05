@@ -1,14 +1,45 @@
-"""RBAC 权限收集。"""
+"""RBAC 权限收集与授权边界。"""
 
 from dataclasses import dataclass
 
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Menu, MenuType, Role, User, role_menus, user_roles
+from app.core.data_scope import (
+    SCOPE_CUSTOM,
+    SCOPE_SELF,
+    resolve_data_scope,
+)
+from app.models import Dept, Menu, MenuType, Role, User, role_menus, user_roles
 
 PROTECTED_ADMIN_ROLE_KEY = "admin"
 PROTECTED_ADMIN_USERNAME = "admin"
+
+# 业务写权限统一放在 `records` 目录下，避免一个动作被拆成若干页面权限。
+PERM_ITEM_ADD = "ledger:item:add"
+PERM_ITEM_EDIT = "ledger:item:edit"
+PERM_ITEM_REMOVE = "ledger:item:remove"
+PERM_WORKLOG_ADD = "ledger:worklog:add"
+PERM_WORKLOG_EDIT = "ledger:worklog:edit"
+PERM_WORKLOG_REMOVE = "ledger:worklog:remove"
+PERM_ATTACHMENT_ADD = "ledger:attachment:add"
+PERM_ATTACHMENT_REMOVE = "ledger:attachment:remove"
+PERM_PROJECT_ADD = "ledger:project:add"
+PERM_PROJECT_EDIT = "ledger:project:edit"
+PERM_PROJECT_REMOVE = "ledger:project:remove"
+PERM_TAG_ADD = "system:tag:add"
+PERM_TAG_EDIT = "system:tag:edit"
+PERM_TAG_REMOVE = "system:tag:remove"
+PERM_LIBRARY_UPLOAD = "library:document:upload"
+PERM_LIBRARY_EDIT = "library:document:edit"
+PERM_LIBRARY_REMOVE = "library:document:remove"
+PERM_LIBRARY_LINK_ADD = "library:link:add"
+PERM_LIBRARY_LINK_REMOVE = "library:link:remove"
+PERM_IMPORT_ADD = "library:import:add"
+PERM_IMPORT_RETRY = "library:import:retry"
+PERM_IMPORT_COMMIT = "library:import:commit"
+PERM_AI_LOG_VIEW = "ai:log:view"
 
 
 def is_protected_admin_user(user: User) -> bool:
@@ -83,6 +114,15 @@ def collect_permissions(db: Session, user: User) -> list[str]:
     return sorted({menu.perms for menu in _enabled_menus(db, user) if menu.perms})
 
 
+def collect_role_permissions(role: Role) -> set[str]:
+    """返回角色直接关联的按钮权限，用于判断授权上限。
+
+    停用菜单也要计入：否则可能先分配一个当前停用的高权限按钮，
+    等菜单启用后形成延迟提权。
+    """
+    return {menu.perms for menu in role.menus if menu.perms}
+
+
 def collect_menu_access(db: Session, user: User) -> list[MenuAccess]:
     """汇总当前用户可访问的菜单及其展示配置。"""
     menus = [menu for menu in _enabled_menus(db, user) if _menu_route_key(menu)]
@@ -134,3 +174,114 @@ def has_permission(db: Session, user: User, permission: str) -> bool:
     """判断用户是否具备指定权限。"""
     permissions = collect_permissions(db, user)
     return "*" in permissions or permission in permissions
+
+
+def ensure_can_assign_role(db: Session, actor: User, role: Role) -> None:
+    """阻止操作者授予超过自身能力或数据范围的角色。"""
+    if is_protected_admin_user(actor):
+        return
+    _ensure_role_key_assignable(actor, role.role_key)
+    _ensure_permissions_assignable(db, actor, collect_role_permissions(role))
+    _ensure_menu_access_assignable(db, actor, role.menus)
+    _ensure_data_scope_assignable(
+        db,
+        actor,
+        role.data_scope,
+        {dept.id for dept in role.depts},
+        role.dept_check_strictly,
+    )
+
+
+def ensure_can_configure_role(
+    db: Session,
+    actor: User,
+    *,
+    role_key: str,
+    menus: list[Menu],
+    data_scope: str,
+    dept_ids: set[int],
+    dept_check_strictly: bool,
+) -> None:
+    """校验角色配置本身没有超过操作者能授予的上限。"""
+    if is_protected_admin_user(actor):
+        return
+    _ensure_role_key_assignable(actor, role_key)
+    _ensure_permissions_assignable(db, actor, {menu.perms for menu in menus if menu.perms})
+    _ensure_menu_access_assignable(db, actor, menus)
+    _ensure_data_scope_assignable(
+        db,
+        actor,
+        data_scope,
+        dept_ids,
+        dept_check_strictly,
+    )
+
+
+def _ensure_role_key_assignable(actor: User, role_key: str) -> None:
+    if role_key == PROTECTED_ADMIN_ROLE_KEY:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有内置管理员可以分配系统管理员角色")
+
+
+def _ensure_permissions_assignable(db: Session, actor: User, permissions: set[str]) -> None:
+    actor_permissions = set(collect_permissions(db, actor))
+    if "*" in actor_permissions:
+        return
+    if not permissions.issubset(actor_permissions):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能授予超出自身权限的角色")
+
+
+def _ensure_menu_access_assignable(db: Session, actor: User, menus: list[Menu]) -> None:
+    """页面路由也必须落在操作者自己的可见菜单内，避免只凭按钮权限越权。"""
+    actor_permissions = set(collect_permissions(db, actor))
+    if "*" in actor_permissions:
+        return
+
+    actor_routes = {access.route_key for access in collect_menu_access(db, actor)}
+    requested_routes = {
+        route_key
+        for menu in menus
+        if menu.menu_type != MenuType.BUTTON
+        if (route_key := _menu_route_key(menu))
+    }
+    if not requested_routes.issubset(actor_routes):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能授予超出自身页面权限的角色")
+
+
+def _ensure_data_scope_assignable(
+    db: Session,
+    actor: User,
+    data_scope: str,
+    dept_ids: set[int],
+    dept_check_strictly: bool,
+) -> None:
+    actor_scope = resolve_data_scope(db, actor)
+    if actor_scope.unrestricted:
+        return
+
+    if data_scope == SCOPE_SELF:
+        return
+    if data_scope != SCOPE_CUSTOM:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能授予超出自身数据范围的角色")
+
+    if not dept_ids.issubset(actor_scope.dept_ids):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能授予超出自身数据范围的角色")
+    if dept_check_strictly and not _descendant_dept_ids(db, dept_ids).issubset(actor_scope.dept_ids):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能授予超出自身数据范围的角色")
+
+
+def _descendant_dept_ids(db: Session, root_ids: set[int]) -> set[int]:
+    if not root_ids:
+        return set()
+    children: dict[int | None, list[int]] = {}
+    for dept_id, parent_id in db.execute(select(Dept.id, Dept.parent_id)).all():
+        children.setdefault(parent_id, []).append(dept_id)
+
+    result = set(root_ids)
+    stack = list(root_ids)
+    while stack:
+        parent_id = stack.pop()
+        for child_id in children.get(parent_id, []):
+            if child_id not in result:
+                result.add(child_id)
+                stack.append(child_id)
+    return result

@@ -93,7 +93,7 @@ def upgrade() -> None:
         INSERT INTO ai_settings (
             id, total_timeout_seconds, log_capture_bodies, log_body_max_chars
         )
-        VALUES (1, 25, true, 100000)
+        VALUES (1, 25, false, 100000)
         """
     )
     op.create_table(
@@ -197,6 +197,7 @@ def upgrade() -> None:
         sa.Column("job_title", sa.String(length=64), nullable=True),
         sa.Column("avatar_url", sa.String(length=512), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("token_version", sa.Integer(), server_default="0", nullable=False),
         sa.Column("login_date", sa.DateTime(), nullable=True),
         sa.Column("remark", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
@@ -945,7 +946,30 @@ def _seed_initial_data() -> None:
         ("sys_ai_models", "新增配置", "ai:provider:add", 1),
         ("sys_ai_models", "编辑配置", "ai:provider:edit", 2),
         ("sys_ai_models", "删除配置", "ai:provider:remove", 3),
-        ("sys_ai_models", "测试与拉取", "ai:provider:test", 4),
+        ("sys_ai_models", "拉取模型", "ai:provider:test", 4),
+        ("records_ledger", "记录新增", "ledger:item:add", 1),
+        ("records_ledger", "记录修改", "ledger:item:edit", 2),
+        ("records_ledger", "记录删除", "ledger:item:remove", 3),
+        ("summary_worklogs", "工时新增", "ledger:worklog:add", 1),
+        ("summary_worklogs", "工时修改", "ledger:worklog:edit", 2),
+        ("summary_worklogs", "工时删除", "ledger:worklog:remove", 3),
+        ("records_ledger", "附件上传", "ledger:attachment:add", 4),
+        ("records_ledger", "附件删除", "ledger:attachment:remove", 5),
+        ("records_projects", "项目新增", "ledger:project:add", 1),
+        ("records_projects", "项目修改", "ledger:project:edit", 2),
+        ("records_projects", "项目删除", "ledger:project:remove", 3),
+        ("sys_tag", "标签新增", "system:tag:add", 1),
+        ("sys_tag", "标签修改", "system:tag:edit", 2),
+        ("sys_tag", "标签删除", "system:tag:remove", 3),
+        ("records_library", "资料上传", "library:document:upload", 1),
+        ("records_library", "资料编辑", "library:document:edit", 2),
+        ("records_library", "资料删除", "library:document:remove", 3),
+        ("records_library", "资料关联", "library:link:add", 4),
+        ("records_library", "解除关联", "library:link:remove", 5),
+        ("records_imports", "创建导入", "library:import:add", 1),
+        ("records_imports", "重试导入", "library:import:retry", 2),
+        ("records_imports", "确认入库", "library:import:commit", 3),
+        ("sys_ai_logs", "查看调用记录", "ai:log:view", 1),
     ]
     button_ids: dict[str, int] = {}
     for parent_key, menu_name, perms, order_num in button_rows:
@@ -982,7 +1006,7 @@ def _seed_initial_data() -> None:
             "0",
             "首次初始化创建，可在角色管理中动态调整",
         ),
-        ("xoeiq", "成员", 2, "1", True, True, "0", None),
+        ("xoeiq", "成员", 2, "5", True, True, "0", None),
     ]
     role_ids: dict[str, int] = {}
     for role_key, role_name, role_sort, data_scope, menu_strict, dept_strict, status, remark in role_rows:
@@ -1080,15 +1104,27 @@ def _seed_initial_data() -> None:
         "summary_reports",
         "sys",
         "sys_tag",
-        "sys_ai",
-        "sys_ai_models",
-        "sys_ai_logs",
     }
     member_button_perms = {
-        "ai:provider:add",
-        "ai:provider:edit",
-        "ai:provider:remove",
-        "ai:provider:test",
+        "ledger:item:add",
+        "ledger:item:edit",
+        "ledger:item:remove",
+        "ledger:worklog:add",
+        "ledger:worklog:edit",
+        "ledger:worklog:remove",
+        "ledger:attachment:add",
+        "ledger:attachment:remove",
+        "ledger:project:add",
+        "ledger:project:edit",
+        "ledger:project:remove",
+        "library:document:upload",
+        "library:document:edit",
+        "library:document:remove",
+        "library:link:add",
+        "library:link:remove",
+        "library:import:add",
+        "library:import:retry",
+        "library:import:commit",
     }
     role_menu_ids = {
         "admin": set(menu_ids.values()) | set(button_ids.values()),

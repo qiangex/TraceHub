@@ -11,10 +11,11 @@ from datetime import date, datetime
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.data_scope import DataScope
+from app.core.excel import safe_excel_text
 from app.models import Item
 from app.models.enums import ITEM_STATUS_LABELS, ITEM_TYPE_LABELS, PRIORITY_LABELS
 from app.services.item_service import ItemFilters, apply_filters, apply_sort
@@ -57,7 +58,7 @@ def _cell_value(value: object) -> object:
         return value.replace(tzinfo=None)
     if isinstance(value, date):
         return value
-    return value
+    return safe_excel_text(value)
 
 
 def fetch_items(
@@ -74,6 +75,16 @@ def fetch_items(
     stmt = apply_sort(stmt, filters.sort)
     stmt = stmt.limit(limit)
     return list(db.execute(stmt).unique().scalars())
+
+
+def count_items(
+    db: Session,
+    filters: ItemFilters,
+    data_scope: DataScope | None = None,
+) -> int:
+    """返回当前筛选条件下的完整记录数，用于导出截断提示。"""
+    stmt = apply_filters(select(func.count(Item.id.distinct())).select_from(Item), filters, data_scope=data_scope)
+    return int(db.execute(stmt).scalar_one())
 
 
 def to_xlsx(items: Iterable[Item]) -> bytes:

@@ -15,8 +15,15 @@ from app.models import Dept, Project, User
 from app.schemas.project import ProjectCreate, ProjectUpdate
 
 
-def list_projects(db: Session, data_scope: DataScope | None = None) -> list[Project]:
+def list_projects(
+    db: Session,
+    data_scope: DataScope | None = None,
+    *,
+    include_archived: bool = False,
+) -> list[Project]:
     stmt = apply_project_scope(select(Project), data_scope)
+    if not include_archived:
+        stmt = stmt.where(Project.status == "active")
     return list(db.execute(stmt.order_by(Project.sort_order, Project.id)).scalars())
 
 
@@ -24,8 +31,12 @@ def get_project(
     db: Session,
     project_id: int,
     data_scope: DataScope | None = None,
+    *,
+    require_active: bool = False,
 ) -> Project:
     stmt = apply_project_scope(select(Project).where(Project.id == project_id), data_scope)
+    if require_active:
+        stmt = stmt.where(Project.status == "active")
     project = db.execute(stmt).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
@@ -106,6 +117,8 @@ def _resolve_dept_id(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该数据范围的权限")
         dept_id = default_business_dept_id(db, actor, data_scope, preferred_dept_id)
     if dept_id is None:
+        if data_scope is not None and not data_scope.unrestricted:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有可用的数据归属部门")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先在系统中配置部门")
     return dept_id
 

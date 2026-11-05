@@ -375,6 +375,26 @@ class TestExport:
         assert workbook.active.cell(row=2, column=3).value == "标题里有,逗号"
         workbook.close()
 
+    def test_export_escapes_formula_like_text(self, client, auth_headers):
+        create_item(client, auth_headers, title="=1+1", description="@SUM(A1:A2)")
+        response = client.get("/api/v1/items/export", headers=auth_headers)
+        workbook = load_workbook(BytesIO(response.content))
+        assert workbook.active.cell(row=2, column=3).value == "'=1+1"
+        assert workbook.active.cell(row=2, column=4).value == "'@SUM(A1:A2)"
+        workbook.close()
+
+    def test_export_reports_truncation(self, client, auth_headers, monkeypatch):
+        create_item(client, auth_headers, title="只导出一条")
+
+        from app.services import export_service
+
+        monkeypatch.setattr(export_service, "count_items", lambda *args, **kwargs: 9)
+        response = client.get("/api/v1/items/export", headers=auth_headers)
+
+        assert response.status_code == 200
+        assert response.headers["X-Total-Count"] == "9"
+        assert response.headers["X-Truncated"] == "true"
+
 
 class TestCreatedRangeFilter:
     """问答检索和导出都会用到提出时间范围，这里确认接口层能正确解析。"""

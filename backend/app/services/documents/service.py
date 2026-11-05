@@ -491,11 +491,14 @@ def commit_entries(
     payload: DocumentCommitRequest,
     actor: User,
     data_scope: DataScope | None = None,
+    *,
+    commit: bool = True,
 ) -> dict:
     """把确认过的草稿写成记录，可选顺手报一笔工时。"""
     created_items = []
     worklog_count = 0
     attachment_count = 0
+    attachment_keys: list[str] = []
     referenced_image_keys = {
         key
         for entry in payload.entries
@@ -513,85 +516,95 @@ def commit_entries(
         if missing:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="部分图片已失效，请重新解析文档")
 
-    for entry in payload.entries:
-        item = item_service.create_item(
-            db,
-            ItemCreate(
-                title=entry.title,
-                type=entry.type,
-                # 记录内容可以整理；raw_text 单独保存逐字原文，供追溯。
-                description=entry.description,
-                project_id=entry.project_id or payload.project_id,
-                source=entry.source,
-                raw_text=entry.raw_text,
-                assignee_id=entry.assignee_id or payload.assignee_id,
-                status=entry.status,
-                priority=entry.priority,
-                due_date=entry.due_date,
-                estimated_days=entry.estimated_days,
-                tag_ids=entry.tag_ids,
-            ),
-            actor,
-            data_scope=data_scope,
-        )
+    try:
+        for entry in payload.entries:
+            item = item_service.create_item(
+                db,
+                ItemCreate(
+                    title=entry.title,
+                    type=entry.type,
+                    # 记录内容可以整理；raw_text 单独保存逐字原文，供追溯。
+                    description=entry.description,
+                    project_id=entry.project_id or payload.project_id,
+                    source=entry.source,
+                    raw_text=entry.raw_text,
+                    assignee_id=entry.assignee_id or payload.assignee_id,
+                    status=entry.status,
+                    priority=entry.priority,
+                    due_date=entry.due_date,
+                    estimated_days=entry.estimated_days,
+                    tag_ids=entry.tag_ids,
+                ),
+                actor,
+                data_scope=data_scope,
+                commit=False,
+            )
 
-        # create_item 用的是"现在"，文档里的日期要回填回去
-        if entry.occurred_on or entry.completed_on:
-            if entry.occurred_on:
-                item.created_at = _at_noon(entry.occurred_on)
-            if entry.completed_on:
-                item.completed_at = _at_noon(entry.completed_on)
-            db.commit()
-            db.refresh(item)
+            # create_item 用的是"现在"，文档里的日期要回填回去
+            if entry.occurred_on or entry.completed_on:
+                if entry.occurred_on:
+                    item.created_at = _at_noon(entry.occurred_on)
+                if entry.completed_on:
+                    item.completed_at = _at_noon(entry.completed_on)
+                db.flush()
 
-        if payload.create_worklogs and entry.work_days:
-            db.add(
-                Worklog(
-                    item_id=item.id,
-                    project_id=item.project_id,
-                    dept_id=item.dept_id,
-                    user_id=actor.id,
-                    work_date=entry.work_date or entry.occurred_on or item.created_at.date(),
-                    days=Decimal(str(entry.work_days)),
-                    kind=WorklogKind.ACTUAL,
-                    title=item.title,
-                    content=item.title,
-                    note="由资料导入生成",
+            if payload.create_worklogs and entry.work_days:
+                db.add(
+                    Worklog(
+                        item_id=item.id,
+                        project_id=item.project_id,
+                        dept_id=item.dept_id,
+                        user_id=actor.id,
+                        work_date=entry.work_date or entry.occurred_on or item.created_at.date(),
+                        days=Decimal(str(entry.work_days)),
+                        kind=WorklogKind.ACTUAL,
+                        title=item.title,
+                        content=item.title,
+                        note="由资料导入生成",
+                    )
                 )
-            )
-            worklog_count += 1
+                worklog_count += 1
 
-        image_keys = list(dict.fromkeys(entry.image_keys))
-        entry_images = [
-            loaded_import.images[key]
-            for key in image_keys
-            if loaded_import is not None and key in loaded_import.images
-        ]
-        for image in entry_images:
-            image_key = f"{loaded_import.prefix}/{image.key}"
-            attachment_service.create_attachment(
-                db,
-                item,
-                actor,
-                filename=image.filename,
-                content=get_storage().read_bytes(image_key),
-                content_type=image.content_type,
-            )
-            attachment_count += 1
-        if entry_images:
-            item_service.add_log(
-                db,
-                item,
-                f"从导入资料附带 {len(entry_images)} 张图片",
-                actor,
-                kind="system",
-            )
+            image_keys = list(dict.fromkeys(entry.image_keys))
+            entry_images = [
+                loaded_import.images[key]
+                for key in image_keys
+                if loaded_import is not None and key in loaded_import.images
+            ]
+            for image in entry_images:
+                image_key = f"{loaded_import.prefix}/{image.key}"
+                attachment = attachment_service.create_attachment(
+                    db,
+                    item,
+                    actor,
+                    filename=image.filename,
+                    content=get_storage().read_bytes(image_key),
+                    content_type=image.content_type,
+                    commit=False,
+                )
+                attachment_keys.append(attachment.storage_key)
+                attachment_count += 1
+            if entry_images:
+                item_service.add_log(
+                    db,
+                    item,
+                    f"从导入资料附带 {len(entry_images)} 张图片",
+                    actor,
+                    kind="system",
+                )
 
-        created_items.append(item)
+            created_items.append(item)
 
-    if worklog_count:
-        db.commit()
-    if loaded_import is not None:
+        if commit:
+            db.commit()
+        else:
+            db.flush()
+    except Exception:
+        db.rollback()
+        for storage_key in attachment_keys:
+            attachment_service.delete_attachment_file(storage_key)
+        raise
+    if commit and loaded_import is not None:
         assets.discard_batch(loaded_import.prefix)
 
     return {
@@ -599,6 +612,8 @@ def commit_entries(
         "worklogs": worklog_count,
         "attachments": attachment_count,
         "items": [ItemBrief.model_validate(item) for item in created_items],
+        "_attachment_keys": attachment_keys,
+        "_import_prefix": loaded_import.prefix if loaded_import is not None else None,
     }
 
 

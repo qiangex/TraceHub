@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.data_scope import DataScope, apply_item_scope, apply_project_scope
 from app.core.time import local_day_bounds, local_today
 from app.db.base import utcnow
@@ -204,12 +205,13 @@ def trend(
     project_id: int | None = None,
     data_scope: DataScope | None = None,
 ) -> list[TrendPoint]:
-    # 起点取本地日历日的 00:00，换算成 UTC 后与 created_at / completed_at 直接比时间戳；
-    # 补齐空档用的还是本地日历日。分组仍按 UTC 日切，跨零点前后最多差一个桶，
-    # 这个视图目前只在接口层暴露，用到界面时再按数据库方言做时区换算。
+    # 起点取本地日历日的 00:00，换算成 UTC 后与时间戳比较；分桶也先转本地时区，
+    # 避免东八区凌晨创建的数据被算到前一天。
     start_day = local_today() - timedelta(days=days - 1)
     since = local_day_bounds(start_day)[0]
     active = Item.deleted_at.is_(None)
+    created_day = func.date(func.timezone(settings.timezone, Item.created_at))
+    completed_day = func.date(func.timezone(settings.timezone, Item.completed_at))
 
     def _as_date(value) -> date:
         return value if isinstance(value, date) else date.fromisoformat(str(value))
@@ -218,9 +220,9 @@ def trend(
         _as_date(day): count
         for day, count in db.execute(
             _scoped(
-                select(func.date(Item.created_at), func.count(Item.id))
+                select(created_day, func.count(Item.id))
                 .where(active, Item.created_at >= since)
-                .group_by(func.date(Item.created_at)),
+                .group_by(created_day),
                 project_id,
                 data_scope,
             )
@@ -230,9 +232,9 @@ def trend(
         _as_date(day): count
         for day, count in db.execute(
             _scoped(
-                select(func.date(Item.completed_at), func.count(Item.id))
+                select(completed_day, func.count(Item.id))
                 .where(active, Item.completed_at.is_not(None), Item.completed_at >= since)
-                .group_by(func.date(Item.completed_at)),
+                .group_by(completed_day),
                 project_id,
                 data_scope,
             )

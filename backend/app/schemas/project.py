@@ -1,10 +1,13 @@
 """项目模型。"""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.user import UserBrief
+
+ProjectStatus = Literal["active", "archived"]
 
 
 class ProjectCreate(BaseModel):
@@ -12,7 +15,7 @@ class ProjectCreate(BaseModel):
     description: str | None = None
     dept_id: int | None = None
     owner_id: int | None = None
-    status: str = "active"
+    status: ProjectStatus = "active"
     sort_order: int = 0
 
 
@@ -21,7 +24,7 @@ class ProjectUpdate(BaseModel):
     description: str | None = None
     dept_id: int | None = None
     owner_id: int | None = None
-    status: str | None = None
+    status: ProjectStatus | None = None
     sort_order: int | None = None
 
 

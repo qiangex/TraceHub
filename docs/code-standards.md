@@ -380,7 +380,7 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 ### 3.3 迁移
 
 - 表结构只通过 Alembic 变更：`uv run alembic revision --autogenerate -m "..."`，禁止 `create_all`。
-- `0001_initial_schema.py` 是合并后的表结构和初始化数据，不要修改；所有结构变更从 `0002` 开始追加。
+- `0001_initial_schema.py` 是唯一的初始化基线，包含完整表结构和默认数据；后续结构变更从 `0002` 开始追加。
 - `alembic/versions` 不参与 ruff 检查，自动生成的文件不手改风格。
 
 ### 3.4 时间

@@ -1,8 +1,12 @@
 import { request } from '../request';
 
-/** 项目列表 */
-export function fetchProjects() {
-  return request<Api.Project.ListItem[]>({ url: '/projects', method: 'get' });
+/** 项目列表；下拉默认只取进行中项目 */
+export function fetchProjects(includeArchived = false) {
+  return request<Api.Project.ListItem[]>({
+    url: '/projects',
+    method: 'get',
+    params: includeArchived ? { include_archived: true } : undefined
+  });
 }
 
 /** 项目维度汇总 */

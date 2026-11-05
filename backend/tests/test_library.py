@@ -5,28 +5,33 @@ import io
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.core import library_policy
 from app.core.config import settings
+from app.core.data_scope import resolve_data_scope
 from app.core.security import hash_password
 from app.core.storage import document_original_key, document_prefix, get_storage
 from app.models import (
     Dept,
     LibraryChunk,
     LibraryDocument,
+    LibraryDraft,
     LibraryJob,
     LibraryVersion,
     Menu,
     Role,
     User,
 )
+from app.schemas.library import LibraryUploadResolveRequest
 from app.services import (
     library_embeddings,
     library_extract,
     library_jobs,
     library_ocr,
     library_search,
+    library_service,
     library_storage,
 )
 
@@ -193,6 +198,70 @@ def test_markdown_upload_preview_search_and_recycle(
     restored = client.post(f"{DOCUMENTS_API}/{document_id}/restore", headers=auth_headers)
     assert restored.status_code == 200, restored.text
     assert restored.json()["status"] == "active"
+
+
+def test_archived_project_cannot_accept_new_library_uploads(
+    client,
+    auth_headers,
+    project,
+):
+    archived = client.patch(
+        f"/api/v1/projects/{project.id}",
+        json={"status": "archived"},
+        headers=auth_headers,
+    )
+    assert archived.status_code == 200, archived.text
+
+    response = client.post(
+        UPLOAD_API,
+        files={"file": ("归档项目资料.md", io.BytesIO(b"# archived"), "text/markdown")},
+        data={"project_id": str(project.id), "category": "requirement"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "项目不存在"
+
+
+def test_archived_project_cannot_accept_new_version_for_existing_document(
+    client,
+    auth_headers,
+    project,
+):
+    draft = _upload(
+        client,
+        auth_headers,
+        "# 归档前资料\n\n首版内容。\n".encode(),
+        "归档前资料.md",
+        project_id=project.id,
+        category="requirement",
+    )
+    document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
+
+    archived = client.patch(
+        f"/api/v1/projects/{project.id}",
+        json={"status": "archived"},
+        headers=auth_headers,
+    )
+    assert archived.status_code == 200, archived.text
+
+    response = client.post(
+        UPLOAD_API,
+        files={
+            "file": (
+                "归档前资料-v2.md",
+                io.BytesIO("# 归档前资料\n\n第二版内容。\n".encode()),
+                "text/markdown",
+            )
+        },
+        data={"target_document_id": str(document_id), "category": "requirement"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "项目不存在"
+
+    versions = client.get(f"{DOCUMENTS_API}/{document_id}/versions", headers=auth_headers)
+    assert versions.status_code == 200, versions.text
+    assert len(versions.json()) == 1
 
 
 def test_library_reader_can_open_only_linked_record_without_record_writes(
@@ -858,6 +927,63 @@ def test_library_scope_isolates_other_departments(
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.get(DOCUMENTS_API, headers=headers).json()["total"] == 0
+
+
+def test_resolve_upload_cannot_merge_into_document_outside_data_scope(
+    db_session,
+    admin_user,
+):
+    own_dept = Dept(dept_name="归并本部门", ancestors="0", order_num=40, status="0")
+    other_dept = Dept(dept_name="归并外部部门", ancestors="0", order_num=41, status="0")
+    db_session.add_all([own_dept, other_dept])
+    db_session.flush()
+
+    role = Role(
+        role_name="归并操作员",
+        role_key="merge-scope",
+        role_sort=40,
+        data_scope="3",
+        status="0",
+    )
+    actor = User(
+        username="merge-scope-user",
+        display_name="归并操作员",
+        hashed_password=hash_password("pass1234"),
+        dept=own_dept,
+        roles=[role],
+    )
+    target = LibraryDocument(
+        title="外部资料",
+        dept_id=other_dept.id,
+        category="requirement",
+        status="active",
+    )
+    draft = LibraryDraft(
+        batch_id="merge-scope-batch",
+        dept_id=own_dept.id,
+        uploader_id=admin_user.id,
+        filename="merge.md",
+        storage_key="library/staging/merge.md",
+        extension=".md",
+        size=1,
+        sha256="0" * 64,
+        title="本部门资料",
+        category="requirement",
+        status="needs_confirmation",
+        candidate_document_id=target.id,
+    )
+    db_session.add_all([actor, target, draft])
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc:
+        library_service.resolve_upload(
+            db_session,
+            draft,
+            LibraryUploadResolveRequest(action="merge", document_id=target.id),
+            actor,
+            resolve_data_scope(db_session, actor),
+        )
+    assert exc.value.status_code == 404
 
 
 def test_similarity_candidates_are_limited_to_the_same_department(

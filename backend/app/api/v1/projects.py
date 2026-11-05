@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import CurrentUser, DbSession, require_menu_access
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import PERM_PROJECT_ADD, PERM_PROJECT_EDIT, PERM_PROJECT_REMOVE
 from app.models import User
 from app.schemas.project import ProjectCreate, ProjectOut, ProjectSummary, ProjectUpdate
 from app.services import project_service, stats_service
@@ -27,10 +28,15 @@ BUSINESS_MENUS = (
 def list_projects(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*BUSINESS_MENUS))],
+    include_archived: bool = False,
 ) -> list[ProjectOut]:
     return [
         ProjectOut.model_validate(project)
-        for project in project_service.list_projects(db, data_scope=resolve_data_scope(db, user))
+        for project in project_service.list_projects(
+            db,
+            data_scope=resolve_data_scope(db, user),
+            include_archived=include_archived,
+        )
     ]
 
 
@@ -52,8 +58,7 @@ def project_summary(
 def create_project(
     payload: ProjectCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("records_projects"))],
-    actor: CurrentUser,
+    actor: Annotated[User, Depends(require_menu_permission(PERM_PROJECT_ADD, "records_projects"))],
 ) -> ProjectOut:
     return ProjectOut.model_validate(
         project_service.create_project(
@@ -70,8 +75,7 @@ def update_project(
     project_id: int,
     payload: ProjectUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("records_projects"))],
-    actor: CurrentUser,
+    actor: Annotated[User, Depends(require_menu_permission(PERM_PROJECT_EDIT, "records_projects"))],
 ) -> ProjectOut:
     data_scope = resolve_data_scope(db, actor)
     project = project_service.get_project(db, project_id, data_scope=data_scope)
@@ -90,8 +94,7 @@ def update_project(
 def delete_project(
     project_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("records_projects"))],
-    actor: CurrentUser,
+    actor: Annotated[User, Depends(require_menu_permission(PERM_PROJECT_REMOVE, "records_projects"))],
 ) -> None:
     project_service.delete_project(
         db,

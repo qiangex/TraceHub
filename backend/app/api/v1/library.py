@@ -9,7 +9,14 @@ from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import DbSession, require_menu_access
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import (
+    PERM_LIBRARY_EDIT,
+    PERM_LIBRARY_LINK_ADD,
+    PERM_LIBRARY_LINK_REMOVE,
+    PERM_LIBRARY_REMOVE,
+    PERM_LIBRARY_UPLOAD,
+)
 from app.core.storage import content_disposition, get_storage
 from app.db.session import session_engine
 from app.models import LibraryItemLink, User
@@ -61,7 +68,7 @@ PageSizeParam = Annotated[int, Query(ge=1, le=200, alias="pageSize")]
 def upload_library_file(
     background_tasks: BackgroundTasks,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_UPLOAD, *LIBRARY_WRITE_MENUS))],
     file: Annotated[UploadFile, File(description="待归档资料")],
     project_id: Annotated[int | None, Form(description="所属项目")] = None,
     category: Annotated[str, Form(description="资料类型")] = "other",
@@ -124,10 +131,11 @@ def resolve_library_upload(
     draft_id: int,
     payload: LibraryUploadResolveRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentBrief | None:
-    draft = library_service.get_upload(db, draft_id, resolve_data_scope(db, actor))
-    document = library_service.resolve_upload(db, draft, payload, actor)
+    data_scope = resolve_data_scope(db, actor)
+    draft = library_service.get_upload(db, draft_id, data_scope)
+    document = library_service.resolve_upload(db, draft, payload, actor, data_scope)
     return LibraryDocumentBrief.model_validate(document) if document else None
 
 
@@ -181,7 +189,7 @@ def update_library_document(
     document_id: int,
     payload: LibraryDocumentUpdate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
     data_scope = resolve_data_scope(db, actor)
     document = library_service.get_document(db, document_id, data_scope)
@@ -194,7 +202,7 @@ def update_library_document(
 def recycle_library_document(
     document_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_REMOVE, *LIBRARY_WRITE_MENUS))],
 ) -> Message:
     document = library_service.get_document(db, document_id, resolve_data_scope(db, actor))
     library_service.move_document_to_recycle(db, document, actor)
@@ -205,7 +213,7 @@ def recycle_library_document(
 def restore_library_document(
     document_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
     document = library_service.get_document(
         db,
@@ -226,7 +234,7 @@ def upload_library_version(
     document_id: int,
     background_tasks: BackgroundTasks,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_UPLOAD, *LIBRARY_WRITE_MENUS))],
     file: Annotated[UploadFile, File(description="新版本文件")],
     version_note: Annotated[str | None, Form(description="版本说明")] = None,
     batch_id: Annotated[str | None, Form(description="批量上传批次")] = None,
@@ -300,7 +308,7 @@ def merge_library_document(
     document_id: int,
     target_document_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
     data_scope = resolve_data_scope(db, actor)
     source = library_service.get_document(db, document_id, data_scope)
@@ -319,7 +327,7 @@ def set_library_current_version(
     document_id: int,
     version_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
     data_scope = resolve_data_scope(db, actor)
     document = library_service.get_document(db, document_id, data_scope)
@@ -340,7 +348,7 @@ def reprocess_library_version(
     version_id: int,
     background_tasks: BackgroundTasks,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> Message:
     data_scope = resolve_data_scope(db, actor)
     document = library_service.get_document(db, document_id, data_scope)
@@ -362,7 +370,7 @@ def split_library_version(
     document_id: int,
     version_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
     data_scope = resolve_data_scope(db, actor)
     document = library_service.get_document(db, document_id, data_scope)
@@ -465,7 +473,7 @@ def create_library_link(
     document_id: int,
     payload: LibraryLinkCreate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_LINK_ADD, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryLinkOut:
     data_scope = resolve_data_scope(db, actor)
     document = library_service.get_document(db, document_id, data_scope)
@@ -478,7 +486,7 @@ def create_library_link(
 def delete_library_link(
     link_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*LIBRARY_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_LINK_REMOVE, *LIBRARY_WRITE_MENUS))],
 ) -> Message:
     link = db.get(LibraryItemLink, link_id)
     if link is None:

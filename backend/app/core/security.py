@@ -20,11 +20,16 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(subject: str | int, extra: dict[str, Any] | None = None) -> str:
+def create_access_token(
+    subject: str | int,
+    token_version: int = 0,
+    extra: dict[str, Any] | None = None,
+) -> str:
     now = datetime.now(UTC)
     payload: dict[str, Any] = {
         "sub": str(subject),
         "type": "access",
+        "ver": token_version,
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
     }

@@ -9,8 +9,13 @@ from fastapi import status as http_status
 from fastapi.responses import Response
 
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import DbSession, require_menu_access
-from app.core.permissions import has_any_menu_access
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import (
+    PERM_ITEM_ADD,
+    PERM_ITEM_EDIT,
+    PERM_ITEM_REMOVE,
+    has_any_menu_access,
+)
 from app.core.time import local_day_bounds
 from app.models import User
 from app.schemas.common import Page
@@ -131,17 +136,20 @@ def board(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access("records_board"))],
     filters: FiltersDep,
+    response: Response,
     group_by: Annotated[str, Query(pattern="^(status|assignee|priority|project)$")] = "status",
 ):
     # 看板一次性拉取命中条件的记录，按分组列返回
     filters.sort = filters.sort if filters.sort != "-updated_at" else "priority"
-    items, _total = item_service.list_items(
+    items, total = item_service.list_items(
         db,
         filters,
         page=1,
         page_size=500,
         data_scope=resolve_data_scope(db, user),
     )
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Truncated"] = str(total > len(items)).lower()
     return [BoardColumn(**column) for column in item_service.board_columns(items, group_by)]
 
 
@@ -149,7 +157,7 @@ def board(
 def create_item(
     payload: ItemCreate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_ADD, *ITEM_WRITE_MENUS))],
 ):
     return ItemDetail.model_validate(
         item_service.create_item(
@@ -168,7 +176,9 @@ def export_items(
     user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
     filters: FiltersDep,
 ) -> Response:
-    items = export_service.fetch_items(db, filters, data_scope=resolve_data_scope(db, user))
+    data_scope = resolve_data_scope(db, user)
+    total = export_service.count_items(db, filters, data_scope=data_scope)
+    items = export_service.fetch_items(db, filters, data_scope=data_scope)
     name = export_service.filename()
     return Response(
         content=export_service.to_xlsx(items),
@@ -176,7 +186,8 @@ def export_items(
         headers={
             # 中文文件名用 RFC 5987 的 filename*，同时给 ASCII 兜底
             "Content-Disposition": f"attachment; filename=\"tracehub.xlsx\"; filename*=UTF-8''{quote(name)}",
-            "X-Total-Count": str(len(items)),
+            "X-Total-Count": str(total),
+            "X-Truncated": str(total > len(items)).lower(),
         },
     )
 
@@ -185,7 +196,7 @@ def export_items(
 def batch_update(
     payload: ItemBatchRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
     updated, missing = item_service.batch_update(
         db,
@@ -201,11 +212,12 @@ def batch_update(
 def batch_delete(
     payload: ItemBatchDeleteRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_REMOVE, *ITEM_WRITE_MENUS))],
 ):
     deleted, missing = item_service.batch_soft_delete(
         db,
         payload.ids,
+        actor,
         data_scope=resolve_data_scope(db, actor),
     )
     return ItemBatchDeleteResult(deleted=deleted, missing=missing)
@@ -215,7 +227,7 @@ def batch_delete(
 def purge_items(
     payload: ItemPurgeRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_REMOVE, *ITEM_WRITE_MENUS))],
 ):
     purged, missing = item_service.purge_items(
         db,
@@ -240,7 +252,7 @@ def update_item(
     item_id: int,
     payload: ItemUpdate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
     data_scope = resolve_data_scope(db, actor)
     item = item_service.get_item(
@@ -263,21 +275,21 @@ def update_item(
 def delete_item(
     item_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_REMOVE, *ITEM_WRITE_MENUS))],
 ) -> None:
     item = item_service.get_item(
         db,
         item_id,
         data_scope=resolve_data_scope(db, actor),
     )
-    item_service.soft_delete(db, item)
+    item_service.soft_delete(db, item, actor)
 
 
 @router.post("/{item_id}/restore", response_model=ItemDetail, summary="从回收站恢复")
 def restore_item(
     item_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
     item = item_service.get_item(
         db,
@@ -285,7 +297,7 @@ def restore_item(
         include_deleted=True,
         data_scope=resolve_data_scope(db, actor),
     )
-    return ItemDetail.model_validate(item_service.restore(db, item))
+    return ItemDetail.model_validate(item_service.restore(db, item, actor))
 
 
 @router.post("/{item_id}/status", response_model=ItemDetail, summary="变更状态")
@@ -293,7 +305,7 @@ def change_status(
     item_id: int,
     payload: StatusChangeRequest,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
     item = item_service.get_item(
         db,
@@ -323,7 +335,7 @@ def add_log(
     item_id: int,
     payload: LogCreate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
     item = item_service.get_item(
         db,

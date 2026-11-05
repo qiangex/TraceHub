@@ -4,8 +4,17 @@ from fastapi import HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.data_scope import (
+    DataScope,
+    apply_user_scope,
+    assignable_dept_ids,
+    can_access_user,
+    resolve_data_scope,
+)
 from app.core.permissions import (
     PROTECTED_ADMIN_ROLE_KEY,
+    ensure_can_assign_role,
+    has_any_menu_access,
     has_permission,
     is_protected_admin_user,
 )
@@ -20,8 +29,9 @@ def list_users(
     include_inactive: bool = False,
     keyword: str | None = None,
     dept_id: int | None = None,
+    data_scope: DataScope | None = None,
 ) -> list[User]:
-    stmt = select(User).order_by(User.id)
+    stmt = apply_user_scope(select(User), data_scope).order_by(User.id)
     if not include_inactive:
         stmt = stmt.where(User.is_active.is_(True))
     if keyword:
@@ -54,8 +64,9 @@ def create_user(db: Session, payload: UserCreate, actor: User) -> User:
     if payload.email and db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邮箱已被使用")
     _ensure_dept_exists(db, payload.dept_id)
+    _ensure_dept_in_scope(db, actor, payload.dept_id)
     _ensure_can_assign_roles(db, actor, payload.role_ids)
-    roles = _load_roles(db, payload.role_ids)
+    roles = _load_assignable_roles(db, actor, payload.role_ids)
 
     data = payload.model_dump(exclude={"password", "role_ids"})
     user = User(**data, hashed_password=hash_password(payload.password))
@@ -73,12 +84,19 @@ NON_NULLABLE_FIELDS = ("display_name", "is_active")
 def update_user(db: Session, user: User, payload: UserUpdate, actor: User) -> User:
     data = payload.model_dump(exclude_unset=True)
     role_ids = data.pop("role_ids", None)
+    if actor.id != user.id and is_protected_admin_user(user) and data.get("password"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="内置管理员密码只能由本人修改",
+        )
+    _ensure_can_manage_user(db, actor, user)
 
     if data.get("is_active") is False:
         _ensure_can_deactivate(db, user, actor)
 
     if password := data.pop("password", None):
         user.hashed_password = hash_password(password)
+        user.token_version += 1
 
     if "email" in data:
         email = data.pop("email")
@@ -90,6 +108,7 @@ def update_user(db: Session, user: User, payload: UserUpdate, actor: User) -> Us
 
     if "dept_id" in data:
         _ensure_dept_exists(db, data["dept_id"])
+        _ensure_dept_in_scope(db, actor, data["dept_id"])
 
     for field_name, value in data.items():
         if value is None and field_name in NON_NULLABLE_FIELDS:
@@ -97,6 +116,7 @@ def update_user(db: Session, user: User, payload: UserUpdate, actor: User) -> Us
         setattr(user, field_name, value)
 
     if role_ids is not None:
+        _ensure_can_assign_roles(db, actor, role_ids, require_on_empty=True)
         admin_role_ids = {
             role.id for role in user.roles if role.role_key == PROTECTED_ADMIN_ROLE_KEY
         }
@@ -109,7 +129,7 @@ def update_user(db: Session, user: User, payload: UserUpdate, actor: User) -> Us
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="系统管理员账号不能移除系统管理员角色",
             )
-        roles = _load_roles(db, role_ids)
+        roles = _load_assignable_roles(db, actor, role_ids)
         user.roles = roles
 
     db.commit()
@@ -119,10 +139,14 @@ def update_user(db: Session, user: User, payload: UserUpdate, actor: User) -> Us
 
 def update_user_as_actor(db: Session, user: User, payload: UserUpdate, actor: User) -> User:
     """用户资料与用户角色关系分别由对应权限控制。"""
+    if actor.id == user.id and "role_ids" in payload.model_fields_set:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能修改自己的角色")
     if "role_ids" in payload.model_fields_set:
         _ensure_can_assign_roles(db, actor, payload.role_ids or [], require_on_empty=True)
 
-    can_edit_user = has_permission(db, actor, "system:user:edit")
+    can_edit_user = has_permission(db, actor, "system:user:edit") and has_any_menu_access(
+        db, actor, ("sys_user",)
+    )
     if not can_edit_user:
         is_self = actor.id == user.id
         requested_fields = set(payload.model_fields_set)
@@ -148,6 +172,7 @@ def delete_user(db: Session, user: User, actor: User) -> None:
     """删除账号；历史记录中的用户外键会由数据库置空。"""
     if actor.id == user.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能删除当前登录的账号")
+    _ensure_can_manage_user(db, actor, user)
     if is_protected_admin_user(user):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -169,6 +194,21 @@ def _ensure_can_deactivate(db: Session, user: User, actor: User) -> None:
         )
 
 
+def _ensure_can_manage_user(db: Session, actor: User, user: User) -> None:
+    """本人可维护自己；管理他人时不能越过目标账号已有角色的授权上限。"""
+    if actor.id == user.id or is_protected_admin_user(actor):
+        return
+    if not can_access_user(user, resolve_data_scope(db, actor)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该用户数据范围的权限")
+    if is_protected_admin_user(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="内置管理员账号只能由本人维护",
+        )
+    for role in user.roles:
+        ensure_can_assign_role(db, actor, role)
+
+
 def _load_roles(db: Session, role_ids: list[int]) -> list[Role]:
     """校验角色均存在；停用角色可保留关联，但不会产生任何权限。"""
     unique_ids = set(role_ids)
@@ -180,6 +220,14 @@ def _load_roles(db: Session, role_ids: list[int]) -> list[Role]:
     return roles
 
 
+def _load_assignable_roles(db: Session, actor: User, role_ids: list[int]) -> list[Role]:
+    """加载角色并校验操作者不能授予超出自身权限或数据范围的角色。"""
+    roles = _load_roles(db, role_ids)
+    for role in roles:
+        ensure_can_assign_role(db, actor, role)
+    return roles
+
+
 def _ensure_can_assign_roles(
     db: Session,
     actor: User,
@@ -188,13 +236,28 @@ def _ensure_can_assign_roles(
     require_on_empty: bool = False,
 ) -> None:
     """用户与角色的关系统一由角色分配权限控制，防止用户编辑权限绕过授权。"""
-    if (role_ids or require_on_empty) and not has_permission(db, actor, "system:role:member"):
+    can_assign = has_permission(db, actor, "system:role:member") and has_any_menu_access(
+        db, actor, ("sys_user",)
+    )
+    if (role_ids or require_on_empty) and not can_assign:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有分配角色的权限")
 
 
 def _ensure_dept_exists(db: Session, dept_id: int | None) -> None:
     if dept_id is not None and db.get(Dept, dept_id) is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="部门不存在")
+
+
+def _ensure_dept_in_scope(db: Session, actor: User, dept_id: int | None) -> None:
+    """成员管理不能把账号建到或移到操作者数据范围之外。"""
+    scope = resolve_data_scope(db, actor)
+    if scope.unrestricted:
+        return
+    allowed = assignable_dept_ids(db, actor, scope)
+    if dept_id is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只能管理数据范围内部门的成员")
+    if dept_id not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该部门数据范围的权限")
 
 
 def authenticate(db: Session, username: str, password: str) -> User:

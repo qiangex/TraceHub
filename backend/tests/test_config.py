@@ -1,6 +1,9 @@
 from pathlib import Path
 
-from app.core.config import Settings
+import pytest
+from sqlalchemy.engine import make_url
+
+from app.core.config import Settings, build_database_url
 
 
 def test_default_storage_dir_lives_in_repository_data_directory() -> None:
@@ -23,3 +26,61 @@ def test_comma_separated_cors_origins_are_supported() -> None:
     settings = Settings(cors_origins="http://localhost:9527, http://127.0.0.1:9527")
 
     assert settings.cors_origins == ["http://localhost:9527", "http://127.0.0.1:9527"]
+
+
+def test_database_url_builder_encodes_credentials_and_round_trips() -> None:
+    password = "p@ss:/?#[] word"
+    url = build_database_url("trace user", password, "db.example.com", 5432, "tracehub")
+
+    parsed = make_url(url)
+    assert parsed.username == "trace user"
+    assert parsed.password == password
+    assert parsed.host == "db.example.com"
+    assert parsed.database == "tracehub"
+
+
+def test_postgres_settings_build_a_connection_url_without_masking_password() -> None:
+    settings = Settings(
+        _env_file=None,
+        postgres_user="tracehub",
+        postgres_password="p@ss:/word",
+        postgres_host="127.0.0.1",
+        postgres_port=55432,
+        postgres_db="tracehub",
+    )
+
+    parsed = make_url(settings.database_url)
+    assert parsed.password == "p@ss:/word"
+    assert "***" not in settings.database_url
+
+
+def test_production_rejects_weak_secret_key() -> None:
+    with pytest.raises(ValueError, match="SECRET_KEY"):
+        Settings(
+            environment="production",
+            secret_key="short-secret",
+            database_url=build_database_url(
+                "tracehub", "Strong-Db-Pass-2026!", "127.0.0.1", 5432, "tracehub"
+            ),
+        )
+
+
+def test_production_rejects_weak_or_short_database_password() -> None:
+    for password in ("tracehub", "short-pass"):
+        with pytest.raises(ValueError, match="数据库密码"):
+            Settings(
+                environment="production",
+                secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
+                database_url=build_database_url(
+                    "tracehub", password, "127.0.0.1", 5432, "tracehub"
+                ),
+            )
+
+
+def test_production_rejects_unencoded_at_sign_in_database_url() -> None:
+    with pytest.raises(ValueError, match="未编码的 @"):
+        Settings(
+            environment="production",
+            secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
+            database_url="postgresql+psycopg://tracehub:p@ss@127.0.0.1:5432/tracehub",
+        )

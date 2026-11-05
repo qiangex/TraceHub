@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core.data_scope import assignable_dept_ids, resolve_data_scope
-from app.core.deps import DbSession, require_menu_access, require_permission
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
 from app.models import User
 from app.schemas.dept import (
     DeptBrief,
@@ -60,7 +60,7 @@ def business_dept_options(
 def create_dept(
     payload: DeptCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:dept:add"))],
+    _: Annotated[User, Depends(require_menu_permission("system:dept:add", "sys_dept"))],
 ) -> DeptOut:
     return DeptOut.model_validate(dept_service.create_dept(db, payload))
 
@@ -70,7 +70,7 @@ def update_dept(
     dept_id: int,
     payload: DeptUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:dept:edit"))],
+    _: Annotated[User, Depends(require_menu_permission("system:dept:edit", "sys_dept"))],
 ) -> DeptOut:
     dept = dept_service.get_dept(db, dept_id)
     return DeptOut.model_validate(dept_service.update_dept(db, dept, payload))
@@ -80,6 +80,6 @@ def update_dept(
 def delete_dept(
     dept_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:dept:remove"))],
+    _: Annotated[User, Depends(require_menu_permission("system:dept:remove", "sys_dept"))],
 ) -> None:
     dept_service.delete_dept(db, dept_service.get_dept(db, dept_id))

@@ -7,8 +7,12 @@ from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 
 from app.core.data_scope import resolve_data_scope
-from app.core.deps import DbSession, require_menu_access
-from app.core.permissions import has_any_menu_access
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
+from app.core.permissions import (
+    PERM_ATTACHMENT_ADD,
+    PERM_ATTACHMENT_REMOVE,
+    has_any_menu_access,
+)
 from app.core.storage import content_disposition, get_storage
 from app.models import Attachment, User
 from app.schemas.common import Message
@@ -48,7 +52,7 @@ def list_attachments(
 def upload_attachment(
     item_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*RECORD_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ATTACHMENT_ADD, *RECORD_WRITE_MENUS))],
     file: Annotated[UploadFile, File(description="截图、文档等")],
 ):
     item = item_service.get_item(
@@ -56,14 +60,13 @@ def upload_attachment(
         item_id,
         data_scope=resolve_data_scope(db, actor),
     )
-    content = file.file.read()
-    attachment = attachment_service.create_attachment(
+    attachment = attachment_service.create_attachment_from_upload(
         db,
         item,
         actor,
         filename=file.filename or "attachment",
         content_type=file.content_type,
-        content=content,
+        stream=file.file,
     )
     item_service.add_log(db, item, f"上传了附件「{attachment.filename}」", actor, kind="system")
     return AttachmentOut.model_validate(attachment)
@@ -95,7 +98,7 @@ def download_attachment(
 def delete_attachment(
     attachment_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_menu_access(*RECORD_WRITE_MENUS))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_ATTACHMENT_REMOVE, *RECORD_WRITE_MENUS))],
 ) -> Message:
     attachment = db.get(Attachment, attachment_id)
     if attachment is None:

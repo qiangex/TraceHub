@@ -4,8 +4,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.data_scope import can_access_user, resolve_data_scope
-from app.core.deps import CurrentUser, DbSession, require_menu_access, require_permission
+from app.core.data_scope import resolve_data_scope
+from app.core.deps import CurrentUser, DbSession, require_menu_access, require_menu_permission
 from app.models import User
 from app.schemas.user import UserBrief, UserCreate, UserOut, UserUpdate
 from app.services import user_service
@@ -16,14 +16,20 @@ router = APIRouter(prefix="/users", tags=["用户"])
 @router.get("", response_model=list[UserOut], summary="用户列表")
 def list_users(
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_access("sys_user"))],
+    actor: Annotated[User, Depends(require_menu_access("sys_user"))],
     include_inactive: bool = False,
     keyword: Annotated[str | None, Query(description="账号、姓名、邮箱或手机号关键词")] = None,
     dept_id: Annotated[int | None, Query(description="部门 ID")] = None,
 ) -> list[UserOut]:
     return [
         UserOut.model_validate(user)
-        for user in user_service.list_users(db, include_inactive, keyword, dept_id)
+        for user in user_service.list_users(
+            db,
+            include_inactive,
+            keyword,
+            dept_id,
+            data_scope=resolve_data_scope(db, actor),
+        )
     ]
 
 
@@ -51,8 +57,11 @@ def user_options(
     data_scope = resolve_data_scope(db, user)
     return [
         UserBrief.model_validate(item)
-        for item in user_service.list_users(db, include_inactive=include_inactive)
-        if can_access_user(item, data_scope)
+        for item in user_service.list_users(
+            db,
+            include_inactive=include_inactive,
+            data_scope=data_scope,
+        )
     ]
 
 
@@ -60,7 +69,7 @@ def user_options(
 def create_user(
     payload: UserCreate,
     db: DbSession,
-    actor: Annotated[User, Depends(require_permission("system:user:add"))],
+    actor: Annotated[User, Depends(require_menu_permission("system:user:add", "sys_user"))],
 ) -> UserOut:
     return UserOut.model_validate(user_service.create_user(db, payload, actor))
 
@@ -75,6 +84,6 @@ def update_user(user_id: int, payload: UserUpdate, db: DbSession, actor: Current
 def delete_user(
     user_id: int,
     db: DbSession,
-    actor: Annotated[User, Depends(require_permission("system:user:remove"))],
+    actor: Annotated[User, Depends(require_menu_permission("system:user:remove", "sys_user"))],
 ) -> None:
     user_service.delete_user(db, user_service.get_user(db, user_id), actor)

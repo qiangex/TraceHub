@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.core.deps import DbSession, require_menu_access, require_permission
+from app.core.deps import DbSession, require_menu_access, require_menu_permission
 from app.models import User
 from app.schemas.menu import MenuCascadeDelete, MenuCreate, MenuNode, MenuOut, MenuUpdate
 from app.services import menu_service
@@ -33,7 +33,7 @@ def static_routes(
 def create_menu(
     payload: MenuCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:menu:add"))],
+    _: Annotated[User, Depends(require_menu_permission("system:menu:add", "sys_menu"))],
 ) -> MenuOut:
     return MenuOut.model_validate(menu_service.create_menu(db, payload))
 
@@ -42,7 +42,7 @@ def create_menu(
 def cascade_delete_menus(
     payload: MenuCascadeDelete,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:menu:remove"))],
+    _: Annotated[User, Depends(require_menu_permission("system:menu:remove", "sys_menu"))],
 ) -> None:
     menu_service.cascade_delete_menus(db, payload.menu_ids)
 
@@ -52,7 +52,7 @@ def update_menu(
     menu_id: int,
     payload: MenuUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:menu:edit"))],
+    _: Annotated[User, Depends(require_menu_permission("system:menu:edit", "sys_menu"))],
 ) -> MenuOut:
     return MenuOut.model_validate(menu_service.update_menu(db, menu_service.get_menu(db, menu_id), payload))
 
@@ -61,6 +61,6 @@ def update_menu(
 def delete_menu(
     menu_id: int,
     db: DbSession,
-    _: Annotated[User, Depends(require_permission("system:menu:remove"))],
+    _: Annotated[User, Depends(require_menu_permission("system:menu:remove", "sys_menu"))],
 ) -> None:
     menu_service.delete_menu(db, menu_service.get_menu(db, menu_id))

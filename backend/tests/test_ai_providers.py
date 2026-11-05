@@ -1,5 +1,6 @@
 """AI 模型配置、加密存储、备用切换与调用审计。"""
 
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -79,6 +80,146 @@ def test_provider_crud_masks_key_and_keeps_it_on_blank_update(client, auth_heade
     assert deleted.status_code == 204
 
 
+def test_provider_base_url_rejects_ssrf_and_credentials(client, auth_headers):
+    for base_url in ("http://127.0.0.1:11434/v1", "http://192.168.1.10:11434/v1"):
+        response = client.post(
+            "/api/v1/ai/providers",
+            json={
+                "name": f"外部私网-{base_url}",
+                "provider_type": "external",
+                "base_url": base_url,
+                "current_model": "test-model",
+            },
+            headers=auth_headers,
+        )
+        assert response.status_code == 400, response.text
+        assert "不能指向回环、私网或保留地址" in response.json()["detail"]
+
+    credentials = client.post(
+        "/api/v1/ai/providers",
+        json={
+            "name": "带凭据地址",
+            "provider_type": "external",
+            "base_url": "http://user:password@127.0.0.1:11434/v1",
+            "current_model": "test-model",
+        },
+        headers=auth_headers,
+    )
+    assert credentials.status_code == 400, credentials.text
+    assert credentials.json()["detail"] == "Base URL 不能包含用户名或密码"
+
+
+def test_local_provider_requires_allowlisted_host(client, auth_headers):
+    response = client.post(
+        "/api/v1/ai/providers",
+        json={
+            "name": "未授权本地地址",
+            "provider_type": "local",
+            "base_url": "http://192.168.1.10:11434/v1",
+            "current_model": "test-model",
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "本地模型地址不在允许的主机白名单内"
+
+
+def test_model_requests_use_the_pinned_ip_with_original_host_and_sni(monkeypatch):
+    calls = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+        is_error = False
+        reason_phrase = "OK"
+
+        def __init__(self, payload: dict):
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, **kwargs):
+            calls.append(("GET", url, kwargs))
+            return FakeResponse({"data": [{"id": "pinned-model"}]})
+
+        def post(self, url, **kwargs):
+            calls.append(("POST", url, kwargs))
+            return FakeResponse(
+                {
+                    "model": "pinned-model",
+                    "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                    "usage": {},
+                }
+            )
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        assert host == "api.example.com"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+
+    monkeypatch.setattr("app.core.ai_security.socket.getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(gateway.httpx, "Client", FakeClient)
+
+    models = gateway.list_provider_models(
+        "https://api.example.com/v1",
+        "secret",
+        5,
+        provider_type="external",
+    )
+    chat = gateway.perform_chat(
+        "https://api.example.com/v1",
+        "secret",
+        "pinned-model",
+        [{"role": "user", "content": "hi"}],
+        temperature=0.2,
+        timeout_seconds=5,
+        provider_type="external",
+    )
+
+    assert models.models == ["pinned-model"]
+    assert chat.content == "ok"
+    assert [call[1] for call in calls] == [
+        "https://93.184.216.34/v1/models",
+        "https://93.184.216.34/v1/chat/completions",
+    ]
+    for _, _, kwargs in calls:
+        assert kwargs["headers"]["Host"] == "api.example.com"
+        assert kwargs["extensions"] == {"sni_hostname": "api.example.com"}
+
+
+def test_provider_base_url_change_requires_new_api_key(client, auth_headers):
+    created = _create_provider(client, auth_headers)
+    response = client.patch(
+        f"/api/v1/ai/providers/{created['id']}",
+        json={"base_url": "http://localhost:11434/v1"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "修改模型地址时必须重新提供 API Key，或先清除旧 Key"
+
+    rotated = client.patch(
+        f"/api/v1/ai/providers/{created['id']}",
+        json={
+            "base_url": "http://localhost:11434/v1",
+            "api_key": "rotated-secret",
+        },
+        headers=auth_headers,
+    )
+    assert rotated.status_code == 200, rotated.text
+    assert rotated.json()["base_url"] == "http://localhost:11434/v1"
+
+
 def test_only_one_default_and_one_fallback(client, auth_headers):
     first = _create_provider(client, auth_headers, "配置 A")
     second = _create_provider(client, auth_headers, "配置 B")
@@ -126,9 +267,10 @@ def test_role_model_cannot_be_disabled_or_cleared(client, auth_headers, db_sessi
 
 def test_provider_models_are_cached_and_audited(client, auth_headers, monkeypatch, db_session):
     created = _create_provider(client, auth_headers)
+    _set_ai_settings(db_session, log_capture_bodies=True)
     monkeypatch.setattr(
         "app.services.ai_provider_service.list_provider_models",
-        lambda base_url, api_key, timeout: gateway.ModelListResult(
+        lambda base_url, api_key, timeout, provider_type="local": gateway.ModelListResult(
             models=["qwen2.5:7b", "llama3.2:3b"],
             latency_ms=42,
             request_url=f"{base_url}/models",
@@ -193,7 +335,15 @@ def test_default_failure_falls_back_and_records_tokens(
     calls: list[tuple[str, int | None]] = []
 
     def fake_perform_chat(
-        base_url, api_key, model, messages, *, temperature, timeout_seconds, max_tokens=None
+        base_url,
+        api_key,
+        model,
+        messages,
+        *,
+        temperature,
+        timeout_seconds,
+        max_tokens=None,
+        provider_type="local",
     ):
         calls.append((model, max_tokens))
         if model == "qwen2.5:7b":
@@ -286,6 +436,7 @@ def test_call_log_detail_keeps_request_and_response_bodies(
     db_session,
 ):
     provider = _create_provider(client, auth_headers)
+    _set_ai_settings(db_session, log_capture_bodies=True)
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
 
     monkeypatch.setattr(
@@ -352,6 +503,7 @@ def test_failed_call_detail_keeps_upstream_error_body(
     db_session,
 ):
     provider = _create_provider(client, auth_headers)
+    _set_ai_settings(db_session, log_capture_bodies=True)
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
 
     def fail_chat(*args, **kwargs):
@@ -443,7 +595,7 @@ def test_ai_settings_defaults_and_update(client, auth_headers, db_session):
     assert defaults.status_code == 200, defaults.text
     assert defaults.json() == {
         "total_timeout_seconds": 25.0,
-        "log_capture_bodies": True,
+        "log_capture_bodies": False,
         "log_body_max_chars": 100_000,
     }
 
@@ -546,7 +698,7 @@ def test_provider_single_calls_use_total_budget(client, auth_headers, monkeypatc
     _set_ai_settings(db_session, total_timeout_seconds=10.0)
     captured: dict[str, float] = {}
 
-    def fake_list(base_url, api_key, timeout):
+    def fake_list(base_url, api_key, timeout, provider_type="local"):
         captured["timeout"] = timeout
         return gateway.ModelListResult(models=["qwen2.5:7b"], latency_ms=1, request_url=f"{base_url}/models")
 
@@ -572,7 +724,15 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
     attempted: list[tuple[str, float]] = []
 
     def fake_perform_chat(
-        base_url, api_key, model, messages, *, temperature, timeout_seconds, max_tokens=None
+        base_url,
+        api_key,
+        model,
+        messages,
+        *,
+        temperature,
+        timeout_seconds,
+        max_tokens=None,
+        provider_type="local",
     ):
         attempted.append((model, timeout_seconds))
         raise gateway.AiRequestError("模型调用超时", error_type="timeout", latency_ms=5000)
@@ -628,6 +788,7 @@ def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
         temperature,
         timeout_seconds,
         max_tokens=None,
+        provider_type="local",
     ):
         nonlocal active, max_active
         with guard:
@@ -684,6 +845,7 @@ def test_gateway_retries_rate_limit_and_honors_output_budget(monkeypatch):
         temperature,
         timeout_seconds,
         max_tokens=None,
+        provider_type="local",
     ):
         calls.append(max_tokens)
         if len(calls) == 1:

@@ -1,13 +1,17 @@
 """资料库导入任务：批量创建、草稿持久化、失败隔离和版本固定。"""
 
 import io
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select, update
 
+from app.core import library_policy
 from app.core.config import settings
-from app.models import LibraryDocument
-from app.services import library_embeddings, library_service
+from app.db.base import utcnow
+from app.models import Item, LibraryDocument, LibraryImportItem, LibraryImportTask, LibraryJob
+from app.services import library_embeddings, library_jobs, library_service
 
 IMPORTS_API = "/api/v1/imports"
 UPLOADS_API = "/api/v1/library/uploads"
@@ -180,6 +184,105 @@ def test_commit_task_creates_records_and_fixes_source_version(
     assert task["items"][0]["item_code"] == result["items"][0]["code"]
 
 
+def test_commit_task_rejects_non_half_day_precision(
+    client,
+    auth_headers,
+    project,
+):
+    _, version_id = _upload_document(
+        client,
+        auth_headers,
+        "# 精度校验\n\n## 2026-10-30 周四\n\n- [ ] 人天必须按半天递增（1天）\n",
+        "精度校验.md",
+        project_id=project.id,
+    )
+    task_id = _create_tasks(
+        client,
+        auth_headers,
+        [version_id],
+        project_id=project.id,
+    )["tasks"][0]["id"]
+
+    response = client.post(
+        f"{IMPORTS_API}/{task_id}/commit",
+        json={
+            "project_id": project.id,
+            "create_worklogs": True,
+            "entries": [
+                {
+                    "title": "半天以下的人天",
+                    "type": "requirement",
+                    "estimated_days": 0.1,
+                    "work_days": 0.1,
+                }
+            ],
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+    assert client.get(f"{IMPORTS_API}/{task_id}", headers=auth_headers).json()["status"] == "awaiting_confirmation"
+
+
+def test_commit_task_failure_rolls_back_records_and_links(
+    client,
+    auth_headers,
+    project,
+    db_session,
+    monkeypatch,
+):
+    _, version_id = _upload_document(
+        client,
+        auth_headers,
+        "# 问题记录\n\n## 2026-10-30 周四\n\n- [ ] 这个任务必须整体失败（2天）\n",
+        "整体回滚.md",
+        project_id=project.id,
+    )
+    created = _create_tasks(
+        client,
+        auth_headers,
+        [version_id],
+        project_id=project.id,
+        create_worklogs=False,
+    )
+    task_id = created["tasks"][0]["id"]
+    detail = client.get(f"{IMPORTS_API}/{task_id}", headers=auth_headers).json()
+    draft_entry = detail["draft"]["entries"][0]
+
+    original_add = db_session.add
+
+    def fail_import_item(instance):
+        if isinstance(instance, LibraryImportItem):
+            raise RuntimeError("模拟任务明细写入失败")
+        return original_add(instance)
+
+    monkeypatch.setattr(db_session, "add", fail_import_item)
+    with pytest.raises(RuntimeError, match="模拟任务明细写入失败"):
+        client.post(
+            f"{IMPORTS_API}/{task_id}/commit",
+            json={
+                "project_id": project.id,
+                "create_worklogs": False,
+                "entries": [
+                    {
+                        "title": draft_entry["title"],
+                        "type": "issue",
+                        "description": draft_entry["description"],
+                        "raw_text": draft_entry["raw_text"],
+                        "status": "pending",
+                        "priority": "high",
+                    }
+                ],
+            },
+            headers=auth_headers,
+        )
+
+    db_session.expire_all()
+    assert db_session.query(Item).count() == 0
+    task = client.get(f"{IMPORTS_API}/{task_id}", headers=auth_headers).json()
+    assert task["status"] == "failed"
+    assert task["items"] == []
+
+
 def test_one_parse_failure_does_not_block_other_tasks_and_retry_recovers(
     client,
     auth_headers,
@@ -241,6 +344,113 @@ def test_one_parse_failure_does_not_block_other_tasks_and_retry_recovers(
     assert recovered.status_code == 200, recovered.text
     assert recovered.json()["status"] == "awaiting_confirmation"
     assert recovered.json()["draft"]["entry_count"] >= 1
+
+
+def test_stale_parsing_and_committing_tasks_can_be_retried(
+    client,
+    auth_headers,
+    project,
+    db_session,
+):
+    _, version_id = _upload_document(
+        client,
+        auth_headers,
+        "# 超时恢复\n\n## 2026-10-30 周四\n\n- [ ] 进程中断后仍可重新解析（1天）\n",
+        "超时恢复.md",
+        project_id=project.id,
+    )
+    task_id = _create_tasks(
+        client,
+        auth_headers,
+        [version_id],
+        project_id=project.id,
+    )["tasks"][0]["id"]
+
+    # 入库阶段只要还在刷新 updated_at，就不能因为 started_at 较早被误判为卡死。
+    fresh = db_session.execute(
+        update(LibraryImportTask)
+        .where(LibraryImportTask.id == task_id)
+        .values(
+            status="committing",
+            started_at=utcnow() - timedelta(seconds=library_policy.IMPORT_TASK_STALE_SECONDS + 1),
+            updated_at=utcnow(),
+        )
+    )
+    assert fresh.rowcount == 1
+    db_session.commit()
+    healthy = client.get(f"{IMPORTS_API}/{task_id}", headers=auth_headers)
+    assert healthy.status_code == 200, healthy.text
+    assert healthy.json()["status"] == "committing"
+
+    for status in ("parsing", "committing"):
+        stale_at = utcnow() - timedelta(
+            seconds=library_policy.IMPORT_TASK_STALE_SECONDS + 1
+        )
+        db_session.execute(
+            update(LibraryImportTask)
+            .where(LibraryImportTask.id == task_id)
+            .values(
+                status=status,
+                started_at=stale_at,
+                updated_at=stale_at,
+                finished_at=None,
+            )
+        )
+        db_session.commit()
+
+        detail = client.get(f"{IMPORTS_API}/{task_id}", headers=auth_headers)
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["status"] == "failed"
+        assert "处理超时" in detail.json()["error"]
+
+        retried = client.post(f"{IMPORTS_API}/{task_id}/retry", headers=auth_headers)
+        assert retried.status_code == 202, retried.text
+        db_session.expire_all()
+        recovered = client.get(f"{IMPORTS_API}/{task_id}", headers=auth_headers)
+        assert recovered.json()["status"] == "awaiting_confirmation"
+
+
+def test_worker_lease_recovery_requeues_interrupted_parse(
+    client,
+    auth_headers,
+    project,
+    db_session,
+):
+    _, version_id = _upload_document(
+        client,
+        auth_headers,
+        "# 解析租约\n\n## 2026-10-30 周四\n\n- [ ] Worker 重启后继续解析（1天）\n",
+        "解析租约.md",
+        project_id=project.id,
+    )
+    task_id = _create_tasks(
+        client,
+        auth_headers,
+        [version_id],
+        project_id=project.id,
+    )["tasks"][0]["id"]
+
+    task = db_session.get(LibraryImportTask, task_id)
+    task.status = "parsing"
+    task.started_at = utcnow() - timedelta(minutes=5)
+    job = db_session.execute(
+        select(LibraryJob)
+        .where(LibraryJob.kind == "import_parse")
+        .order_by(LibraryJob.id.desc())
+        .limit(1)
+    ).scalar_one()
+    job.status = "running"
+    job.locked_by = "dead-worker"
+    job.lease_until = utcnow() - timedelta(seconds=1)
+    job.attempts = 1
+    job.max_attempts = 2
+    db_session.commit()
+
+    claimed = library_jobs.claim_job(db_session, "recovery-worker")
+    assert claimed is not None
+    db_session.expire_all()
+    assert db_session.get(LibraryImportTask, task_id).status == "queued"
+    assert db_session.get(LibraryJob, job.id).status == "running"
 
 
 def test_invalid_version_is_reported_without_blocking_valid_tasks(

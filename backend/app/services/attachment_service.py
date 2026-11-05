@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Iterable
 from pathlib import Path
+from typing import BinaryIO
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -22,6 +23,7 @@ def create_attachment(
     filename: str,
     content: bytes,
     content_type: str | None,
+    commit: bool = True,
 ) -> Attachment:
     """写入附件文件；调用方负责时间线文案和最终返回。"""
     if len(content) / 1024 / 1024 > settings.max_upload_mb:
@@ -43,6 +45,55 @@ def create_attachment(
         storage_key=storage_key,
         content_type=content_type,
         size=len(content),
+    )
+    db.add(attachment)
+    try:
+        if commit:
+            db.commit()
+        else:
+            db.flush()
+    except Exception:
+        db.rollback()
+        storage.delete(storage_key)
+        raise
+    db.refresh(attachment)
+    return attachment
+
+
+def create_attachment_from_upload(
+    db: Session,
+    item: Item,
+    actor: User,
+    *,
+    filename: str,
+    content_type: str | None,
+    stream: BinaryIO,
+) -> Attachment:
+    """分块读取上传文件，避免大附件先完整进入进程内存。"""
+    safe_name = Path(filename or "").name or "attachment"
+    storage_key = attachment_key(item.id, Path(safe_name).suffix)
+    storage = get_storage()
+    limit = settings.max_upload_mb * 1024 * 1024
+
+    def chunks():
+        total = 0
+        while chunk := stream.read(1024 * 1024):
+            total += len(chunk)
+            if total > limit:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"文件超过 {settings.max_upload_mb}MB 限制",
+                )
+            yield chunk
+
+    size = storage.write_chunks(storage_key, chunks())
+    attachment = Attachment(
+        item_id=item.id,
+        uploader_id=actor.id,
+        filename=safe_name,
+        storage_key=storage_key,
+        content_type=content_type,
+        size=size,
     )
     db.add(attachment)
     try:
