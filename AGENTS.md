@@ -29,17 +29,23 @@ cd backend && uv run pytest && uv run ruff check .
 
 # 前端（localhost:9527，开发期 /api 已代理到后端）
 # 依赖必须用 package.json 里声明的 pnpm 版本装，本机全局 pnpm 10 装出来的依赖图是错的
+cd frontend
 npx -y pnpm@12.10.1 install
-cd frontend && pnpm dev
-cd frontend && pnpm typecheck && pnpm build:test && pnpm lint
+pnpm dev
+pnpm typecheck && pnpm build:test && pnpm lint
+pnpm test:e2e
 ```
 
 默认账号：`admin` / `admin123`。
 
 ## 交付前的浏览器检查
 
+> 本项目只有桌面 Web，没有移动端 App。下面的 390px 检查仅指桌面浏览器缩窄窗口后的响应式布局。
+
 登录 → 今日行动 → 台账（筛选/批量/导出）→ 看板拖拽 → 问答 → 周报 → 项目 → 设置三段 → 详情 → 404，
 控制台 **0 error、0 warning**；再用 390px 窄屏确认没有横向滚动、侧栏变抽屉。
+其中登录、台账和项目主流程由 `frontend/tests/e2e/` 的 Playwright 用例覆盖；
+默认使用 mock API，不会改动本地数据库。
 
 ## 文档
 

@@ -352,6 +352,9 @@ UnoCSS 约定：
 - 页面加载、直接 URL 和页面级接口按 `sys_user_role → sys_role_menu → sys_menu` 判断；
   按钮级接口按 `sys_menu.perms` 判断。没有管理员账号或内置角色直通，
   所有权限只来自用户角色与角色菜单关系。
+- 角色权限分配树只返回操作者可授予的菜单及父链；保存时仍要在后端复核，不能只靠前端隐藏。
+- 菜单“父子联动”开启时，勾选父节点会级联到全部子节点；已有独立勾选的授权必须按独立模式回显，
+  避免打开弹窗后保存时扩大权限。
 - 记录、工时、统计、提醒等业务查询统一通过 `core/data_scope.py` 应用角色数据范围，
   不能只做菜单鉴权而漏掉数据范围。
 - 查询参数写成 `Annotated[int | None, Query(description="...")]`，中文说明会进 `/docs`。
@@ -480,12 +483,16 @@ cd backend && uv run pytest && uv run ruff check .
 
 # 前端（依赖先按项目声明的 pnpm 版本装好）
 cd frontend && pnpm typecheck && pnpm build:test && pnpm lint
+cd frontend && pnpm test:e2e
 
 # 页面模板顶层不能有注释（会编译成 Fragment，切页整片空白）
 cd frontend && rg -U -n '<template>\s*\n\s*<!--' src/views && echo "↑ 顶层注释会让页面切换后白屏" || echo "OK：页面模板顶层没有注释"
 ```
 
 再在浏览器里过一遍（前端 `pnpm dev` 起在 9527，后端 `uvicorn app.main:app --port 18080`）：
+
+E2E 默认通过 `page.route` mock `/proxy-default/**`，不依赖后端或数据库；
+真实后端冒烟单独运行 `pnpm test:e2e:real`，只做登录和台账打开，不修改业务数据。
 
 1. 登录 → 今日行动 → 台账（筛选 / 批量 / 导出）→ 看板拖拽 → 问答 → 周报 → 项目 →
    资料库 / 导入任务 → 系统管理 → 详情 → 404。切页要从导航栏一路点过去，

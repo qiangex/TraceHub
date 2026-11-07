@@ -5,7 +5,7 @@ import { formatDate } from '@/utils/common';
 import { KIND_META, reminderSignal } from './workbench-meta';
 
 defineOptions({
-  name: 'ActionQueueItem'
+  name: 'ActionQueueItem',
 });
 
 const props = defineProps<{
@@ -23,6 +23,9 @@ const typeLabel = computed(() => labelOf(ITEM_TYPES, item.value.type));
 const typeColor = computed(() => colorOf(ITEM_TYPES, item.value.type));
 const priorityLabel = computed(() => labelOf(PRIORITIES, item.value.priority));
 const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
+const dueLabel = computed(() =>
+  item.value.due_date ? formatDate(item.value.due_date) : '未设截止',
+);
 </script>
 
 <template>
@@ -35,11 +38,15 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
           <SvgIcon :icon="kind.icon" />
           {{ signal }}
         </span>
-        <span class="queue-item__code">{{ item.code }}</span>
         <span class="queue-item__type" :style="{ '--type-color': typeColor }">{{ typeLabel }}</span>
         <span class="queue-item__priority" :style="{ '--priority-color': priorityColor }">
           <i />
-          {{ priorityLabel }}优先级
+          {{ priorityLabel }}
+        </span>
+        <span class="queue-item__code">{{ item.code }}</span>
+        <span class="queue-item__due">
+          <SvgIcon icon="mdi:calendar-blank-outline" />
+          {{ dueLabel }}
         </span>
       </div>
 
@@ -62,12 +69,8 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
     </div>
 
     <div class="queue-item__side">
-      <span class="queue-item__due">
-        <SvgIcon icon="mdi:calendar-blank-outline" />
-        {{ item.due_date ? formatDate(item.due_date) : '未设截止' }}
-      </span>
-      <NButton size="tiny" secondary @click="emit('open', item)">
-        打开记录
+      <NButton size="small" secondary @click="emit('open', item)">
+        查看
         <template #icon><SvgIcon icon="mdi:arrow-right" /></template>
       </NButton>
     </div>
@@ -85,7 +88,7 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   gap: 14px;
   overflow: hidden;
   border-bottom: 1px solid var(--th-line);
-  padding: 13px 16px 13px 19px;
+  padding: 14px 16px 14px 19px;
   transition: background-color 0.16s ease;
 }
 
@@ -111,7 +114,7 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
 
 .queue-item__rail {
   position: absolute;
-  inset: 14px auto 14px 0;
+  inset: 15px auto 15px 0;
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--queue-accent);
@@ -126,27 +129,25 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px 8px;
 }
 
 .queue-item__signal {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border-radius: 999px;
-  padding: 1px 7px;
   color: var(--queue-accent);
-  background: color-mix(in srgb, var(--queue-accent) 8%, transparent);
   font-size: 11px;
-  line-height: 19px;
+  line-height: 18px;
   font-weight: 650;
 }
 
 .queue-item__signal svg {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .queue-item__code {
+  margin-left: 1px;
   color: var(--th-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
@@ -155,11 +156,11 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
 
 .queue-item__type {
   border-radius: 4px;
-  padding: 0 5px;
+  padding: 1px 5px;
   color: var(--type-color);
   background: color-mix(in srgb, var(--type-color) 8%, transparent);
   font-size: 11px;
-  line-height: 19px;
+  line-height: 16px;
 }
 
 .queue-item__priority {
@@ -179,11 +180,11 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
 
 .queue-item__title {
   overflow: hidden;
-  margin: 5px 0 4px;
+  margin: 5px 0 5px;
   color: var(--th-ink);
-  font-size: 14px;
-  line-height: 22px;
-  font-weight: 600;
+  font-size: 14.5px;
+  line-height: 21px;
+  font-weight: 620;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -192,9 +193,9 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 13px;
+  gap: 5px 12px;
   color: var(--th-muted);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .queue-item__meta span {
@@ -212,13 +213,12 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
 .queue-item__side {
   display: flex;
   flex: none;
-  flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
 }
 
 .queue-item__due {
   display: inline-flex;
+  margin-left: auto;
   align-items: center;
   gap: 3px;
   color: var(--th-muted);
@@ -250,10 +250,13 @@ const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
 
   .queue-item__side {
     width: 100%;
-    flex-direction: row;
     align-items: center;
     justify-content: space-between;
     padding-left: 2px;
+  }
+
+  .queue-item__side .n-button {
+    width: 100%;
   }
 }
 </style>

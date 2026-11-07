@@ -11,11 +11,15 @@ from app.core.data_scope import DataScope, apply_user_scope, can_access_user, re
 from app.core.permissions import (
     PROTECTED_ADMIN_ROLE_KEY,
     PROTECTED_ADMIN_USERNAME,
+    collect_menu_access,
+    collect_permissions,
     ensure_can_assign_role,
     ensure_can_configure_role,
+    ensure_can_manage_role_permissions,
     is_protected_admin_user,
+    menu_route_key,
 )
-from app.models import Dept, Menu, Role, User, user_roles
+from app.models import Dept, Menu, MenuType, Role, User, user_roles
 from app.schemas.menu import MenuNode
 from app.schemas.role import (
     RoleBrief,
@@ -54,9 +58,42 @@ def list_role_options(db: Session) -> list[RoleBrief]:
     return [RoleBrief.model_validate(role) for role in roles]
 
 
-def list_role_menu_options(db: Session) -> list[MenuNode]:
-    """角色权限分配专用的菜单树，不要求额外的菜单管理查看权限。"""
-    return menu_service.build_tree(db)
+def list_role_menu_options(db: Session, actor: User) -> list[MenuNode]:
+    """角色权限分配专用的菜单树，只返回操作者可授予的菜单及父链。"""
+    if is_protected_admin_user(actor):
+        return menu_service.build_tree(db)
+
+    permissions = set(collect_permissions(db, actor))
+    if "*" in permissions:
+        return menu_service.build_tree(db)
+
+    routes = {access.route_key for access in collect_menu_access(db, actor)}
+    menus = list(db.execute(select(Menu).order_by(Menu.order_num, Menu.id)).scalars())
+    by_id = {menu.id: menu for menu in menus}
+    grantable_ids = {
+        menu.id for menu in menus if _is_menu_grantable(menu, permissions, routes)
+    }
+
+    included_ids = set(grantable_ids)
+    for menu_id in grantable_ids:
+        parent_id = by_id[menu_id].parent_id
+        while parent_id is not None:
+            included_ids.add(parent_id)
+            parent = by_id.get(parent_id)
+            parent_id = parent.parent_id if parent else None
+
+    return menu_service.build_tree_from_menus(
+        [menu for menu in menus if menu.id in included_ids]
+    )
+
+
+def _is_menu_grantable(menu: Menu, permissions: set[str], routes: set[str]) -> bool:
+    if menu.perms and menu.perms not in permissions:
+        return False
+    if menu.menu_type == MenuType.BUTTON:
+        return True
+    route_key = menu_route_key(menu)
+    return not route_key or route_key in routes
 
 
 def get_role(db: Session, role_id: int) -> Role:
@@ -132,6 +169,7 @@ def assign_role_permissions(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="系统管理员角色权限由系统维护，不能修改",
         )
+    ensure_can_manage_role_permissions(db, actor, role)
     menus = _load_menus(db, payload.menu_ids)
     depts = _load_depts(db, payload.dept_ids)
     ensure_can_configure_role(

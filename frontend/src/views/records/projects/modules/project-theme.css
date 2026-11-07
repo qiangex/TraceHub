@@ -1,39 +1,23 @@
 /**
  * 项目管理页自己的配色。
- * 令牌挂在页面根节点的 .th-page 上，只在页面内部继承生效，不往全局令牌表里加；
- * 只有"内容区底色"那种全站一致的东西才写进 theme/settings.ts。
+ * 令牌挂在页面根节点上，只在页面内部继承生效，不往全局令牌表里加。
  */
-.th-page {
-  /* 总览面板：浅色模式是一块淡蓝渐变的白面，比卡片更亮、更蓝一点，当视觉锚点 */
-  --th-page-hero-bg: linear-gradient(120deg, #e2ecff 0%, #f2f7ff 52%, #ffffff 100%);
-  --th-page-hero-border: rgb(37 99 235 / 0.12);
-  --th-page-hero-glow: rgb(37 99 235 / 0.16);
-  --th-page-hero-ink: #0f1b2d;
-  --th-page-hero-muted: #6b7c93;
-  --th-page-hero-track: rgb(15 27 45 / 0.07);
-  --th-page-hero-danger: #dc2626;
-  --th-page-hero-danger-bg: #fdeaea;
-  --th-page-hero-warn: #b45309;
-  --th-page-hero-warn-bg: #fdf1e0;
-
-  /* 卡片阴影：贴地一层 + 远处一层，比单层厚重干净 */
-  --th-page-shadow-card: 0 1px 2px rgb(15 27 45 / 0.04), 0 14px 30px -22px rgb(15 27 45 / 0.5);
-  --th-page-shadow-card-hover: 0 2px 6px rgb(15 27 45 / 0.06), 0 22px 42px -20px rgb(15 27 45 / 0.34);
+.th-projects {
+  --th-project-hero-bg: linear-gradient(118deg, #e3edff 0%, #f3f8ff 48%, #ffffff 100%);
+  --th-project-hero-border: rgb(37 99 235 / 0.12);
+  --th-project-hero-ink: #0f1b2d;
+  --th-project-hero-muted: #667892;
+  --th-project-dot: rgb(37 99 235 / 0.11);
+  --th-project-ring: rgb(37 99 235 / 0.14);
+  --th-project-shadow: 0 1px 2px rgb(15 27 45 / 0.035), 0 20px 45px -34px rgb(15 27 45 / 0.45);
 }
 
-.dark .th-page {
-  /* 深色画布已经很暗，面板改成"比画布亮一点"的深灰蓝，靠层次而不是靠更黑 */
-  --th-page-hero-bg: linear-gradient(120deg, #1a1f2b 0%, #1f2836 100%);
-  --th-page-hero-border: rgb(255 255 255 / 0.06);
-  --th-page-hero-glow: rgb(37 99 235 / 0.3);
-  --th-page-hero-ink: #eef3fa;
-  --th-page-hero-muted: rgb(200 214 232 / 0.6);
-  --th-page-hero-track: rgb(255 255 255 / 0.1);
-  --th-page-hero-danger: #fca5a5;
-  --th-page-hero-danger-bg: rgb(248 113 113 / 0.14);
-  --th-page-hero-warn: #fcd34d;
-  --th-page-hero-warn-bg: rgb(251 191 36 / 0.14);
-
-  --th-page-shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 30px -22px rgb(0 0 0 / 0.7);
-  --th-page-shadow-card-hover: 0 2px 6px rgb(0 0 0 / 0.45), 0 22px 42px -20px rgb(0 0 0 / 0.85);
+.dark .th-projects {
+  --th-project-hero-bg: linear-gradient(118deg, #18202c 0%, #1e2836 52%, #1c1c1c 100%);
+  --th-project-hero-border: rgb(255 255 255 / 0.07);
+  --th-project-hero-ink: #eef3fa;
+  --th-project-hero-muted: #a6b4c7;
+  --th-project-dot: rgb(147 197 253 / 0.09);
+  --th-project-ring: rgb(96 165 250 / 0.17);
+  --th-project-shadow: 0 1px 2px rgb(0 0 0 / 0.42), 0 20px 45px -34px rgb(0 0 0 / 0.8);
 }

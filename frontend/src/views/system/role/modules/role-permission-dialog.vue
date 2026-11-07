@@ -18,6 +18,7 @@ const visible = defineModel<boolean>('visible', { required: true });
 const submitting = ref(false);
 const detailLoading = ref(false);
 const detailReady = ref(false);
+const menuStrictAdjusted = ref(false);
 const permissionTab = ref<'menu' | 'data'>('menu');
 const menuCheckedKeys = ref<Array<string | number>>([]);
 const menuExpandedKeys = ref<Array<string | number>>([]);
@@ -66,10 +67,12 @@ watch(visible, async open => {
   if (!open) {
     detailLoading.value = false;
     detailReady.value = false;
+    menuStrictAdjusted.value = false;
     return;
   }
 
   permissionTab.value = 'menu';
+  menuStrictAdjusted.value = false;
   Object.assign(form, {
     data_scope: props.role?.data_scope ?? '1',
     menu_check_strictly: props.role?.menu_check_strictly ?? true,
@@ -99,9 +102,11 @@ watch(visible, async open => {
       return;
     }
 
+    const menuStrictConsistent = isCascadeConsistent(props.menuTree, detail.menu_ids);
+    menuStrictAdjusted.value = detail.menu_check_strictly && !menuStrictConsistent;
     Object.assign(form, {
       data_scope: detail.data_scope,
-      menu_check_strictly: detail.menu_check_strictly,
+      menu_check_strictly: detail.menu_check_strictly && menuStrictConsistent,
       dept_check_strictly: detail.dept_check_strictly
     });
     menuCheckedKeys.value = detail.menu_ids;
@@ -113,6 +118,22 @@ watch(visible, async open => {
     }
   }
 });
+
+function isCascadeConsistent(nodes: Api.Menu.Node[], checkedIds: Array<string | number>) {
+  const checked = new Set(checkedIds.map(String));
+
+  function visit(node: Api.Menu.Node): boolean {
+    if (checked.has(String(node.id))) {
+      const enabledChildren = node.children.filter(child => child.status === '0');
+      if (enabledChildren.some(child => !checked.has(String(child.id)))) {
+        return false;
+      }
+    }
+    return node.children.every(visit);
+  }
+
+  return nodes.every(visit);
+}
 
 function toMenuOptions(nodes: Api.Menu.Node[], parentDisabled = false): TreeOption[] {
   return nodes.map(node => {
@@ -179,6 +200,11 @@ function toggleAllMenuPermissions(checked: boolean) {
   menuCheckedKeys.value = checked ? [...menuAssignableKeys.value] : [];
 }
 
+function updateMenuStrictly(checked: boolean) {
+  form.menu_check_strictly = checked;
+  menuStrictAdjusted.value = false;
+}
+
 function toggleAllDepts(checked: boolean) {
   deptExpandedKeys.value = checked ? [...deptExpandableKeys.value] : [];
 }
@@ -229,9 +255,18 @@ async function save() {
             <NCheckbox :checked="menuAllChecked" @update:checked="toggleAllMenuPermissions">
               全选/全不选
             </NCheckbox>
-            <NCheckbox v-model:checked="form.menu_check_strictly">父子联动</NCheckbox>
+            <NCheckbox
+              :checked="form.menu_check_strictly"
+              @update:checked="updateMenuStrictly"
+            >
+              父子联动
+            </NCheckbox>
             <span class="text-12px text-muted">
-              勾选页面后，其下按钮权限会按父子联动规则同步；保存时会自动补齐上级目录。
+              {{
+                menuStrictAdjusted
+                  ? '该角色存在独立勾选的菜单，已切换为独立选择模式；保存后按当前勾选记录权限。'
+                  : '勾选页面后，其下按钮权限会按父子联动规则同步；关闭后菜单与按钮分别勾选。保存时会自动补齐上级目录。'
+              }}
             </span>
           </div>
           <p class="mb-8px mt-0 text-12px text-muted">
@@ -242,9 +277,8 @@ async function save() {
               v-model:checked-keys="menuCheckedKeys"
               v-model:expanded-keys="menuExpandedKeys"
               :data="menuOptions"
-              :check-strictly="!form.menu_check_strictly"
+              :cascade="form.menu_check_strictly"
               block-line
-              cascade
               checkable
               :selectable="false"
             />
@@ -282,9 +316,8 @@ async function save() {
                 v-model:checked-keys="deptCheckedKeys"
                 v-model:expanded-keys="deptExpandedKeys"
                 :data="deptOptions"
-                :check-strictly="!form.dept_check_strictly"
+                :cascade="form.dept_check_strictly"
                 block-line
-                cascade
                 checkable
                 :selectable="false"
               />

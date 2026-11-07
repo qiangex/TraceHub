@@ -3,18 +3,20 @@ import { computed, onMounted, ref } from 'vue';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { deleteProject, fetchProjectSummary, fetchProjects, updateProject } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
+import ProjectCard from './modules/project-card.vue';
+import ProjectCompactTable from './modules/project-compact-table.vue';
 import ProjectFormDialog from './modules/project-form-dialog.vue';
 import { RISK_META, openCount, riskOf } from './modules/project-metrics';
 import { projectStatusOf } from './modules/project-status';
-import ProjectTable from './modules/project-table.vue';
 
 type ProjectView = 'active' | 'archived' | 'all';
+type ProjectViewMode = 'cards' | 'table';
 
 /**
- * 项目管理：先看整体健康度，再按项目找到需要处理的记录。
+ * 项目管理：先看组合健康度，再按项目进入对应台账。
  *
- * 台账负责处理单条记录，这个页面负责项目组合分诊，所以主体使用紧凑项目表，
- * 未闭环、超期等数字可以直接带入已经筛好的台账。
+ * 项目卡片承担“分诊”职责，台账仍负责处理单条记录；风险、未闭环和状态构成
+ * 都围绕项目聚合，避免把项目管理页做成另一张记录表。
  */
 const metaStore = useMetaStore();
 const { loading, startLoading, endLoading } = useLoading();
@@ -25,9 +27,8 @@ const projects = ref<Api.Project.ListItem[]>([]);
 const editing = ref<Api.Project.ListItem | null>(null);
 
 const statusView = ref<ProjectView>('all');
+const viewMode = ref<ProjectViewMode>('cards');
 const keyword = ref('');
-const ownerId = ref<number | null>(null);
-const deptId = ref<number | null>(null);
 const attentionOnly = ref(false);
 
 const projectMap = computed(() => new Map(projects.value.map(project => [project.id, project])));
@@ -60,25 +61,18 @@ const archivedProjectCount = computed(
 
 const statusScoped = computed(() => summaries.value.filter(matchesStatus));
 
-const ownerOptions = computed(() => {
-  const owners = new Map<number, string>();
-
-  projects.value.forEach(project => {
-    if (project.owner) owners.set(project.owner.id, project.owner.display_name);
-  });
-
-  return [...owners].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
-});
-
-const deptOptions = computed(() => {
-  const depts = new Map<number, string>();
-
-  projects.value.forEach(project => {
-    if (project.dept_id && project.dept_name) depts.set(project.dept_id, project.dept_name);
-  });
-
-  return [...depts].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
-});
+const portfolio = computed(() =>
+  statusScoped.value.reduce(
+    (totals, summary) => ({
+      total: totals.total + summary.total,
+      open: totals.open + openCount(summary),
+      overdue: totals.overdue + summary.overdue,
+      stale: totals.stale + summary.stale,
+      attention: totals.attention + (needsAttention(summary) ? 1 : 0)
+    }),
+    { total: 0, open: 0, overdue: 0, stale: 0, attention: 0 }
+  )
+);
 
 /** 有麻烦的排前面，风险同级时看未闭环量；未归类沉到最后。 */
 function compare(a: Api.Project.Summary, b: Api.Project.Summary) {
@@ -97,8 +91,6 @@ const visible = computed(() => {
     .filter(summary => {
       const project = projectOf(summary);
 
-      if (ownerId.value !== null && project?.owner?.id !== ownerId.value) return false;
-      if (deptId.value !== null && (project?.dept_id ?? summary.dept_id) !== deptId.value) return false;
       if (attentionOnly.value && !needsAttention(summary)) return false;
 
       if (!term) return true;
@@ -110,11 +102,42 @@ const visible = computed(() => {
     .sort(compare);
 });
 
-const hasRefinements = computed(
-  () => Boolean(keyword.value.trim() || ownerId.value !== null || deptId.value !== null || attentionOnly.value)
-);
+const hasRefinements = computed(() => Boolean(keyword.value.trim() || attentionOnly.value));
 const canReset = computed(() => statusView.value !== 'all' || hasRefinements.value);
 const riskCount = computed(() => statusScoped.value.filter(needsAttention).length);
+
+const scopeLabel = computed(() => {
+  if (statusView.value === 'archived') return '已归档项目';
+  if (statusView.value === 'active') return '进行中项目';
+
+  return '全部项目';
+});
+
+const overviewTitle = computed(() => {
+  if (!summaries.value.length) return '建立第一个项目';
+  if (statusView.value === 'archived') return `${archivedProjectCount.value} 个项目已归档`;
+  if (statusView.value === 'active') return `${activeProjectCount.value} 个项目正在推进`;
+  if (activeProjectCount.value) return `${activeProjectCount.value} 个项目正在推进`;
+
+  return `${archivedProjectCount.value} 个项目已归档`;
+});
+
+const overviewDescription = computed(() => {
+  if (!summaries.value.length) {
+    return '项目是记录的归口。建好项目后，未闭环、超期和停滞情况会集中显示在这里。';
+  }
+
+  const facts = [`${portfolio.value.total} 条记录`, `${portfolio.value.open} 条未闭环`];
+
+  if (portfolio.value.overdue) facts.push(`${portfolio.value.overdue} 条超期`);
+  if (portfolio.value.stale) facts.push(`${portfolio.value.stale} 条长期停滞`);
+
+  const attention = portfolio.value.attention
+    ? `，其中 ${portfolio.value.attention} 个项目需要优先处理`
+    : '，当前没有明显的风险信号';
+
+  return `当前范围共 ${facts.join('，')}${attention}。`;
+});
 
 const emptyState = computed(() => {
   if (hasRefinements.value) {
@@ -226,8 +249,6 @@ function remove(summary: Api.Project.Summary) {
 function resetFilters() {
   statusView.value = 'all';
   keyword.value = '';
-  ownerId.value = null;
-  deptId.value = null;
   attentionOnly.value = false;
 }
 
@@ -235,84 +256,184 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="th-page flex flex-1 flex-col">
-    <section class="project-workbench card flex flex-1 flex-col">
-      <div class="project-topbar">
+  <div class="th-page th-projects flex min-h-0 flex-1 flex-col">
+    <PageHeader class="shrink-0">
+      <template #left>
         <NRadioGroup v-model:value="statusView" size="small">
-          <NRadioButton value="all">全部</NRadioButton>
+          <NRadioButton value="all">全部 {{ projects.length }}</NRadioButton>
           <NRadioButton value="active">进行中 {{ activeProjectCount }}</NRadioButton>
           <NRadioButton value="archived">已归档 {{ archivedProjectCount }}</NRadioButton>
         </NRadioGroup>
         <span class="text-12px text-muted">{{ visible.length }} 个项目</span>
-        <NButton class="project-topbar__action" type="primary" @click="openCreate">
-          <template #icon><SvgIcon icon="mdi:plus" /></template>
-          新建项目
-        </NButton>
-      </div>
+        <NTag v-if="portfolio.attention" size="small" type="error" :bordered="false">
+          {{ portfolio.attention }} 个需关注
+        </NTag>
+      </template>
+    </PageHeader>
 
-      <div v-if="summaries.length" class="project-toolbar">
-        <NInput
-          v-model:value="keyword"
-          class="project-toolbar__search"
-          size="small"
-          clearable
-          placeholder="搜索项目、描述、负责人或部门"
+    <NSpin
+      :show="loading"
+      class="flex min-h-0 flex-1 flex-col"
+      content-class="flex min-h-0 flex-1 flex-col"
+    >
+      <div class="flex min-h-0 flex-1 flex-col gap-3.5">
+        <section v-if="summaries.length" class="project-pulse card shrink-0">
+          <div class="project-pulse__copy">
+            <span class="project-pulse__eyebrow text-12px font-600 tracking-wide">
+              <SvgIcon icon="mdi:briefcase-variant-outline" />
+              项目组合 · {{ scopeLabel }}
+            </span>
+            <h1 class="text-26px leading-tight font-700 tracking-tight max-sm:text-24px">{{ overviewTitle }}</h1>
+            <p class="text-12px leading-relaxed">{{ overviewDescription }}</p>
+
+            <div class="project-pulse__signals">
+              <NTag v-if="portfolio.overdue" size="small" type="error" round :bordered="false">
+                <template #icon><SvgIcon icon="mdi:alert-circle-outline" /></template>
+                {{ portfolio.overdue }} 条超期
+              </NTag>
+              <NTag v-else-if="portfolio.total" size="small" type="success" round :bordered="false">
+                <template #icon><SvgIcon icon="mdi:check-circle-outline" /></template>
+                没有超期
+              </NTag>
+              <NTag v-if="portfolio.stale" size="small" type="warning" round :bordered="false">
+                <template #icon><SvgIcon icon="mdi:clock-alert-outline" /></template>
+                {{ portfolio.stale }} 条停滞
+              </NTag>
+              <NTag v-else-if="portfolio.total" size="small" type="success" round :bordered="false">
+                <template #icon><SvgIcon icon="mdi:check-circle-outline" /></template>
+                没有停滞
+              </NTag>
+            </div>
+          </div>
+
+          <div class="project-pulse__metrics" aria-label="项目组合统计">
+            <NStatistic
+              class="project-pulse__metric"
+              label="全部记录"
+              :value="portfolio.total"
+              tabular-nums
+            />
+            <NStatistic
+              class="project-pulse__metric"
+              label="未闭环"
+              :value="portfolio.open"
+              tabular-nums
+            />
+            <NStatistic
+              class="project-pulse__metric"
+              label="超期"
+              :value="portfolio.overdue"
+              tabular-nums
+            />
+            <NStatistic
+              class="project-pulse__metric"
+              label="停滞"
+              :value="portfolio.stale"
+              tabular-nums
+            />
+          </div>
+        </section>
+
+        <section
+          v-if="summaries.length"
+          class="flex flex-col gap-3"
+          :class="{ 'min-h-0 flex-1': viewMode === 'table' }"
         >
-          <template #prefix><SvgIcon icon="mdi:magnify" /></template>
-        </NInput>
+          <div class="card flex shrink-0 flex-wrap items-center gap-2.5 px-3.5 py-3 shadow-sm">
+            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 max-sm:w-full">
+              <NInput
+                v-model:value="keyword"
+                class="!w-320px"
+                size="small"
+                clearable
+                placeholder="搜索项目、描述、负责人或部门"
+              >
+                <template #prefix><SvgIcon icon="mdi:magnify" /></template>
+              </NInput>
 
-        <NSelect
-          v-model:value="ownerId"
-          class="project-toolbar__select"
-          size="small"
-          :options="ownerOptions"
-          placeholder="全部负责人"
-          clearable
-          filterable
-        />
-        <NSelect
-          v-model:value="deptId"
-          class="project-toolbar__select"
-          size="small"
-          :options="deptOptions"
-          placeholder="全部部门"
-          clearable
-          filterable
-        />
-        <NCheckbox v-model:checked="attentionOnly">
-          仅看风险
-          <span v-if="riskCount" class="ml-3px text-11px text-muted">{{ riskCount }}</span>
-        </NCheckbox>
-        <NButton size="small" secondary :disabled="!canReset" @click="resetFilters">
-          <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
-          重置
-        </NButton>
-      </div>
+              <NCheckbox v-model:checked="attentionOnly">
+                仅看风险
+                <span v-if="riskCount" class="ml-3px text-11px text-muted">{{ riskCount }}</span>
+              </NCheckbox>
 
-      <NSpin :show="loading" class="flex flex-1 flex-col">
-        <div v-if="visible.length" class="project-list">
-          <ProjectTable
+              <span class="inline-flex items-center gap-1 whitespace-nowrap text-12px text-muted max-sm:hidden">
+                <SvgIcon icon="mdi:sort-variant" />
+                风险优先
+              </span>
+              <NButton size="small" secondary :disabled="!canReset" @click="resetFilters">
+                <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
+                重置
+              </NButton>
+            </div>
+
+            <div class="ml-auto flex flex-wrap items-center gap-2.5 max-sm:ml-0 max-sm:w-full max-sm:justify-end">
+              <NRadioGroup v-model:value="viewMode" class="project-view-switch" size="small" aria-label="项目视图">
+                <NRadioButton value="cards">
+                  <span class="project-view-switch__label">
+                    <SvgIcon icon="mdi:view-grid-outline" />
+                    卡片
+                  </span>
+                </NRadioButton>
+                <NRadioButton value="table">
+                  <span class="project-view-switch__label">
+                    <SvgIcon icon="mdi:view-list-outline" />
+                    紧凑
+                  </span>
+                </NRadioButton>
+              </NRadioGroup>
+              <NButton type="primary" size="small" @click="openCreate">
+                <template #icon><SvgIcon icon="mdi:plus" /></template>
+                新建项目
+              </NButton>
+            </div>
+          </div>
+
+          <div v-if="visible.length && viewMode === 'cards'" class="project-grid">
+            <ProjectCard
+              v-for="summary in visible"
+              :key="summary.project_id || 'unassigned'"
+              :summary="summary"
+              :project="projectOf(summary)"
+              @edit="openEdit(summary)"
+              @toggle-status="toggleProjectStatus(summary)"
+              @remove="remove(summary)"
+            />
+          </div>
+
+          <ProjectCompactTable
+            v-else-if="visible.length"
             :summaries="visible"
             :projects="projects"
             @edit="openEdit"
             @toggle-status="toggleProjectStatus"
             @remove="remove"
           />
-        </div>
 
-        <div v-else-if="!loading" class="project-empty">
+          <div v-else class="project-empty card flex-1">
+            <span class="project-empty__icon">
+              <SvgIcon :icon="hasRefinements ? 'mdi:filter-remove-outline' : 'mdi:folder-plus-outline'" />
+            </span>
+            <div>
+              <h3 class="text-14px font-600">{{ emptyState.title }}</h3>
+              <p class="text-12px leading-18px">{{ emptyState.hint }}</p>
+            </div>
+            <NButton v-if="canReset" size="small" secondary @click="resetFilters">清除筛选</NButton>
+            <NButton v-else type="primary" @click="openCreate">新建第一个项目</NButton>
+          </div>
+        </section>
+
+        <section v-else-if="!loading" class="project-empty project-empty--first card">
           <span class="project-empty__icon">
-            <SvgIcon :icon="hasRefinements ? 'mdi:filter-remove-outline' : 'mdi:folder-plus-outline'" />
+            <SvgIcon icon="mdi:folder-plus-outline" />
           </span>
           <div>
-            <h3>{{ emptyState.title }}</h3>
-            <p>{{ emptyState.hint }}</p>
+            <h3 class="text-14px font-600">{{ emptyState.title }}</h3>
+            <p class="text-12px leading-18px">{{ emptyState.hint }}</p>
           </div>
-          <NButton v-if="canReset" size="small" secondary @click="resetFilters">清除筛选</NButton>
-          <NButton v-else type="primary" @click="openCreate">新建第一个项目</NButton>
-        </div>
-      </NSpin>
-    </section>
+          <NButton type="primary" @click="openCreate">新建第一个项目</NButton>
+        </section>
+      </div>
+    </NSpin>
 
     <ProjectFormDialog v-model:visible="formVisible" :project="editing" @saved="handleSaved" />
   </div>
@@ -321,47 +442,131 @@ onMounted(load);
 <style src="./modules/project-theme.css"></style>
 
 <style scoped>
-.project-workbench {
+.project-view-switch {
+  flex: none;
+}
+
+.project-view-switch__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.project-pulse {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 0.68fr);
+  align-items: center;
+  gap: 24px;
   overflow: hidden;
+  padding: 17px 20px;
+  border-color: var(--th-project-hero-border);
+  background: var(--th-project-hero-bg);
+  box-shadow: var(--th-project-shadow);
 }
 
-.project-topbar {
+.project-pulse::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(var(--th-project-dot) 0.8px, transparent 0.8px);
+  background-size: 16px 16px;
+  content: '';
+  mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.72), transparent 56%);
+}
+
+.project-pulse::after {
+  position: absolute;
+  top: -140px;
+  right: -110px;
+  width: 310px;
+  height: 310px;
+  border: 1px solid var(--th-project-ring);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 44px color-mix(in srgb, var(--th-project-ring) 42%, transparent),
+    0 0 0 92px color-mix(in srgb, var(--th-project-ring) 20%, transparent);
+  content: '';
+  pointer-events: none;
+}
+
+.project-pulse__copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.project-pulse__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--th-project-hero-muted);
+}
+
+.project-pulse__eyebrow :deep(.svg-icon) {
+  color: rgb(var(--primary-color));
+  font-size: 14px;
+}
+
+.project-pulse h1 {
+  margin: 7px 0 5px;
+  color: var(--th-project-hero-ink);
+}
+
+.project-pulse p {
+  max-width: 650px;
+  margin: 0;
+  color: var(--th-project-hero-muted);
+}
+
+.project-pulse__signals {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 9px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--th-line);
+  gap: 6px;
+  margin-top: 9px;
 }
 
-.project-topbar__action {
-  margin-inline-start: auto;
+.project-pulse__metrics {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: center;
+  border-left: 1px solid var(--th-project-hero-border);
+  padding-left: 20px;
 }
 
-.project-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 9px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--th-line);
+.project-pulse__metric {
+  min-width: 0;
+  border-left: 1px solid var(--th-project-hero-border);
+  padding: 0 12px;
 }
 
-.project-toolbar__search {
-  width: min(360px, 100%);
+.project-pulse__metric:first-child {
+  border-left: 0;
+  padding-left: 0;
 }
 
-.project-toolbar__select {
-  width: 150px;
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
 }
 
 .project-empty {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 14px;
   min-height: 150px;
   padding: 28px;
+}
+
+.project-empty--first {
+  min-height: 280px;
 }
 
 .project-empty__icon {
@@ -380,34 +585,34 @@ onMounted(load);
 .project-empty h3 {
   margin: 0;
   color: var(--th-ink);
-  font-size: 14px;
-  font-weight: 650;
 }
 
 .project-empty p {
   margin: 3px 0 0;
   color: var(--th-muted);
-  font-size: 12px;
-  line-height: 18px;
 }
 
-.project-empty .n-button {
+.project-empty > .n-button {
   margin-inline-start: auto;
 }
 
+@media (max-width: 980px) {
+  .project-pulse {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .project-pulse__metrics {
+    border-top: 1px solid var(--th-project-hero-border);
+    border-left: 0;
+    padding-top: 13px;
+    padding-left: 0;
+  }
+}
+
 @media (max-width: 760px) {
-  .project-topbar__action {
-    width: 100%;
-    margin-inline-start: 0;
-  }
-
-  .project-toolbar {
-    align-items: stretch;
-  }
-
-  .project-toolbar__search,
-  .project-toolbar__select {
-    width: 100%;
+  .project-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .project-empty {
@@ -417,8 +622,26 @@ onMounted(load);
     padding: 22px;
   }
 
-  .project-empty .n-button {
+  .project-empty > .n-button {
     margin-inline-start: 56px;
+  }
+}
+
+@media (max-width: 520px) {
+  .project-pulse {
+    padding: 15px 14px;
+  }
+
+  .project-pulse__metric {
+    padding: 0 8px;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-pulse::before,
+  .project-pulse::after {
+    display: none;
   }
 }
 </style>

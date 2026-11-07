@@ -5,7 +5,7 @@ import { QUEUE_FILTERS } from './workbench-meta';
 import type { QueueFilter, QueueKind } from './workbench-meta';
 
 defineOptions({
-  name: 'ActionQueue'
+  name: 'ActionQueue',
 });
 
 const props = defineProps<{
@@ -21,11 +21,28 @@ const emit = defineEmits<{
 }>();
 
 const filteredItems = computed(() =>
-  activeKind.value === 'all' ? props.items : props.items.filter(entry => entry.kind === activeKind.value)
+  activeKind.value === 'all'
+    ? props.items
+    : props.items.filter((entry) => entry.kind === activeKind.value),
+);
+const queueHint = computed(() => {
+  if (!props.summary.total) return '今天没有需要优先处理的记录';
+
+  const count = activeKind.value === 'all' ? props.summary.total : props.summary[activeKind.value];
+
+  return `${count} 条记录 · 按风险排序`;
+});
+const emptyTitle = computed(() =>
+  props.summary.total ? '这个分类下暂时没有记录' : '今天的队列清空了',
+);
+const emptyHint = computed(() =>
+  props.summary.total
+    ? '换个分类看看，或打开台账自行检索。'
+    : '没有超期、今日到期或长期停滞的记录。可以补一条进展，或从项目风险里找下一步。',
 );
 const allRecordsLink = computed(() => ({
   name: 'records_ledger',
-  query: { status: ['pending', 'in_progress', 'on_hold'] }
+  query: { status: ['pending', 'in_progress', 'on_hold'] },
 }));
 
 function countOf(filter: QueueFilter): number {
@@ -39,8 +56,11 @@ function countOf(filter: QueueFilter): number {
   <section id="workbench-queue" class="action-queue card">
     <header class="action-queue__head">
       <div class="action-queue__heading">
-        <span class="action-queue__icon"><SvgIcon icon="mdi:source-branch" /></span>
-        <h2>行动队列</h2>
+        <span class="action-queue__icon"><SvgIcon icon="mdi:playlist-check" /></span>
+        <div>
+          <h2>行动队列</h2>
+          <p>{{ queueHint }}</p>
+        </div>
       </div>
       <RouterLink class="action-queue__ledger" :to="allRecordsLink">
         打开台账
@@ -70,19 +90,38 @@ function countOf(filter: QueueFilter): number {
           v-for="entry in filteredItems"
           :key="`${entry.kind}-${entry.item.id}`"
           :entry="entry"
-          @open="item => emit('open', item)"
+          @open="(item) => emit('open', item)"
         />
       </div>
 
       <div v-else class="action-queue__empty">
-        <SvgIcon :icon="summary.total ? 'mdi:filter-remove-outline' : 'mdi:check-circle-outline'" />
-        <span>{{ summary.total ? '当前筛选下没有记录' : '当前没有需要优先处理的记录' }}</span>
-        <NButton v-if="summary.total && activeKind !== 'all'" size="tiny" secondary @click="activeKind = 'all'">
-          查看全部关注
-        </NButton>
-        <RouterLink v-else-if="!summary.total" class="action-queue__empty-link" :to="allRecordsLink">
-          去台账查看
-        </RouterLink>
+        <span class="action-queue__empty-icon">
+          <SvgIcon
+            :icon="summary.total ? 'mdi:filter-remove-outline' : 'mdi:check-decagram-outline'"
+          />
+        </span>
+        <div class="action-queue__empty-copy">
+          <strong>{{ emptyTitle }}</strong>
+          <p>{{ emptyHint }}</p>
+        </div>
+        <div class="action-queue__empty-actions">
+          <NButton
+            v-if="summary.total && activeKind !== 'all'"
+            size="small"
+            secondary
+            @click="activeKind = 'all'"
+          >
+            查看全部
+          </NButton>
+          <template v-else-if="!summary.total">
+            <RouterLink class="action-queue__empty-link is-primary" :to="allRecordsLink">
+              打开台账
+            </RouterLink>
+            <RouterLink class="action-queue__empty-link" :to="{ name: 'records_projects' }">
+              看看项目
+            </RouterLink>
+          </template>
+        </div>
       </div>
     </NSpin>
   </section>
@@ -92,6 +131,7 @@ function countOf(filter: QueueFilter): number {
 .action-queue {
   scroll-margin-top: 72px;
   overflow: hidden;
+  box-shadow: var(--th-wb-card-shadow);
 }
 
 .action-queue__head {
@@ -99,7 +139,12 @@ function countOf(filter: QueueFilter): number {
   align-items: center;
   gap: 12px;
   border-bottom: 1px solid var(--th-line);
-  padding: 15px 16px;
+  padding: 15px 18px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--th-sunken) 34%, transparent),
+    transparent
+  );
 }
 
 .action-queue__heading {
@@ -112,8 +157,8 @@ function countOf(filter: QueueFilter): number {
 
 .action-queue__icon {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   flex: none;
   place-items: center;
   border: 1px solid var(--th-wb-accent-line);
@@ -126,8 +171,16 @@ function countOf(filter: QueueFilter): number {
 .action-queue__heading h2 {
   margin: 0;
   color: var(--th-ink);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 680;
+  line-height: 20px;
+}
+
+.action-queue__heading p {
+  margin: 1px 0 0;
+  color: var(--th-muted);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .action-queue__ledger {
@@ -146,10 +199,10 @@ function countOf(filter: QueueFilter): number {
 
 .action-queue__tabs {
   display: flex;
-  gap: 4px;
+  gap: 5px;
   overflow-x: auto;
   border-bottom: 1px solid var(--th-line);
-  padding: 9px 12px;
+  padding: 9px 14px;
   scrollbar-width: none;
 }
 
@@ -163,8 +216,8 @@ function countOf(filter: QueueFilter): number {
   align-items: center;
   gap: 4px;
   border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 5px 8px;
+  border-radius: 8px;
+  padding: 6px 9px;
   color: var(--th-muted);
   background: transparent;
   font-size: 12px;
@@ -181,9 +234,10 @@ function countOf(filter: QueueFilter): number {
 }
 
 .action-queue__tabs button.is-active {
-  border-color: var(--th-wb-accent-line);
+  border-color: color-mix(in srgb, rgb(var(--primary-color)) 22%, var(--th-wb-accent-line));
   color: rgb(var(--primary-color));
   background: var(--th-wb-accent-soft);
+  font-weight: 620;
 }
 
 .action-queue__tabs button svg {
@@ -204,7 +258,7 @@ function countOf(filter: QueueFilter): number {
 }
 
 .action-queue__list {
-  max-height: min(520px, calc(100vh - 430px));
+  max-height: min(600px, calc(100vh - 370px));
   overflow-y: auto;
   scrollbar-color: var(--th-line-strong) transparent;
   scrollbar-width: thin;
@@ -212,30 +266,79 @@ function countOf(filter: QueueFilter): number {
 
 .action-queue__empty {
   display: flex;
-  min-height: 118px;
+  min-height: 240px;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 11px;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.action-queue__empty-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border: 1px solid var(--th-wb-accent-line);
+  border-radius: 16px;
+  color: rgb(var(--primary-color));
+  background: var(--th-wb-accent-soft);
+  font-size: 25px;
+}
+
+.action-queue__empty-copy strong {
+  display: block;
+  color: var(--th-ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.action-queue__empty-copy p {
+  max-width: 390px;
+  margin: 4px 0 0;
+  color: var(--th-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.action-queue__empty-actions {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 20px 16px;
-  color: var(--th-muted);
-  font-size: 12px;
-}
-
-.action-queue__empty > svg {
-  flex: none;
-  font-size: 18px;
-}
-
-.action-queue__empty .n-button,
-.action-queue__empty-link {
-  margin-inline-start: auto;
+  gap: 8px;
 }
 
 .action-queue__empty-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--th-line);
+  border-radius: 6px;
+  padding: 5px 11px;
   color: rgb(var(--primary-color));
   font-size: 12px;
   text-decoration: none;
+  transition:
+    color 0.16s ease,
+    border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.action-queue__empty-link:hover {
+  border-color: var(--th-line-strong);
+  background: var(--th-sunken);
+}
+
+.action-queue__empty-link.is-primary {
+  border-color: transparent;
+  color: rgb(var(--primary-color-50));
+  background: rgb(var(--primary-color));
+}
+
+.action-queue__empty-link.is-primary:hover {
+  filter: brightness(0.94);
 }
 
 @media (max-width: 760px) {
@@ -251,9 +354,9 @@ function countOf(filter: QueueFilter): number {
     max-height: none;
   }
 
-  .action-queue__empty .n-button,
-  .action-queue__empty-link {
-    margin-inline-start: 0;
+  .action-queue__empty {
+    min-height: 220px;
+    padding: 28px 18px;
   }
 }
 </style>

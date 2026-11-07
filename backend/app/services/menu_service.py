@@ -54,6 +54,16 @@ def build_tree(
     menu_status: str | None = None,
 ) -> list[MenuNode]:
     all_menus = list(db.execute(select(Menu).order_by(Menu.order_num, Menu.id)).scalars())
+    return build_tree_from_menus(all_menus, keyword, menu_status)
+
+
+def build_tree_from_menus(
+    all_menus: list[Menu],
+    keyword: str | None = None,
+    menu_status: str | None = None,
+) -> list[MenuNode]:
+    """用已加载的菜单构建树，供需要先按权限裁剪的场景复用。"""
+    all_menus = sorted(all_menus, key=lambda menu: (menu.order_num, menu.id))
     by_id = {menu.id: menu for menu in all_menus}
     matched_ids: set[int] | None = None
     if keyword or menu_status in {"0", "1"}:

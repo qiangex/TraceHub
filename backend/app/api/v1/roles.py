@@ -44,9 +44,9 @@ def role_options(
 @router.get("/menu-options", response_model=list[MenuNode], summary="角色权限分配菜单树")
 def role_menu_options(
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_permission("system:role:assign", "sys_role"))],
+    actor: Annotated[User, Depends(require_menu_permission("system:role:assign", "sys_role"))],
 ) -> list[MenuNode]:
-    return role_service.list_role_menu_options(db)
+    return role_service.list_role_menu_options(db, actor)
 
 
 @router.get("/{role_id}", response_model=RoleDetail, summary="角色详情")

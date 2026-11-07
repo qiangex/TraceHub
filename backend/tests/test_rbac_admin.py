@@ -74,6 +74,16 @@ def _assign_permissions(client, headers, role_id: int, menu_ids: list[int], **ov
     return client.put(f"/api/v1/roles/{role_id}/permissions", json=payload, headers=headers)
 
 
+def _menu_option_ids(nodes: list[dict]) -> set[int]:
+    result: set[int] = set()
+    stack = list(nodes)
+    while stack:
+        node = stack.pop()
+        result.add(node["id"])
+        stack.extend(node["children"])
+    return result
+
+
 def test_dept_tree_cycle_and_delete_guards(client, auth_headers):
     root = _create_dept(client, auth_headers, "研发中心")
     child = _create_dept(client, auth_headers, "平台组", root["id"])
@@ -1255,6 +1265,108 @@ def test_role_assign_permission_is_independent_from_role_edit(client, auth_heade
         headers=headers,
     )
     assert edited.status_code == 403
+
+
+def test_role_menu_options_are_filtered_by_operator_grant_scope(
+    client,
+    auth_headers,
+    db_session,
+):
+    system_directory = db_session.execute(
+        select(Menu).where(Menu.path == "/system", Menu.menu_type == "M")
+    ).scalar_one()
+    role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
+    assign_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:role:assign")
+    ).scalar_one()
+    role_menu.parent_id = system_directory.id
+    user_menu.parent_id = system_directory.id
+    assign_button.parent_id = role_menu.id
+    db_session.commit()
+
+    operator_role = _create_role(
+        client,
+        auth_headers,
+        "limited_menu_options",
+        [role_menu.id, assign_button.id],
+    )
+    _create_user(client, auth_headers, "limited-menu-options", [operator_role["id"]])
+    headers = _login(client, "limited-menu-options")
+
+    response = client.get("/api/v1/roles/menu-options", headers=headers)
+    assert response.status_code == 200, response.text
+    assert _menu_option_ids(response.json()) == {
+        system_directory.id,
+        role_menu.id,
+        assign_button.id,
+    }
+
+
+def test_admin_role_menu_options_include_full_tree(client, auth_headers, db_session):
+    expected_ids = set(db_session.execute(select(Menu.id)).scalars())
+
+    response = client.get("/api/v1/roles/menu-options", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert _menu_option_ids(response.json()) == expected_ids
+
+
+def test_limited_assigner_cannot_edit_higher_role_menu_permissions(
+    client,
+    auth_headers,
+    db_session,
+):
+    role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
+    assign_button = db_session.execute(
+        select(Menu).where(Menu.perms == "system:role:assign")
+    ).scalar_one()
+    ledger_menu = db_session.execute(
+        select(Menu).where(Menu.route_name == "records_ledger")
+    ).scalar_one()
+    item_add_button = db_session.execute(
+        select(Menu).where(Menu.perms == "ledger:item:add")
+    ).scalar_one()
+
+    operator_role = _create_role(
+        client,
+        auth_headers,
+        "limited_menu_editor",
+        [role_menu.id, assign_button.id],
+    )
+    _create_user(client, auth_headers, "limited-menu-editor", [operator_role["id"]])
+    headers = _login(client, "limited-menu-editor")
+
+    higher_page_role = _create_role(client, auth_headers, "higher_page_role", [ledger_menu.id])
+    denied_page = _assign_permissions(
+        client,
+        headers,
+        higher_page_role["id"],
+        [role_menu.id],
+    )
+    assert denied_page.status_code == 403
+    assert denied_page.json()["detail"] == "不能授予超出自身页面权限的角色"
+
+    higher_button_role = _create_role(
+        client,
+        auth_headers,
+        "higher_button_role",
+        [ledger_menu.id, item_add_button.id],
+    )
+    denied_button = _assign_permissions(
+        client,
+        headers,
+        higher_button_role["id"],
+        [role_menu.id],
+    )
+    assert denied_button.status_code == 403
+    assert denied_button.json()["detail"] == "不能授予超出自身权限的角色"
+
+    unchanged = client.get(
+        f"/api/v1/roles/{higher_button_role['id']}",
+        headers=auth_headers,
+    )
+    assert unchanged.status_code == 200
+    assert item_add_button.id in unchanged.json()["menu_ids"]
 
 
 def test_user_editor_cannot_assign_roles_without_member_permission(

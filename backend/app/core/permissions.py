@@ -125,12 +125,12 @@ def collect_role_permissions(role: Role) -> set[str]:
 
 def collect_menu_access(db: Session, user: User) -> list[MenuAccess]:
     """汇总当前用户可访问的菜单及其展示配置。"""
-    menus = [menu for menu in _enabled_menus(db, user) if _menu_route_key(menu)]
+    menus = [menu for menu in _enabled_menus(db, user) if menu_route_key(menu)]
     menus.sort(key=lambda menu: (menu.order_num, menu.id))
 
     return [
         MenuAccess(
-            route_key=_menu_route_key(menu) or "",
+            route_key=menu_route_key(menu) or "",
             menu_type=menu.menu_type,
             menu_name=menu.menu_name,
             order_num=menu.order_num,
@@ -144,7 +144,7 @@ def collect_menu_access(db: Session, user: User) -> list[MenuAccess]:
     ]
 
 
-def _menu_route_key(menu: Menu) -> str | None:
+def menu_route_key(menu: Menu) -> str | None:
     """返回菜单对应的静态路由键；目录用路径推导，便于同步目录名称和图标。"""
     if menu.route_name:
         return menu.route_name
@@ -190,6 +190,15 @@ def ensure_can_assign_role(db: Session, actor: User, role: Role) -> None:
         {dept.id for dept in role.depts},
         role.dept_check_strictly,
     )
+
+
+def ensure_can_manage_role_permissions(db: Session, actor: User, role: Role) -> None:
+    """校验操作者能支配角色现有的菜单权限，避免编辑时静默缩小或扩大授权。"""
+    if is_protected_admin_user(actor):
+        return
+    _ensure_role_key_assignable(actor, role.role_key)
+    _ensure_permissions_assignable(db, actor, collect_role_permissions(role))
+    _ensure_menu_access_assignable(db, actor, role.menus)
 
 
 def ensure_can_configure_role(
@@ -241,7 +250,7 @@ def _ensure_menu_access_assignable(db: Session, actor: User, menus: list[Menu]) 
         route_key
         for menu in menus
         if menu.menu_type != MenuType.BUTTON
-        if (route_key := _menu_route_key(menu))
+        if (route_key := menu_route_key(menu))
     }
     if not requested_routes.issubset(actor_routes):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能授予超出自身页面权限的角色")

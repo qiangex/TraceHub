@@ -27,10 +27,12 @@ npx -y pnpm@12.10.1 install   # 必须用 package.json 里声明的 pnpm 版本
 ## 提交前必须跑
 
 ```bash
-pnpm typecheck && pnpm build:test && pnpm lint
+pnpm typecheck && pnpm build:test && pnpm lint && pnpm test:e2e
 ```
 
 再按根目录 AGENTS.md 的浏览器清单实测一遍，控制台要 0 error、0 warning。
+`test:e2e` 默认使用 mock API；需要验证真实后端时先启动 `make db && make api`，
+再运行 `pnpm test:e2e:real`。
 
 ## 提交信息
 

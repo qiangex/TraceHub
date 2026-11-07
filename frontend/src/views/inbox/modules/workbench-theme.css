@@ -3,10 +3,10 @@
  * 令牌只挂在页面根节点上，不把单页观感写进全站主题。
  */
 .th-workbench {
-  --th-wb-hero-bg: linear-gradient(118deg, #e4edff 0%, #f4f8ff 48%, #ffffff 100%);
-  --th-wb-hero-border: rgb(37 99 235 / 0.12);
-  --th-wb-hero-ink: #0f1b2d;
-  --th-wb-hero-muted: #667892;
+  --th-wb-brief-bg: linear-gradient(116deg, #eaf2ff 0%, #f5f9ff 52%, #ffffff 100%);
+  --th-wb-brief-border: rgb(37 99 235 / 0.11);
+  --th-wb-ink: #0f1b2d;
+  --th-wb-muted: #667892;
   --th-wb-glow: rgb(37 99 235 / 0.12);
   --th-wb-dot: rgb(37 99 235 / 0.11);
   --th-wb-accent-soft: rgb(37 99 235 / 0.07);
@@ -16,10 +16,10 @@
 }
 
 .dark .th-workbench {
-  --th-wb-hero-bg: linear-gradient(118deg, #19202c 0%, #1e2836 54%, #1c1c1c 100%);
-  --th-wb-hero-border: rgb(255 255 255 / 0.07);
-  --th-wb-hero-ink: #eef3fa;
-  --th-wb-hero-muted: #a6b4c7;
+  --th-wb-brief-bg: linear-gradient(116deg, #19202c 0%, #1f2937 54%, #1c1c1c 100%);
+  --th-wb-brief-border: rgb(255 255 255 / 0.07);
+  --th-wb-ink: #eef3fa;
+  --th-wb-muted: #a6b4c7;
   --th-wb-glow: rgb(96 165 250 / 0.19);
   --th-wb-dot: rgb(147 197 253 / 0.09);
   --th-wb-accent-soft: rgb(96 165 250 / 0.1);
@@ -28,7 +28,7 @@
   --th-wb-card-shadow: 0 1px 2px rgb(0 0 0 / 0.36), 0 12px 30px -26px rgb(0 0 0 / 0.8);
 }
 
-.th-workbench .workbench-hero {
+.th-workbench .daily-brief {
   animation: workbench-rise 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
@@ -59,7 +59,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .th-workbench .workbench-hero,
+  .th-workbench .daily-brief,
   .th-workbench .action-queue,
   .th-workbench .project-radar,
   .th-workbench .workbench-links {

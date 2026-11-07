@@ -10,6 +10,11 @@ export function openCount(summary: Api.Project.Summary) {
   return summary.total - summary.done - summary.wont_do;
 }
 
+/** 已闭环包含完成与不做，和台账的“已结束”口径一致。 */
+export function closedCount(summary: Api.Project.Summary) {
+  return summary.done + summary.wont_do;
+}
+
 export interface StatusSlice {
   status: Api.Item.Status;
   label: string;
@@ -62,7 +67,7 @@ export const RISK_META: Record<
   idle: { label: '空项目', rank: 0 }
 };
 
-/** 未闭环占全部记录的比例，0–1。 */
-export function openRatio(summary: Api.Project.Summary) {
-  return summary.total ? openCount(summary) / summary.total : 0;
+/** 已结束占全部记录的比例，0–1。 */
+export function closedRatio(summary: Api.Project.Summary) {
+  return summary.total ? closedCount(summary) / summary.total : 0;
 }

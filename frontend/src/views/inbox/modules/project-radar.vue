@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { OPEN_STATUSES } from '@/constants/business';
-import { attentionProjects, openCount } from './workbench-meta';
+import { attentionProjects, completionPercent, openCount } from './workbench-meta';
 
 defineOptions({
-  name: 'ProjectRadar'
+  name: 'ProjectRadar',
 });
 
 const props = defineProps<{
@@ -18,8 +18,8 @@ function ledgerLink(summary: Api.Project.Summary) {
     name: 'records_ledger',
     query: {
       ...(summary.project_id ? { project_id: summary.project_id } : {}),
-      status: OPEN_STATUSES
-    }
+      status: OPEN_STATUSES,
+    },
   };
 }
 </script>
@@ -27,10 +27,10 @@ function ledgerLink(summary: Api.Project.Summary) {
 <template>
   <section class="project-radar card">
     <header class="project-radar__head">
-      <div>
+      <div class="project-radar__heading">
         <span class="project-radar__icon"><SvgIcon icon="mdi:radar" /></span>
         <div>
-          <h2>项目风险雷达</h2>
+          <h2>项目风险</h2>
           <p>先看阻力最大的项目</p>
         </div>
       </div>
@@ -51,28 +51,41 @@ function ledgerLink(summary: Api.Project.Summary) {
           class="project-radar__mark"
           :class="{
             'is-danger': project.overdue,
-            'is-warn': !project.overdue && project.stale
+            'is-warn': !project.overdue && project.stale,
           }"
         />
-        <span class="project-radar__identity">
-          <strong>{{ project.name }}</strong>
-          <small>{{ project.dept_name || '未归属部门' }}</small>
-        </span>
-        <span class="project-radar__count">
-          <strong>{{ openCount(project) }}</strong>
-          <small>未闭环</small>
-        </span>
-        <span class="project-radar__signals">
-          <span v-if="project.overdue" class="is-danger">超期 {{ project.overdue }}</span>
-          <span v-if="project.stale" class="is-warn">停滞 {{ project.stale }}</span>
+        <span class="project-radar__body">
+          <span class="project-radar__top">
+            <strong>{{ project.name }}</strong>
+            <span class="project-radar__open">{{ openCount(project) }} 待办</span>
+          </span>
+          <span class="project-radar__meta">
+            <span>{{ project.dept_name || '未归属部门' }}</span>
+            <span v-if="project.overdue" class="is-danger">{{ project.overdue }} 超期</span>
+            <span v-if="project.stale" class="is-warn">{{ project.stale }} 停滞</span>
+            <span class="project-radar__completion">闭环 {{ completionPercent(project) }}%</span>
+          </span>
+          <span
+            class="project-radar__progress"
+            role="progressbar"
+            :aria-label="`${project.name} 闭环进度`"
+            :aria-valuenow="completionPercent(project)"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <i :style="{ width: `${completionPercent(project)}%` }" />
+          </span>
         </span>
         <SvgIcon class="project-radar__arrow" icon="mdi:chevron-right" />
       </RouterLink>
     </div>
 
     <div v-else class="project-radar__empty">
-      <SvgIcon icon="mdi:check-decagram-outline" />
-      当前没有风险项目
+      <span><SvgIcon icon="mdi:shield-check-outline" /></span>
+      <div>
+        <strong>没有风险项目</strong>
+        <p>当前项目没有超期或长期停滞的记录。</p>
+      </div>
     </div>
   </section>
 </template>
@@ -80,9 +93,9 @@ function ledgerLink(summary: Api.Project.Summary) {
 <style scoped>
 .project-radar {
   display: flex;
-  height: 100%;
   flex-direction: column;
   overflow: hidden;
+  box-shadow: var(--th-wb-card-shadow);
 }
 
 .project-radar__head {
@@ -90,10 +103,15 @@ function ledgerLink(summary: Api.Project.Summary) {
   align-items: center;
   gap: 10px;
   border-bottom: 1px solid var(--th-line);
-  padding: 13px 14px;
+  padding: 15px 16px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--th-sunken) 34%, transparent),
+    transparent
+  );
 }
 
-.project-radar__head > div {
+.project-radar__heading {
   display: flex;
   min-width: 0;
   flex: 1;
@@ -103,8 +121,8 @@ function ledgerLink(summary: Api.Project.Summary) {
 
 .project-radar__icon {
   display: grid;
-  width: 29px;
-  height: 29px;
+  width: 34px;
+  height: 34px;
   flex: none;
   place-items: center;
   border: 1px solid var(--th-wb-accent-line);
@@ -117,8 +135,9 @@ function ledgerLink(summary: Api.Project.Summary) {
 .project-radar h2 {
   margin: 0;
   color: var(--th-ink);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 680;
+  line-height: 20px;
 }
 
 .project-radar p {
@@ -145,9 +164,9 @@ function ledgerLink(summary: Api.Project.Summary) {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   border-bottom: 1px solid var(--th-line);
-  padding: 11px 12px 11px 14px;
+  padding: 12px 13px 12px 15px;
   text-decoration: none;
   transition: background-color 0.16s ease;
 }
@@ -162,7 +181,7 @@ function ledgerLink(summary: Api.Project.Summary) {
 
 .project-radar__mark {
   width: 3px;
-  height: 30px;
+  height: 38px;
   flex: none;
   border-radius: 999px;
   background: rgb(var(--primary-color));
@@ -176,14 +195,23 @@ function ledgerLink(summary: Api.Project.Summary) {
   background: var(--th-warn);
 }
 
-.project-radar__identity {
+.project-radar__body {
   display: flex;
   min-width: 0;
   flex: 1;
   flex-direction: column;
+  gap: 4px;
 }
 
-.project-radar__identity strong {
+.project-radar__top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.project-radar__top strong {
   overflow: hidden;
   color: var(--th-ink);
   font-size: 13px;
@@ -192,59 +220,53 @@ function ledgerLink(summary: Api.Project.Summary) {
   white-space: nowrap;
 }
 
-.project-radar__identity small {
-  overflow: hidden;
-  margin-top: 1px;
+.project-radar__open {
+  flex: none;
   color: var(--th-muted);
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.project-radar__count {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-.project-radar__count strong {
-  color: var(--th-ink);
-  font-size: 14px;
-  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 
-.project-radar__count small {
-  color: var(--th-muted);
-  font-size: 10px;
-  line-height: 14px;
-}
-
-.project-radar__signals {
+.project-radar__meta {
   display: flex;
-  width: 88px;
-  flex: none;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--th-muted);
+  font-size: 10.5px;
+}
+
+.project-radar__meta > span {
+  display: inline-flex;
+  align-items: center;
   gap: 3px;
-  font-size: 11px;
-  line-height: 18px;
 }
 
-.project-radar__signals span {
-  border-radius: 999px;
-  padding: 0 5px;
-}
-
-.project-radar__signals .is-danger {
+.project-radar__meta .is-danger {
   color: var(--th-danger);
-  background: var(--th-danger-soft);
 }
 
-.project-radar__signals .is-warn {
+.project-radar__meta .is-warn {
   color: var(--th-warn);
-  background: var(--th-warn-soft);
+}
+
+.project-radar__completion {
+  margin-left: auto;
+}
+
+.project-radar__progress {
+  display: block;
+  overflow: hidden;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--th-sunken);
+}
+
+.project-radar__progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, rgb(var(--primary-color)) 55%, var(--th-line-strong));
 }
 
 .project-radar__arrow {
@@ -256,17 +278,35 @@ function ledgerLink(summary: Api.Project.Summary) {
 .project-radar__empty {
   display: flex;
   flex: 1;
-  min-height: 84px;
+  min-height: 128px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  color: var(--th-muted);
-  font-size: 12px;
+  gap: 11px;
+  padding: 22px 18px;
 }
 
-@media (max-width: 520px) {
-  .project-radar__signals {
-    display: none;
-  }
+.project-radar__empty > span {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--th-ok);
+  background: var(--th-ok-soft);
+  font-size: 21px;
+}
+
+.project-radar__empty strong {
+  display: block;
+  color: var(--th-ink);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.project-radar__empty p {
+  margin: 2px 0 0;
+  color: var(--th-muted);
+  font-size: 11px;
 }
 </style>
