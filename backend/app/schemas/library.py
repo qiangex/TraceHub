@@ -11,6 +11,7 @@ from app.schemas.user import UserBrief
 
 LibraryDocumentStatus = Literal["active", "recycling"]
 LibraryVersionStatus = Literal["processing", "ready", "failed"]
+LibraryImportStatus = Literal["processing", "ready", "importing", "imported", "unavailable"]
 LibraryRelationType = Literal["source", "evidence", "related"]
 LibraryUploadStatus = Literal[
     "processing",
@@ -61,6 +62,7 @@ class LibraryDocumentBrief(BaseModel):
     current_version: LibraryVersionOut | None = None
     version_count: int = 0
     link_count: int = 0
+    import_status: LibraryImportStatus = "ready"
     deleted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
@@ -214,3 +216,4 @@ class LibraryDocumentHit(BaseModel):
     match_type: Literal["title", "filename", "keyword", "semantic"] = "keyword"
     score: float = 0.0
     ocr_used: bool = False
+    duplicate_count: int = 0

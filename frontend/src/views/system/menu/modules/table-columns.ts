@@ -1,6 +1,7 @@
 import { h } from 'vue';
 import { NButton, NSwitch } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
+import { isIconAvailable } from '@/constants/offline-icons';
 
 interface ColumnActions {
   canAdd: boolean;
@@ -46,30 +47,24 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       key: 'menu_name',
       minWidth: 220,
       align: 'left',
-      titleAlign: 'center',
+      titleAlign: 'left',
       render: row =>
-        h(
-          'span',
-          { class: 'inline-flex min-w-0 max-w-[calc(100%-24px)] items-center gap-8px align-middle' },
-          [
-            h(SvgIcon, {
-              icon: row.icon || fallbackIcons[row.menu_type],
-              class: `shrink-0 text-16px ${iconClasses[row.menu_type]}`,
-              'aria-hidden': true
-            }),
-            h(
-              'span',
-              {
-                class:
-                  row.parent_id === null
-                    ? 'min-w-0 truncate font-600 text-ink'
-                    : 'min-w-0 truncate font-500 text-ink',
-                title: row.menu_name
-              },
-              row.menu_name
-            )
-          ]
-        )
+        h('span', { class: 'inline-flex min-w-0 max-w-[calc(100%-24px)] items-center gap-8px align-middle' }, [
+          h(SvgIcon, {
+            icon: row.icon && isIconAvailable(row.icon) ? row.icon : fallbackIcons[row.menu_type],
+            class: `shrink-0 text-16px ${iconClasses[row.menu_type]}`,
+            'aria-hidden': true
+          }),
+          h(
+            'span',
+            {
+              class:
+                row.parent_id === null ? 'min-w-0 truncate font-600 text-ink' : 'min-w-0 truncate font-500 text-ink',
+              title: row.menu_name
+            },
+            row.menu_name
+          )
+        ])
     },
     {
       title: '类型',

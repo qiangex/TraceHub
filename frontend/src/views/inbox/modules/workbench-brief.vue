@@ -4,7 +4,7 @@ import { QUEUE_FILTERS } from './workbench-meta';
 import type { QueueFilter, QueueKind } from './workbench-meta';
 
 defineOptions({
-  name: 'WorkbenchBrief',
+  name: 'WorkbenchBrief'
 });
 
 const props = defineProps<{
@@ -23,17 +23,15 @@ const emit = defineEmits<{
 }>();
 
 const signals = computed(() =>
-  QUEUE_FILTERS.filter(
-    (filter): filter is QueueFilter & { key: Api.Reminder.Kind } => filter.key !== 'all',
-  ),
+  QUEUE_FILTERS.filter((filter): filter is QueueFilter & { key: Api.Reminder.Kind } => filter.key !== 'all')
 );
 const headline = computed(() =>
-  props.summary.total ? `今天先推进 ${props.summary.total} 条` : '今天没有需要优先处理的事项',
+  props.summary.total ? `${props.summary.total} 条事项需要关注` : '当前没有需要提醒的事项'
 );
 const description = computed(() =>
   props.summary.total
-    ? '按风险从高到低排好了，先处理超期和今日到期，再看长期停滞。'
-    : '超期、今日到期或长期停滞的记录都不在队列里，可以补一条进展，或从项目里找下一步。',
+    ? '优先处理超期与今日到期，再查看未来 3 天到期和长期停滞事项。'
+    : '提醒不等于全部待办，可以继续推进未闭环记录。'
 );
 
 function countOf(kind: Api.Reminder.Kind): number {
@@ -42,7 +40,7 @@ function countOf(kind: Api.Reminder.Kind): number {
 </script>
 
 <template>
-  <section class="daily-brief card">
+  <section class="daily-brief card" :class="{ 'is-empty': !summary.total }">
     <div class="daily-brief__date" aria-label="今天">
       <span>{{ date.month }}</span>
       <strong>{{ date.day }}</strong>
@@ -59,7 +57,7 @@ function countOf(kind: Api.Reminder.Kind): number {
       <p>{{ description }}</p>
     </div>
 
-    <div class="daily-brief__signals" aria-label="今日关注统计">
+    <div v-if="summary.total" class="daily-brief__signals" aria-label="今日关注统计">
       <button
         v-for="signal in signals"
         :key="signal.key"
@@ -88,10 +86,18 @@ function countOf(kind: Api.Reminder.Kind): number {
   align-items: stretch;
   gap: 22px;
   overflow: hidden;
-  padding: 18px 20px;
+  padding: 14px 20px;
   border-color: var(--th-wb-brief-border);
   background: var(--th-wb-brief-bg);
   box-shadow: var(--th-wb-shadow);
+}
+
+.daily-brief.is-empty {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.daily-brief.is-empty h1 {
+  font-size: 22px;
 }
 
 .daily-brief::before {

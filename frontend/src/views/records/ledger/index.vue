@@ -32,7 +32,10 @@ const batchDraft = reactive(createBatchDraft());
 const ledger = useLedger(reload);
 
 /** 表头排序：naive 报的是列 key + 方向，这里翻成后端认识的 sort 口径 */
-type SorterState = { columnKey?: string | number; order: 'ascend' | 'descend' | false };
+type SorterState = {
+  columnKey?: string | number;
+  order: 'ascend' | 'descend' | false;
+};
 
 const DEFAULT_SORT = '-updated_at';
 
@@ -44,13 +47,62 @@ const SORT_FIELD_BY_COLUMN: Record<string, string> = {
 };
 
 const canReset = computed(() => ledger.hasFilters.value || ledger.quickView.value !== LedgerView.All);
-const canManageRecords = computed(
+const canBatchManage = computed(() => ledger.quickView.value !== LedgerView.Trash);
+const canCreateRecords = computed(
   () => ledger.quickView.value === LedgerView.All || ledger.quickView.value === LedgerView.Mine
 );
+const currentView = computed(
+  () => ledger.QUICK_VIEWS.find(view => view.key === ledger.quickView.value) ?? ledger.QUICK_VIEWS[0]
+);
+const emptyState = computed(() => {
+  if (ledger.quickView.value === LedgerView.Trash) {
+    return {
+      icon: 'mdi:delete-empty-outline',
+      title: '回收站为空',
+      description: '删除的记录会先放在这里，仍可恢复。',
+      actionLabel: '回到全部记录',
+      action: 'all' as const
+    };
+  }
 
-/** 列分隔线用全站的线色（`--th-line`）：Naive 默认那条更浅，铺满一屏几乎看不出来 */
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
+  if (ledger.hasFilters.value) {
+    return {
+      icon: 'mdi:filter-off-outline',
+      title: '没有匹配的记录',
+      description: '当前筛选条件下没有结果，清除筛选后再试。',
+      actionLabel: '清除筛选',
+      action: 'reset' as const
+    };
+  }
 
+  if (ledger.quickView.value === LedgerView.Mine) {
+    return {
+      icon: 'mdi:account-check-outline',
+      title: '「我负责的」暂无记录',
+      description: '目前没有指派给你的记录，可以回到全部记录继续查看。',
+      actionLabel: '回到全部记录',
+      action: 'all' as const
+    };
+  }
+
+  if (ledger.quickView.value === LedgerView.Overdue) {
+    return {
+      icon: 'mdi:check-circle-outline',
+      title: '没有已超期的记录',
+      description: '当前没有过了截止日期仍未结束的记录。',
+      actionLabel: '回到全部记录',
+      action: 'all' as const
+    };
+  }
+
+  return {
+    icon: 'mdi:notebook-plus-outline',
+    title: '还没有记录',
+    description: '从一条问题、需求或待办开始，把项目过程沉淀下来。',
+    actionLabel: '创建第一条记录',
+    action: 'create' as const
+  };
+});
 const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } = useNaivePaginatedTable<
   ItemListResponse,
   Api.Item.ListItem
@@ -77,6 +129,10 @@ const { columns, data, loading, pagination, mobilePagination, getData, getDataBy
     }),
   paginationProps: { pageSizes: [10, 20, 50, 100] }
 });
+
+const tableScrollX = computed(() =>
+  columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
+);
 
 /** 序号接着上一页往下数，翻到第二页不会又从 1 开始 */
 function rowNumberOf(rowIndex: number) {
@@ -182,6 +238,20 @@ function openDetail(item: Api.Item.ListItem) {
   router.push({ name: 'item', params: { id: item.id } });
 }
 
+function handleEmptyAction(action: 'create' | 'reset' | 'all') {
+  if (action === 'create') {
+    openCreate();
+    return;
+  }
+
+  if (action === 'reset') {
+    ledger.resetFilters();
+    return;
+  }
+
+  switchQuickView(LedgerView.All);
+}
+
 function rowKey(row: Api.Item.ListItem) {
   return row.id;
 }
@@ -200,49 +270,47 @@ itemChangedBus.on(reload);
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col">
-    <div class="card flex flex-1 flex-col">
-      <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
-        <NRadioGroup
-          :value="ledger.quickView.value"
-          size="small"
-          @update:value="switchQuickView"
-        >
+  <div class="flex min-h-0 flex-1 flex-col">
+    <div class="card flex min-h-0 flex-1 flex-col overflow-hidden shadow-sm">
+      <div class="flex flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
+        <NRadioGroup :value="ledger.quickView.value" size="small" @update:value="switchQuickView">
           <NRadioButton v-for="view in ledger.QUICK_VIEWS" :key="view.key" :value="view.key">
             {{ view.label }}
           </NRadioButton>
         </NRadioGroup>
-        <span class="hidden text-12px text-muted lg:inline">{{ ledger.activeViewHint.value }}</span>
+        <span class="hidden text-12px text-muted lg:inline">{{ currentView.hint }}</span>
+        <NTag class="ml-auto tabular-nums" size="tiny" round :bordered="false">{{ pagination.itemCount }} 条</NTag>
+      </div>
 
-        <div class="grid w-full grid-cols-2 gap-8px sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-          <NButton
-            v-if="canManageRecords"
-            size="small"
-            type="primary"
-            class="max-sm:w-full sm:min-w-92px"
-            @click="openCreate"
-          >
+      <FilterBar
+        :filters="ledger.filters"
+        :extra-range-labels="ledger.extraRangeLabels.value"
+        :can-reset="canReset"
+        :assignee-locked="ledger.quickView.value === LedgerView.Mine"
+        @patch="patch => Object.assign(ledger.filters, patch)"
+        @reset="ledger.resetFilters"
+      >
+        <template #actions>
+          <NButton v-if="canCreateRecords" size="small" type="primary" @click="openCreate">
             <template #icon><SvgIcon icon="mdi:plus" /></template>
             新建记录
           </NButton>
           <NButton
-            v-if="canManageRecords"
+            v-if="canBatchManage"
             size="small"
-            type="error"
-            class="max-sm:w-full sm:min-w-92px"
-            :disabled="!checkedIds.length"
-            :loading="ledger.batchDeleting.value"
-            :title="checkedIds.length ? `删除已勾选的 ${checkedIds.length} 条记录` : '先勾选要删除的记录'"
-            @click="ledger.removeSelected(checkedIds)"
+            secondary
+            :disabled="!pagination.itemCount"
+            title="导出当前筛选结果为 Excel"
+            @click="ledger.exportExcel"
           >
-            <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
-            删除{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
+            <template #icon><SvgIcon icon="mdi:file-excel-outline" /></template>
+            导出表格
           </NButton>
           <NButton
             v-if="ledger.quickView.value === LedgerView.Trash"
             size="small"
             type="error"
-            class="max-sm:w-full sm:min-w-92px"
+            secondary
             :loading="ledger.purging.value"
             :title="
               checkedIds.length
@@ -254,42 +322,23 @@ itemChangedBus.on(reload);
             <template #icon><SvgIcon icon="mdi:delete-forever-outline" /></template>
             彻底删除{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
           </NButton>
-          <NButton
-            v-if="canManageRecords"
-            size="small"
-            type="primary"
-            class="max-sm:w-full sm:min-w-92px"
-            :disabled="!pagination.itemCount"
-            title="导出当前筛选结果为 Excel"
-            @click="ledger.exportExcel"
-          >
-            <template #icon><SvgIcon icon="mdi:file-excel-outline" /></template>
-            导出表格
-          </NButton>
-        </div>
-      </div>
-
-      <FilterBar
-        :filters="ledger.filters"
-        :extra-range-labels="ledger.extraRangeLabels.value"
-        :can-reset="canReset"
-        :assignee-locked="ledger.quickView.value === LedgerView.Mine"
-        @patch="patch => Object.assign(ledger.filters, patch)"
-        @reset="ledger.resetFilters"
-      />
+        </template>
+      </FilterBar>
 
       <BatchBar
-        v-if="checkedIds.length && canManageRecords"
-        class="mx-16px mb-12px shrink-0"
+        v-if="checkedIds.length && canBatchManage"
+        class="mx-16px mb-12px"
         :count="checkedIds.length"
         :pending="batchPending"
+        :deleting="ledger.batchDeleting.value"
         :draft="batchDraft"
         @patch="patch => Object.assign(batchDraft, patch)"
         @submit="submitBatch"
+        @delete="ledger.removeSelected(checkedIds)"
         @clear="clearSelection"
       />
 
-      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px">
+      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-12px">
         <div class="min-h-240px flex-1 overflow-hidden rd-8px border border-line">
           <NDataTable
             remote
@@ -299,16 +348,30 @@ itemChangedBus.on(reload);
             :bordered="false"
             :single-line="false"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
             :columns="columns"
             :data="data"
             :loading="loading"
             :checked-row-keys="checkedIds"
             :row-key="rowKey"
-            :scroll-x="1470"
+            :scroll-x="tableScrollX"
             @update:sorter="handleSorter"
             @update:checked-row-keys="updateCheckedIds"
-          />
+          >
+            <template #empty>
+              <div class="flex flex-col items-center gap-8px px-20px py-62px text-center">
+                <SvgIcon :icon="emptyState.icon" class="text-32px text-muted" />
+                <p class="m-0 text-13px font-550 text-ink">
+                  {{ emptyState.title }}
+                </p>
+                <p class="m-0 max-w-440px text-11px leading-relaxed text-muted">
+                  {{ emptyState.description }}
+                </p>
+                <NButton size="small" type="primary" class="mt-4px" @click="handleEmptyAction(emptyState.action)">
+                  {{ emptyState.actionLabel }}
+                </NButton>
+              </div>
+            </template>
+          </NDataTable>
         </div>
 
         <div class="mt-12px flex shrink-0 justify-end">
@@ -320,17 +383,3 @@ itemChangedBus.on(reload);
     <ItemFormDialog v-model:visible="formVisible" :item="editing" @saved="reload" />
   </div>
 </template>
-
-<style scoped>
-/**
- * 表头居中后，Naive 默认的「标题撑满整列 + 箭头贴右边缘」会把箭头甩出去很远，
- * 所以让标题只占自己那么宽；选择器带 .n-data-table-th 才压得过 Naive 自己的 flex: 1。
- */
-:deep(.n-data-table-th .n-data-table-th__title-wrapper) {
-  justify-content: center;
-}
-
-:deep(.n-data-table-th .n-data-table-th__title-wrapper .n-data-table-th__title) {
-  flex: none;
-}
-</style>

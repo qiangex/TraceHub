@@ -2,13 +2,13 @@
 import { computed, onMounted, ref } from 'vue';
 import type { FlatResponseData } from '@sa/axios';
 import { deleteAiProvider, fetchAiProviders } from '@/service/api';
+import { useAppStore } from '@/store/modules/app';
 import { useAuth } from '@/hooks/business/auth';
 import { useNaiveTable } from '@/hooks/common/table';
-import { useAppStore } from '@/store/modules/app';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import AiSettingsDialog from '../modules/ai-settings-dialog.vue';
-import { createProviderColumns } from '../modules/table-columns';
 import ProviderFormDialog from '../modules/provider-form-dialog.vue';
+import { createProviderColumns } from '../modules/table-columns';
 
 /**
  * AI 能力 → 模型配置。
@@ -21,8 +21,6 @@ const refreshing = ref(false);
 const formVisible = ref(false);
 const settingsVisible = ref(false);
 const editing = ref<Api.Ai.Provider | null>(null);
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
-
 const canAdd = computed(() => hasAuth('ai:provider:add'));
 const canEdit = computed(() => hasAuth('ai:provider:edit'));
 const canRemove = computed(() => hasAuth('ai:provider:remove'));
@@ -161,7 +159,6 @@ onMounted(refresh);
             :row-key="row => row.id"
             :scroll-x="scrollX"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
           >
             <template #empty>
               <div class="flex flex-col items-center gap-10px py-24px">

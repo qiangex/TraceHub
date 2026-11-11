@@ -88,9 +88,7 @@ export function createDocumentColumns(actions: ColumnActions): NaiveUI.TableColu
             'onUpdate:value': (value: string) => actions.onPatch(row, { title: value })
           }),
           row.group ? h('span', { class: 'truncate text-11px text-muted' }, `分组：${row.group}`) : null,
-          row.images?.length
-            ? h('span', { class: 'text-11px text-info' }, `附带 ${row.images.length} 张图片`)
-            : null
+          row.images?.length ? h('span', { class: 'text-11px text-info' }, `附带 ${row.images.length} 张图片`) : null
         ])
     },
     {

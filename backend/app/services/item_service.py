@@ -1,6 +1,6 @@
 """记录相关的核心业务逻辑。"""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException, status
@@ -65,7 +65,12 @@ def apply_filters(
     if filters.q:
         stmt = apply_keyword(stmt, filters.q)
     if filters.project_id is not None:
-        stmt = stmt.where(Item.project_id == filters.project_id)
+        # 0 是前端“未归类”筛选的固定值，避免再增加一个平行参数。
+        stmt = (
+            stmt.where(Item.project_id.is_(None))
+            if filters.project_id == 0
+            else stmt.where(Item.project_id == filters.project_id)
+        )
     if filters.type:
         stmt = stmt.where(Item.type.in_(filters.type))
     if filters.status:
@@ -765,6 +770,38 @@ def board_columns(items: list[Item], group_by: str = "status") -> list[dict]:
         buckets.setdefault(key, {"key": key, "label": label, "items": []})
         buckets[key]["items"].append(item)
     return list(buckets.values())
+
+
+def board_columns_paged(
+    db: Session,
+    filters: ItemFilters,
+    page: int,
+    page_size: int,
+    data_scope: DataScope | None = None,
+) -> list[dict]:
+    """按状态列分别取一页，返回每列真实总数。
+
+    每列单独查询，避免某一列记录过多时把其他列挤出全局上限。
+    """
+    statuses = list(dict.fromkeys(filters.status or [status.value for status in ItemStatus]))
+    columns = []
+    for status_key in statuses:
+        items, total = list_items(
+            db,
+            replace(filters, status=[status_key]),
+            page=page,
+            page_size=page_size,
+            data_scope=data_scope,
+        )
+        columns.append(
+            {
+                "key": status_key,
+                "label": ITEM_STATUS_LABELS.get(status_key, status_key),
+                "total": total,
+                "items": items,
+            }
+        )
+    return columns
 
 
 def ensure_project(

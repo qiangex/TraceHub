@@ -1,8 +1,8 @@
 import { h } from 'vue';
 import { NButton, NSwitch } from 'naive-ui';
-import SvgIcon from '@/components/custom/svg-icon.vue';
 import { isProtectedAdminRole } from '@/constants/rbac';
 import { formatDateTime } from '@/utils/common';
+import SvgIcon from '@/components/custom/svg-icon.vue';
 
 interface ColumnActions {
   canEdit: boolean;
@@ -37,7 +37,7 @@ export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       title: '角色名称',
       key: 'role_name',
       minWidth: 150,
-      align: 'center',
+      align: 'left',
       titleAlign: 'center',
       render: row =>
         h(
@@ -153,12 +153,8 @@ export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<A
                         quaternary: true,
                         type: 'error',
                         disabled: isProtectedAdminRole(row.role_key),
-                        title: isProtectedAdminRole(row.role_key)
-                          ? '系统管理员角色不能删除'
-                          : '删除',
-                        'aria-label': isProtectedAdminRole(row.role_key)
-                          ? '系统管理员角色不能删除'
-                          : '删除',
+                        title: isProtectedAdminRole(row.role_key) ? '系统管理员角色不能删除' : '删除',
+                        'aria-label': isProtectedAdminRole(row.role_key) ? '系统管理员角色不能删除' : '删除',
                         onClick: () => actions.onRemove(row)
                       },
                       { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }

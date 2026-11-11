@@ -20,6 +20,7 @@ class DocumentHitData:
     locator: dict | None
     match_type: str
     score: float
+    duplicate_count: int = 0
 
 
 def search_documents(
@@ -73,13 +74,8 @@ def search_documents(
         entry["score"] += 1 / (60 + rank)
         if hit.score > entry["hit"].score:
             entry["hit"] = hit
-    ordered = sorted(merged.values(), key=lambda item: item["score"], reverse=True)[:limit]
-    result: list[DocumentHitData] = []
-    for entry in ordered:
-        hit: DocumentHitData = entry["hit"]
-        hit.score = round(float(entry["score"]), 6)
-        result.append(hit)
-    return result
+    ordered = sorted(merged.values(), key=lambda item: item["score"], reverse=True)
+    return _merge_duplicate_files(ordered)[:limit]
 
 
 def _lexical_hits(
@@ -297,6 +293,25 @@ def _dedupe(hits: list[DocumentHitData]) -> list[DocumentHitData]:
         if current is None or hit.score > current.score:
             best[key] = hit
     return list(best.values())
+
+
+def _merge_duplicate_files(entries: list[dict]) -> list[DocumentHitData]:
+    """同一文件被重复上传成多份资料时，只保留排名最高的一份。
+
+    去重键用版本文件的 sha256，而不是资料 ID：用户看到的是同一个文件，
+    不应该在“原文线索”里出现两次。被合并的数量回传前端，避免悄悄丢结果。
+    """
+    merged: dict[str, DocumentHitData] = {}
+    for entry in entries:
+        hit: DocumentHitData = entry["hit"]
+        hit.score = round(float(entry["score"]), 6)
+        digest = hit.version.sha256
+        current = merged.get(digest)
+        if current is None:
+            merged[digest] = hit
+        else:
+            current.duplicate_count += 1 + hit.duplicate_count
+    return list(merged.values())
 
 
 def _highlight(text: str | None, keyword: str, window: int = 70) -> str | None:

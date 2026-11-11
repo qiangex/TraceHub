@@ -52,3 +52,14 @@ html {
   overflow-x: hidden;
   color: rgb(var(--base-text-color));
 }
+
+/* 提示信息统一使用紧凑字号，避免各业务页重复覆盖 NAlert 内容样式。 */
+body .n-alert .n-alert-body .n-alert-body__title {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+body .n-alert .n-alert-body .n-alert-body__content {
+  font-size: 12px;
+  line-height: 1.6;
+}

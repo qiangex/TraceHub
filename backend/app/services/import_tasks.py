@@ -310,6 +310,7 @@ def list_tasks(
     keyword: str | None = None,
     project_id: int | None = None,
     batch_id: str | None = None,
+    sort: str = "-created_at",
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[LibraryImportTask], int]:
@@ -335,8 +336,7 @@ def list_tasks(
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
     rows = list(
         db.execute(
-            stmt.options(selectinload(LibraryImportTask.generated_items))
-            .order_by(LibraryImportTask.created_at.desc(), LibraryImportTask.id.desc())
+            apply_sort(stmt.options(selectinload(LibraryImportTask.generated_items)), sort)
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -344,6 +344,18 @@ def list_tasks(
         .scalars()
     )
     return rows, total
+
+
+def apply_sort(stmt, sort: str):
+    """导入任务表只允许按资料名称或创建时间排序，未知字段回落到创建时间倒序。"""
+    descending = sort.startswith("-")
+    key = sort.lstrip("-+")
+    column = {
+        "document_title": LibraryImportTask.document_title,
+        "created_at": LibraryImportTask.created_at,
+    }.get(key, LibraryImportTask.created_at)
+    order = column.desc() if descending else column.asc()
+    return stmt.order_by(order, LibraryImportTask.id.desc())
 
 
 def get_task(

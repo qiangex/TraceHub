@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 
+from app.core.time import local_today
 from app.db.base import utcnow
 from app.models import Item
 
@@ -24,6 +25,43 @@ def backdate_activity(db_session, item_id: int, days: int) -> None:
 
 
 class TestReminders:
+    def test_filter_before_pagination_and_keep_scope_summary(self, client, auth_headers, admin_user):
+        """分类先于分页，统计保留整个范围，后面的分类不能被前 50 条遮住。"""
+        overdue_ids = []
+        for index in range(51):
+            item = create_item(
+                client, auth_headers, title=f"超期 {index}", assignee_id=admin_user.id,
+                due_date=(local_today() - timedelta(days=1)).isoformat(),
+            )
+            overdue_ids.append(item["id"])
+        today = create_item(
+            client, auth_headers, title="今天处理", assignee_id=admin_user.id,
+            due_date=local_today().isoformat(),
+        )
+        create_item(client, auth_headers, title="其他人的", due_date=local_today().isoformat())
+
+        default = client.get("/api/v1/reminders", headers=auth_headers).json()
+        assert len(default["items"]) == 50
+        assert default["summary"]["total"] == 52
+        filtered = client.get("/api/v1/reminders?kind=due_today&limit=20", headers=auth_headers).json()
+        assert filtered["summary"] == default["summary"]
+        assert [entry["item"]["id"] for entry in filtered["items"]] == [today["id"]]
+        second_page = client.get(
+            "/api/v1/reminders?kind=overdue&offset=20&limit=20", headers=auth_headers,
+        ).json()
+        assert [entry["item"]["id"] for entry in second_page["items"]] == overdue_ids[20:40]
+        beyond = client.get("/api/v1/reminders?kind=due_today&offset=20", headers=auth_headers).json()
+        assert beyond["items"] == []
+        assert beyond["summary"] == default["summary"]
+        all_items = client.get("/api/v1/reminders?scope=all&kind=due_today", headers=auth_headers).json()
+        assert len(all_items["items"]) == 2
+        assert all_items["summary"]["total"] == 53
+
+    def test_reject_invalid_pagination(self, client, auth_headers):
+        """拒绝未知分类和负偏移。"""
+        for query in ("kind=unknown", "offset=-1", "limit=0"):
+            assert client.get(f"/api/v1/reminders?{query}", headers=auth_headers).status_code == 422
+
     def test_overdue_and_due_today(self, client, auth_headers, admin_user):
         create_item(
             client,
@@ -181,15 +219,34 @@ class TestAsk:
         assert body["items"] == []
         assert "没有查到" in body["answer"]
 
-    def test_answer_lists_records_with_code(self, client, auth_headers):
+    def test_answer_summarizes_records_and_returns_evidence(self, client, auth_headers):
         item = create_item(client, auth_headers, title="接口超时", due_date=date.today().isoformat())
         body = client.post(
             "/api/v1/ai/ask",
             json={"question": "今天到期的记录", "use_llm": False},
             headers=auth_headers,
         ).json()
-        assert item["code"] in body["answer"]
-        assert "接口超时" in body["answer"]
+
+        # 结论只给数量和状态分布；编号与标题放在证据里，避免同一份内容重复出现。
+        assert "查到 1 条记录" in body["answer"]
+        assert item["code"] not in body["answer"]
+        assert body["items"][0]["code"] == item["code"]
+        assert body["items"][0]["title"] == "接口超时"
+
+    def test_structured_question_skips_library_search(self, client, auth_headers):
+        """时间、人员、状态类问题只查记录，不拿整句去做资料语义召回。"""
+        create_item(client, auth_headers, title="今天到期", due_date=date.today().isoformat())
+
+        body = client.post(
+            "/api/v1/ai/ask",
+            json={"question": "今天到期的记录", "use_llm": False},
+            headers=auth_headers,
+        ).json()
+
+        assert body["total"] == 1
+        assert body["document_total"] == 0
+        assert body["documents"] == []
+        assert "资料库命中" not in body["answer"]
 
     def test_query_is_reusable_for_list(self, client, auth_headers, project):
         create_item(client, auth_headers, title="可复用的查询", type="issue", project_id=project.id)

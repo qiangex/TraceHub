@@ -10,6 +10,7 @@ declare namespace Api {
     type VersionStatus = 'processing' | 'ready' | 'failed';
     type RelationType = 'source' | 'evidence' | 'related';
     type UploadStatus = 'processing' | 'needs_confirmation' | 'duplicate' | 'resolved' | 'failed';
+    type ImportStatus = 'processing' | 'ready' | 'importing' | 'imported' | 'unavailable';
     type PreviewKind = 'pdf' | 'text' | 'markdown' | 'sheet' | 'unavailable';
 
     interface Version {
@@ -48,6 +49,7 @@ declare namespace Api {
       current_version?: Version | null;
       version_count: number;
       link_count: number;
+      import_status: ImportStatus;
       deleted_at?: string | null;
       created_at: string;
       updated_at: string;
@@ -114,6 +116,8 @@ declare namespace Api {
       match_type: 'title' | 'filename' | 'keyword' | 'semantic';
       score: number;
       ocr_used: boolean;
+      /** 被合并的同文件重复资料数量 */
+      duplicate_count: number;
     }
 
     interface UploadOptions {

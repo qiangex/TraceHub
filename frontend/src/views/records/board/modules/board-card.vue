@@ -13,6 +13,7 @@ defineOptions({
 const props = defineProps<{
   item: Api.Item.ListItem;
   dragging: boolean;
+  canEdit: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -25,7 +26,13 @@ const priorityLabel = computed(() => labelOf(PRIORITIES, props.item.priority));
 const priorityColor = computed(() => colorOf(PRIORITIES, props.item.priority));
 const overdue = computed(() => isOverdue(props.item));
 const dueText = computed(() => dueLabel(props.item) ?? formatDate(props.item.due_date, ''));
-const initials = computed(() => props.item.assignee?.display_name.slice(0, 2) ?? '—');
+const initials = computed(() => {
+  const name = props.item.assignee?.display_name.trim();
+
+  if (!name) return '—';
+
+  return /[\u4e00-\u9fff]/.test(name) ? name.slice(0, 1) : name.slice(0, 2).toUpperCase();
+});
 const visibleTags = computed(() => props.item.tags.slice(0, 3));
 const extraTagCount = computed(() => Math.max(0, props.item.tags.length - visibleTags.value.length));
 const statusOptions = computed<DropdownOption[]>(() =>
@@ -45,7 +52,7 @@ function handleStatusSelect(key: string | number) {
 <template>
   <article
     class="board-card"
-    :class="{ 'is-dragging': dragging, 'is-overdue': overdue }"
+    :class="{ 'is-dragging': dragging, 'is-overdue': overdue, 'is-readonly': !canEdit }"
     :style="{ '--card-type': typeColor, '--card-priority': priorityColor }"
     :title="`最后更新 ${formatDate(item.last_activity_at)}`"
   >
@@ -56,7 +63,7 @@ function handleStatusSelect(key: string | number) {
         <i />
         {{ priorityLabel }}
       </span>
-      <NDropdown :options="statusOptions" trigger="click" @select="handleStatusSelect">
+      <NDropdown v-if="canEdit" :options="statusOptions" trigger="click" @select="handleStatusSelect">
         <NButton class="board-card__menu" size="tiny" quaternary circle title="更改状态" @mousedown.stop>
           <template #icon><SvgIcon icon="mdi:dots-horizontal" /></template>
         </NButton>
@@ -86,7 +93,7 @@ function handleStatusSelect(key: string | number) {
       <span v-if="item.estimated_days" class="board-card__estimate">{{ item.estimated_days }} 人天</span>
 
       <span class="board-card__assignee">
-        <span class="board-card__avatar">{{ initials }}</span>
+        <span class="board-card__avatar" aria-hidden="true">{{ initials }}</span>
         <span>{{ item.assignee?.display_name ?? '未指派' }}</span>
       </span>
     </footer>
@@ -100,12 +107,15 @@ function handleStatusSelect(key: string | number) {
 
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   border: 1px solid var(--th-line);
-  border-radius: 11px;
-  padding: 11px 12px;
-  background: var(--th-panel);
-  box-shadow: 0 1px 2px rgb(15 27 45 / 0.035);
+  border-radius: 12px;
+  padding: 12px 13px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--card-type) 3%, transparent), transparent 42%), var(--th-panel);
+  box-shadow:
+    0 1px 2px rgb(15 27 45 / 0.04),
+    0 10px 22px -26px rgb(15 27 45 / 0.38);
   cursor: grab;
   user-select: none;
   transition:
@@ -118,12 +128,25 @@ function handleStatusSelect(key: string | number) {
 .board-card:hover {
   transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--card-type) 30%, var(--th-line));
-  box-shadow: 0 10px 26px -18px rgb(15 27 45 / 0.48);
+  box-shadow: 0 14px 28px -22px rgb(15 27 45 / 0.5);
+}
+
+.board-card:active {
+  cursor: grabbing;
+}
+
+.board-card.is-readonly,
+.board-card.is-readonly:active {
+  cursor: default;
+}
+
+.board-card.is-readonly:hover {
+  transform: none;
 }
 
 .board-card.is-dragging {
   transform: scale(0.98);
-  opacity: 0.38;
+  opacity: 0.42;
 }
 
 .board-card.is-overdue {
@@ -143,8 +166,8 @@ function handleStatusSelect(key: string | number) {
   padding: 1px 7px;
   color: var(--card-type);
   background: color-mix(in srgb, var(--card-type) 10%, transparent);
-  font-size: 10px;
-  line-height: 17px;
+  font-size: 10.5px;
+  line-height: 18px;
   font-weight: 600;
 }
 
@@ -154,7 +177,7 @@ function handleStatusSelect(key: string | number) {
   overflow: hidden;
   color: var(--th-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -166,7 +189,8 @@ function handleStatusSelect(key: string | number) {
   gap: 4px;
   flex: none;
   color: var(--th-muted);
-  font-size: 11px;
+  font-size: 10.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -188,9 +212,10 @@ function handleStatusSelect(key: string | number) {
   display: -webkit-box;
   overflow: hidden;
   color: var(--th-ink);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-size: 14px;
+  font-weight: 640;
+  line-height: 1.42;
+  letter-spacing: -0.012em;
   text-decoration: none;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -251,7 +276,7 @@ function handleStatusSelect(key: string | number) {
   border-top: 1px solid var(--th-line);
   padding-top: 7px;
   color: var(--th-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 19px;
 }
 

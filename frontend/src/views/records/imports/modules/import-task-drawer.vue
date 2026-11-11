@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { commitImportTask, fetchImportTask, retryImportTask } from '@/service/api';
 import { formatDateTime } from '@/utils/common';
+import RecordDrawer from '@/components/custom/record-drawer.vue';
 import DocumentOptions from './document-options.vue';
 import DocumentPreview from './document-preview.vue';
 import type { EditableDocumentEntry, EditableDocumentEntryPatch } from './types';
@@ -24,6 +25,8 @@ const retrying = ref(false);
 const result = ref<Api.Document.ParseResult | null>(null);
 const entries = ref<EditableDocumentEntry[]>([]);
 const checkedKeys = ref<number[]>([]);
+const recordDrawerVisible = ref(false);
+const recordItemId = ref<number | null>(null);
 const mode = ref<Api.Document.Mode>('auto');
 const projectId = ref<number | null>(null);
 const assigneeId = ref<number | null>(null);
@@ -219,10 +222,10 @@ function requestRetry() {
   });
 }
 
-async function openItem(item: Api.ImportTask.Item) {
+function openItem(item: Api.ImportTask.Item) {
   if (!item.item_id) return;
-  await router.push({ name: 'item', params: { id: item.item_id } });
-  visible.value = false;
+  recordItemId.value = item.item_id;
+  recordDrawerVisible.value = true;
 }
 
 function close() {
@@ -263,7 +266,7 @@ function close() {
         </div>
       </div>
 
-      <div v-else class="flex min-h-full flex-col gap-14px">
+      <div v-else class="flex h-full min-h-0 flex-col gap-14px">
         <section class="card-pad">
           <div class="flex flex-wrap items-start gap-x-20px gap-y-10px">
             <div class="min-w-220px flex-1">
@@ -340,8 +343,8 @@ function close() {
         </template>
 
         <template v-else-if="detail.status === 'completed'">
-          <section class="card overflow-hidden">
-            <header class="flex flex-wrap items-center gap-8px border-b border-line px-16px py-12px">
+          <section class="card flex min-h-0 flex-1 flex-col overflow-hidden">
+            <header class="flex shrink-0 flex-wrap items-center gap-8px border-b border-line px-16px py-12px">
               <SvgIcon icon="mdi:text-box-check-outline" class="text-16px text-success" />
               <span class="text-13px font-600 text-ink">生成记录</span>
               <NTag size="small" :bordered="false" type="success">{{ detail.items.length }} 条</NTag>
@@ -349,7 +352,7 @@ function close() {
                 前往记录台账
               </NButton>
             </header>
-            <div v-if="detail.items.length" class="divide-y divide-line">
+            <div v-if="detail.items.length" class="record-items-scroll min-h-0 flex-1 divide-y divide-line overflow-y-auto">
               <button
                 v-for="item in detail.items"
                 :key="item.id"
@@ -399,4 +402,6 @@ function close() {
       </template>
     </NDrawerContent>
   </NDrawer>
+
+  <RecordDrawer v-model:visible="recordDrawerVisible" :item-id="recordItemId" />
 </template>

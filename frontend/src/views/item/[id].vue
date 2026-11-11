@@ -21,8 +21,8 @@ import ItemWorklogPanel from './modules/item-worklog-panel.vue';
 /**
  * 记录详情：一条记录的全部信息、跟进时间线和附件。
  *
- * 左栏是"这条记录本身"，右栏是属性与附件；状态流转放在页头，
- * 处理一条记录的路径是从上往下一条直线，不用来回找入口。
+ * 左栏是"这条记录本身"，右栏用标签页收纳属性、工时、资料与附件；
+ * 状态流转和编辑入口收进页头，避免再占一条重复的信息栏。
  */
 const route = useRoute();
 const router = useRouter();
@@ -31,6 +31,19 @@ const { loading, startLoading, endLoading } = useLoading();
 const { bool: formVisible, setTrue: openForm } = useBoolean();
 
 const item = ref<Api.Item.Detail | null>(null);
+const loadError = ref<'not-found' | 'error' | null>(null);
+const railTab = ref<'properties' | 'worklog' | 'library' | 'attachment'>('properties');
+const AI_SOURCE_LABELS: Record<string, string> = {
+  rule: '规则解析',
+  llm: '大模型解析',
+  rule_llm_failed: '规则解析（大模型失败）'
+};
+const RAIL_TABS = [
+  { key: 'properties', label: '属性', icon: 'mdi:information-outline', count: null },
+  { key: 'worklog', label: '工时', icon: 'mdi:clock-edit-outline', count: 'worklog' },
+  { key: 'library', label: '资料', icon: 'mdi:bookshelf', count: null },
+  { key: 'attachment', label: '附件', icon: 'mdi:paperclip', count: 'attachment' }
+] as const;
 const canManageItem = computed(() => hasMenuAccess(RECORD_WRITE_MENU_KEYS));
 const canManageLibraryLinks = computed(() => hasMenuAccess(LIBRARY_WRITE_MENU_KEYS));
 let requestSequence = 0;
@@ -45,6 +58,12 @@ const pageStyle = computed<Record<string, string>>(() => ({
   '--record-accent-soft': `${typeColor.value}16`
 }));
 const recordContent = computed(() => item.value?.description || item.value?.raw_text || '');
+const aiSourceLabel = computed(() => {
+  const source = item.value?.ai_meta?.source;
+
+  if (typeof source !== 'string' || !source) return '未记录';
+  return AI_SOURCE_LABELS[source] ?? source;
+});
 const dueState = computed(() => {
   const target = item.value;
 
@@ -62,16 +81,35 @@ const dueState = computed(() => {
 
 async function load() {
   const sequence = ++requestSequence;
+  loadError.value = null;
+
+  if (!Number.isInteger(itemId.value) || itemId.value <= 0) {
+    item.value = null;
+    loadError.value = 'not-found';
+    return;
+  }
+
   startLoading();
   try {
-    const { data } = await fetchItemDetail(itemId.value);
+    const { data, error, response } = await fetchItemDetail(itemId.value);
 
     if (sequence !== requestSequence) return;
 
+    if (error) {
+      item.value = null;
+      loadError.value = response?.status === 404 ? 'not-found' : 'error';
+      return;
+    }
+
     item.value = data ?? null;
+    if (!data) loadError.value = 'not-found';
   } finally {
     if (sequence === requestSequence) endLoading();
   }
+}
+
+function backToList() {
+  router.push({ name: 'records_ledger' });
 }
 
 async function applyStatus(value: Api.Item.Status) {
@@ -125,6 +163,8 @@ function remove() {
 }
 
 watch(itemId, () => {
+  item.value = null;
+  loadError.value = null;
   if (itemId.value) load();
 });
 
@@ -133,7 +173,22 @@ onMounted(load);
 
 <template>
   <NSpin :show="loading">
-    <div v-if="item" class="record-detail-page" :style="pageStyle">
+    <PageError
+      v-if="loadError"
+      :title="loadError === 'not-found' ? '记录不存在或已删除' : '记录加载失败'"
+      :message="
+        loadError === 'not-found'
+          ? '这条记录可能已被移入回收站，或链接中的编号有误。'
+          : '请检查网络连接或后端服务后重试。'
+      "
+      :retry-text="loadError === 'not-found' ? '重新加载' : '重试'"
+      :tone="loadError === 'not-found' ? 'warning' : 'danger'"
+      @retry="load"
+    >
+      <NButton size="small" @click="backToList">返回台账</NButton>
+    </PageError>
+
+    <div v-else-if="item" class="record-detail-page" :style="pageStyle">
       <header class="card record-hero">
         <div class="record-hero__head">
           <div class="record-identity">
@@ -164,12 +219,16 @@ onMounted(load);
                 {{ item.assignee?.display_name ?? '未指派' }}
               </span>
               <span class="record-meta__item">
-                <SvgIcon icon="mdi:clock-outline" />
-                {{ formatDateTime(item.last_activity_at) }} 更新
+                <SvgIcon icon="mdi:calendar-outline" />
+                截止 {{ item.due_date ?? '未设置' }}
               </span>
               <span v-if="dueState" class="record-meta__flag" :class="`record-meta__flag--${dueState.tone}`">
                 <SvgIcon icon="mdi:calendar-alert-outline" />
                 {{ dueState.label }}
+              </span>
+              <span class="record-meta__updated">
+                <SvgIcon icon="mdi:clock-outline" />
+                {{ formatDateTime(item.last_activity_at) }} 更新
               </span>
             </div>
           </div>
@@ -204,7 +263,7 @@ onMounted(load);
                 <span
                   v-if="item.ai_meta"
                   class="record-ai-badge"
-                  :title="`AI 解析来源：${item.ai_meta.source ?? '未知'}`"
+                  :title="`AI 解析来源：${aiSourceLabel}`"
                 >
                   <SvgIcon icon="mdi:creation-outline" />
                   AI 解析 {{ Math.round(Number(item.ai_meta.confidence ?? 0) * 100) }}%
@@ -230,7 +289,7 @@ onMounted(load);
 
               <div v-if="item.ai_meta" class="record-ai-note">
                 <SvgIcon icon="mdi:robot-outline" />
-                <span>来源：{{ item.ai_meta.source ?? '未记录' }}</span>
+                <span>来源：{{ aiSourceLabel }}</span>
                 <span>创建：{{ formatDateTime(item.created_at) }}</span>
               </div>
             </div>
@@ -240,47 +299,72 @@ onMounted(load);
         </main>
 
         <aside class="record-rail">
-          <section class="card record-panel">
-            <div class="record-panel__section record-properties">
-              <div class="record-section__head">
-                <h2 class="record-section__title">记录属性</h2>
-              </div>
-              <dl class="record-property-list">
-                <div>
-                  <dt>项目</dt>
-                  <dd>{{ item.project?.name ?? '未归类' }}</dd>
-                </div>
-                <div>
-                  <dt>负责人</dt>
-                  <dd>{{ item.assignee?.display_name ?? '未指派' }}</dd>
-                </div>
-                <div>
-                  <dt>提出人</dt>
-                  <dd>{{ item.reporter?.display_name ?? '-' }}</dd>
-                </div>
-                <div>
-                  <dt>截止日期</dt>
-                  <dd class="tabular">{{ item.due_date ?? '-' }}</dd>
-                </div>
-                <div>
-                  <dt>完成时间</dt>
-                  <dd class="tabular">{{ formatDateTime(item.completed_at) }}</dd>
-                </div>
-                <div>
-                  <dt>来源</dt>
-                  <dd>{{ item.source ?? '-' }}</dd>
-                </div>
-              </dl>
-            </div>
+          <section class="card record-rail__card">
+            <nav class="record-rail__tabs" aria-label="记录辅助信息">
+              <button
+                v-for="tab in RAIL_TABS"
+                :key="tab.key"
+                type="button"
+                class="record-rail__tab"
+                :class="{ 'is-active': railTab === tab.key }"
+                :aria-selected="railTab === tab.key"
+                @click="railTab = tab.key"
+              >
+                <SvgIcon :icon="tab.icon" />
+                <span>{{ tab.label }}</span>
+                <small v-if="tab.count === 'worklog'">{{ item.worklog_count }}</small>
+                <small v-else-if="tab.count === 'attachment'">{{ item.attachments.length }}</small>
+              </button>
+            </nav>
 
-            <div class="record-context-scroll">
-              <ItemWorklogPanel :item-id="item.id" :estimated-days="item.estimated_days" @changed="load" />
+            <div class="record-rail__body">
+              <div v-if="railTab === 'properties'" class="record-panel__section record-properties">
+                <dl class="record-property-list">
+                  <div>
+                    <dt>所属部门</dt>
+                    <dd>{{ item.dept_name ?? '-' }}</dd>
+                  </div>
+                  <div>
+                    <dt>提出人</dt>
+                    <dd>{{ item.reporter?.display_name ?? '-' }}</dd>
+                  </div>
+                  <div>
+                    <dt>完成时间</dt>
+                    <dd class="tabular">{{ formatDateTime(item.completed_at) }}</dd>
+                  </div>
+                  <div>
+                    <dt>实际工时</dt>
+                    <dd class="tabular">{{ item.actual_days }} 人天</dd>
+                  </div>
+                  <div>
+                    <dt>来源</dt>
+                    <dd>{{ item.source ?? '-' }}</dd>
+                  </div>
+                  <div>
+                    <dt>创建时间</dt>
+                    <dd class="tabular">{{ formatDateTime(item.created_at) }}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <ItemWorklogPanel
+                v-else-if="railTab === 'worklog'"
+                :item-id="item.id"
+                :estimated-days="item.estimated_days"
+                @changed="load"
+              />
               <ItemLibraryPanel
+                v-else-if="railTab === 'library'"
                 :item-id="item.id"
                 :can-manage="canManageLibraryLinks"
                 @changed="load"
               />
-              <ItemAttachmentPanel :item-id="item.id" :attachments="item.attachments" @changed="load" />
+              <ItemAttachmentPanel
+                v-else
+                :item-id="item.id"
+                :attachments="item.attachments"
+                @changed="load"
+              />
             </div>
           </section>
         </aside>

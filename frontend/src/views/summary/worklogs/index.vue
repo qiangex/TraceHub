@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import dayjs from 'dayjs';
 import type { DataTableSortState } from 'naive-ui';
+import dayjs from 'dayjs';
 import type { FlatResponseData } from '@sa/axios';
 import { useBoolean } from '@sa/hooks';
-import { exportWorklogs, fetchWorklogs, fetchWorklogSummary } from '@/service/api';
-import { useWorklogMutations } from '@/hooks/business/worklog';
-import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
+import { downloadBlob } from '@/utils/common';
+import { exportWorklogs, fetchWorklogs, fetchWorklogReport, fetchWorklogSummary } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
-import { downloadBlob } from '@/utils/common';
+import { useWorklogMutations } from '@/hooks/business/worklog';
+import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
 import WorklogFilterBar from './modules/filter-bar.vue';
+import { createWorklogGroupColumns } from './modules/group-columns';
+import type { WorklogGroupRow } from './modules/group-columns';
 import type { WorklogPeriodMode } from './modules/period-options';
 import { createWorklogColumns } from './modules/table-columns';
 import type { WorklogSortField } from './modules/table-columns';
@@ -28,6 +30,7 @@ const { batchRemoving, removeWorklog, removeWorklogs } = useWorklogMutations();
 const authStore = useAuthStore();
 const currentUserId = Number(authStore.userInfo.userId) || null;
 const currentMonth = dayjs().format('YYYY-MM');
+const viewMode = ref<'group' | 'detail'>('group');
 const periodMode = ref<WorklogPeriodMode>('this_month');
 const dateRange = ref<[string, string] | null>(monthRange(currentMonth));
 const projectId = ref<number | null>(null);
@@ -40,6 +43,10 @@ const overviewDimension = ref<'project' | 'user'>('project');
 const summary = ref<Api.Worklog.Summary | null>(null);
 const editing = ref<Api.Worklog.Item | null>(null);
 const reportFilters = ref<Api.Worklog.ReportFilters>({});
+const groupRows = ref<WorklogGroupRow[]>([]);
+const groupLoading = ref(false);
+const groupPage = ref(1);
+const groupPageSize = ref(10);
 let summaryRequestSequence = 0;
 
 function monthRange(month: string): [string, string] {
@@ -132,31 +139,40 @@ const overviewTitle = computed(() => {
 const totalDaysLabel = computed(() =>
   Number(summary.value?.total_days ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 );
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
+const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
+  WorklogListResponse,
+  Api.Worklog.Item
+>({
+  api: (): Promise<WorklogListResponse> =>
+    fetchWorklogs({
+      ...filters.value,
+      page: pagination.page,
+      pageSize: pagination.pageSize
+    }),
+  transform: pageResultTransform,
+  immediate: false,
+  columns: () =>
+    createWorklogColumns({
+      rowNumberOf,
+      sortOrderOf,
+      onEdit: openEdit,
+      onRemove: remove
+    }),
+  paginationProps: { pageSizes: [10, 20, 50, 100] }
+});
 
-const { columns, data, loading, pagination, mobilePagination, getData } =
-  useNaivePaginatedTable<WorklogListResponse, Api.Worklog.Item>({
-    api: (): Promise<WorklogListResponse> =>
-      fetchWorklogs({
-        ...filters.value,
-        page: pagination.page,
-        pageSize: pagination.pageSize
-      }),
-    transform: pageResultTransform,
-    immediate: false,
-    columns: () =>
-      createWorklogColumns({
-        rowNumberOf,
-        sortOrderOf,
-        onEdit: openEdit,
-        onRemove: remove
-      }),
-    paginationProps: { pageSizes: [10, 20, 50, 100] }
-  });
-
+const totalWorklogCount = computed(() => summary.value?.total_count ?? pagination.itemCount);
 const tableScrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
 );
+const groupColumns = createWorklogGroupColumns({ onEdit: openEdit, onRemove: remove });
+const groupTableScrollX = computed(() =>
+  groupColumns.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
+);
+const pagedGroupRows = computed(() => {
+  const start = (groupPage.value - 1) * groupPageSize.value;
+  return groupRows.value.slice(start, start + groupPageSize.value);
+});
 
 function rowNumberOf(rowIndex: number) {
   const { page = 1, pageSize = 10 } = pagination;
@@ -176,10 +192,7 @@ function handleSorter(payload: DataTableSortState | DataTableSortState[] | null)
   const sorter = Array.isArray(payload) ? payload[0] : payload;
   const field = sorter?.columnKey as WorklogSortField | undefined;
 
-  if (
-    !field ||
-    !['title', 'work_date', 'kind', 'user_name', 'project_name', 'dept_name', 'days'].includes(field)
-  ) {
+  if (!field || !['title', 'work_date', 'kind', 'user_name', 'project_name', 'dept_name', 'days'].includes(field)) {
     return;
   }
 
@@ -208,9 +221,43 @@ async function loadSummary() {
   summary.value = summaryData;
 }
 
+async function loadGroups() {
+  groupLoading.value = true;
+
+  try {
+    const { data: report, error } = await fetchWorklogReport(filters.value);
+
+    if (error || !report) {
+      groupRows.value = [];
+      return;
+    }
+
+    groupRows.value = report.groups
+      .flatMap(group =>
+        group.entries.map(entry => ({
+          ...entry,
+          key: `${group.user?.id ?? 'none'}:${entry.item_id ?? entry.worklogs[0]?.id ?? entry.code}`,
+          user: group.user
+        }))
+      )
+      .sort((left, right) => right.last_work_date.localeCompare(left.last_work_date));
+
+    const lastPage = Math.max(1, Math.ceil(groupRows.value.length / groupPageSize.value));
+    if (groupPage.value > lastPage) groupPage.value = lastPage;
+  } finally {
+    groupLoading.value = false;
+  }
+}
+
 async function refresh() {
   checkedIds.value = [];
   await loadSummary();
+
+  if (viewMode.value === 'group') {
+    await loadGroups();
+    return;
+  }
+
   await getData();
 }
 
@@ -300,6 +347,12 @@ watch(
     checkedIds.value = [];
     await loadSummary();
 
+    if (viewMode.value === 'group') {
+      groupPage.value = 1;
+      await loadGroups();
+      return;
+    }
+
     if (pagination.page !== 1) {
       pagination.page = 1;
       return;
@@ -310,25 +363,42 @@ watch(
   { immediate: true }
 );
 
+watch(viewMode, async mode => {
+  checkedIds.value = [];
+
+  if (mode === 'group') {
+    groupPage.value = 1;
+    await loadGroups();
+    return;
+  }
+
+  if (pagination.page !== 1) {
+    pagination.page = 1;
+    return;
+  }
+
+  await getData();
+});
+
 onMounted(() => {
   metaStore.load();
 });
 </script>
 
 <template>
-  <div class="worklog-page flex min-w-0 flex-1 flex-col">
-    <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <WorklogOverview
-        v-model:dimension="overviewDimension"
-        :summary="summary"
-        :period-label="periodLabel"
-        :selected-project-label="selectedProjectLabel"
-        :selected-user-label="selectedUserLabel"
-        :selected-kind-label="selectedKindLabel"
-        :overview-title="overviewTitle"
-        :total-days-label="totalDaysLabel"
-      />
+  <div class="worklog-page flex min-h-0 min-w-0 flex-1 flex-col">
+    <WorklogOverview
+      v-model:dimension="overviewDimension"
+      :summary="summary"
+      :period-label="periodLabel"
+      :selected-project-label="selectedProjectLabel"
+      :selected-user-label="selectedUserLabel"
+      :selected-kind-label="selectedKindLabel"
+      :overview-title="overviewTitle"
+      :total-days-label="totalDaysLabel"
+    />
 
+    <div class="card worklog-detail-card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <WorklogFilterBar
         v-model:period-mode="periodMode"
         v-model:date-range="dateRange"
@@ -339,27 +409,75 @@ onMounted(() => {
         :project-options="metaStore.projectOptions"
         :user-options="metaStore.userOptions"
         :can-reset="canReset"
-        :can-report="Boolean(pagination.itemCount)"
-        :can-export="Boolean(pagination.itemCount)"
-        :selected-count="checkedIds.length"
-        :deleting="batchRemoving"
         @reset="resetFilters"
-        @report="openReport"
-        @export="exportExcel"
-        @create="openCreate"
-        @delete="removeSelected"
-      />
+      >
+        <template #actions>
+          <NRadioGroup v-model:value="viewMode" size="small">
+            <NRadioButton value="group">按记录</NRadioButton>
+            <NRadioButton value="detail">逐笔</NRadioButton>
+          </NRadioGroup>
+          <span class="hidden text-10.5px text-muted lg:inline">
+            {{ viewMode === 'group' ? '单位：人天 · 展开查看逐笔' : '单位：人天 · 支持 0.5 半日' }}
+          </span>
+          <NButton
+            size="small"
+            secondary
+            :disabled="!totalWorklogCount"
+            :title="checkedIds.length ? `只上报勾选的 ${checkedIds.length} 笔报工` : '按当前筛选条件上报全部报工'"
+            @click="openReport"
+          >
+            <template #icon><SvgIcon icon="mdi:clipboard-text-outline" /></template>
+            上报名单{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
+          </NButton>
+          <NButton size="small" secondary :disabled="!totalWorklogCount" @click="exportExcel">
+            <template #icon><SvgIcon icon="mdi:file-excel-outline" /></template>
+            导出表格
+          </NButton>
+          <NButton size="small" type="primary" @click="openCreate">
+            <template #icon><SvgIcon icon="mdi:plus" /></template>
+            记一笔工时
+          </NButton>
+          <NButton
+            v-if="viewMode === 'detail' && checkedIds.length"
+            size="tiny"
+            secondary
+            type="error"
+            :loading="batchRemoving"
+            @click="removeSelected"
+          >
+            <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
+            删除所选
+          </NButton>
+        </template>
+      </WorklogFilterBar>
 
-      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
-        <div class="mb-9px flex shrink-0 flex-wrap items-center gap-8px">
-          <h2 class="m-0 text-13px font-600 text-ink">工时明细</h2>
-          <span class="text-11px text-muted">共 {{ pagination.itemCount }} 笔</span>
-          <span v-if="checkedIds.length" class="text-11px text-primary">已选 {{ checkedIds.length }} 笔</span>
-          <span class="ml-auto hidden text-11px text-muted lg:inline">工时单位为人天，支持 0.5 半日</span>
-        </div>
-
-        <div class="min-h-240px flex-1 overflow-hidden rd-10px border border-line">
+      <div class="flex min-h-0 flex-1 flex-col px-14px pb-14px pt-10px max-sm:px-12px">
+        <div class="min-h-240px flex-1 overflow-hidden rd-9px border border-line">
           <NDataTable
+            v-if="viewMode === 'group'"
+            flex-height
+            size="small"
+            class="h-full"
+            :bordered="false"
+            :single-line="false"
+            :data="pagedGroupRows"
+            :loading="groupLoading"
+            :scroll-x="groupTableScrollX"
+            :pagination="false"
+            :row-key="row => row.key"
+            :columns="groupColumns"
+          >
+            <template #empty>
+              <div class="worklog-empty">
+                <span><SvgIcon icon="mdi:clock-plus-outline" /></span>
+                <strong>本区间还没有报工</strong>
+                <p>记一笔工时，汇总和明细会同步更新。</p>
+                <NButton size="small" type="primary" secondary @click="openCreate">记一笔工时</NButton>
+              </div>
+            </template>
+          </NDataTable>
+          <NDataTable
+            v-else
             remote
             flex-height
             size="small"
@@ -373,19 +491,38 @@ onMounted(() => {
             :checked-row-keys="checkedIds"
             :row-key="row => row.id"
             :columns="columns"
-            :theme-overrides="tableThemeOverrides"
             @update:sorter="handleSorter"
             @update:checked-row-keys="updateCheckedIds"
           >
             <template #empty>
-              <p class="m-0 py-16px text-center text-12px text-muted">本区间还没有报工</p>
+              <div class="worklog-empty">
+                <span><SvgIcon icon="mdi:clock-plus-outline" /></span>
+                <strong>本区间还没有报工</strong>
+                <p>记一笔工时，汇总和明细会同步更新。</p>
+                <NButton size="small" type="primary" secondary @click="openCreate">记一笔工时</NButton>
+              </div>
             </template>
           </NDataTable>
         </div>
 
-        <footer class="mt-12px flex flex-wrap items-center gap-10px">
-          <span class="text-12px text-muted">共 {{ pagination.itemCount }} 笔报工</span>
-          <NPagination v-if="pagination.itemCount" v-bind="mobilePagination" class="ml-auto" />
+        <footer
+          v-if="viewMode === 'group' && groupRows.length"
+          class="mt-10px flex flex-wrap items-center justify-end gap-10px"
+        >
+          <NPagination
+            v-model:page="groupPage"
+            v-model:page-size="groupPageSize"
+            :item-count="groupRows.length"
+            :page-sizes="[10, 20, 50]"
+            show-size-picker
+            class="ml-auto"
+          />
+        </footer>
+        <footer
+          v-else-if="viewMode === 'detail' && pagination.itemCount"
+          class="mt-10px flex flex-wrap items-center justify-end gap-10px"
+        >
+          <NPagination v-bind="mobilePagination" class="ml-auto" />
         </footer>
       </div>
     </div>

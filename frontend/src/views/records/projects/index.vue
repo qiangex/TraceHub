@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onActivated, onMounted, ref } from 'vue';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { deleteProject, fetchProjectSummary, fetchProjects, updateProject } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
+import { useAuth } from '@/hooks/business/auth';
 import ProjectCard from './modules/project-card.vue';
 import ProjectCompactTable from './modules/project-compact-table.vue';
 import ProjectFormDialog from './modules/project-form-dialog.vue';
@@ -19,12 +20,18 @@ type ProjectViewMode = 'cards' | 'table';
  * 都围绕项目聚合，避免把项目管理页做成另一张记录表。
  */
 const metaStore = useMetaStore();
+const { hasAuth } = useAuth();
 const { loading, startLoading, endLoading } = useLoading();
 const { bool: formVisible, setTrue: openForm } = useBoolean();
+const canAdd = computed(() => hasAuth('ledger:project:add'));
+const canEdit = computed(() => hasAuth('ledger:project:edit'));
+const canRemove = computed(() => hasAuth('ledger:project:remove'));
+let firstActivation = true;
 
 const summaries = ref<Api.Project.Summary[]>([]);
 const projects = ref<Api.Project.ListItem[]>([]);
 const editing = ref<Api.Project.ListItem | null>(null);
+const loadError = ref(false);
 
 const statusView = ref<ProjectView>('all');
 const viewMode = ref<ProjectViewMode>('cards');
@@ -101,6 +108,7 @@ const visible = computed(() => {
     })
     .sort(compare);
 });
+const hasUnassignedVisible = computed(() => visible.value.some(summary => !summary.project_id));
 
 const hasRefinements = computed(() => Boolean(keyword.value.trim() || attentionOnly.value));
 const canReset = computed(() => statusView.value !== 'all' || hasRefinements.value);
@@ -173,19 +181,24 @@ async function load() {
     await metaStore.load();
     const [summaryRes, projectRes] = await Promise.all([fetchProjectSummary(), fetchProjects(true)]);
 
-    summaries.value = summaryRes.data ?? [];
-    projects.value = projectRes.data ?? [];
+    loadError.value = Boolean(summaryRes.error || projectRes.error);
+    if (summaryRes.data) summaries.value = summaryRes.data;
+    if (projectRes.data) projects.value = projectRes.data;
   } finally {
     endLoading();
   }
 }
 
 function openCreate() {
+  if (!canAdd.value) return;
+
   editing.value = null;
   openForm();
 }
 
 function openEdit(summary: Api.Project.Summary) {
+  if (!canEdit.value) return;
+
   const project = projectOf(summary);
 
   if (!project) return;
@@ -209,6 +222,8 @@ async function applyProjectStatus(summary: Api.Project.Summary, nextStatus: 'act
 }
 
 function toggleProjectStatus(summary: Api.Project.Summary) {
+  if (!canEdit.value) return;
+
   const project = projectOf(summary);
 
   if (!project) return;
@@ -230,6 +245,8 @@ function toggleProjectStatus(summary: Api.Project.Summary) {
 }
 
 function remove(summary: Api.Project.Summary) {
+  if (!canRemove.value) return;
+
   window.$dialog?.warning({
     title: '删除项目',
     content: `确认删除项目「${summary.name}」？项目下的记录不会被删除，只会变成“未归类”。`,
@@ -253,6 +270,15 @@ function resetFilters() {
 }
 
 onMounted(load);
+onActivated(() => {
+  // 首次挂载已经由 onMounted 拉取；这里只处理从其他标签页切回来的情况。
+  if (firstActivation) {
+    firstActivation = false;
+    return;
+  }
+
+  void load();
+});
 </script>
 
 <template>
@@ -264,14 +290,35 @@ onMounted(load);
           <NRadioButton value="active">进行中 {{ activeProjectCount }}</NRadioButton>
           <NRadioButton value="archived">已归档 {{ archivedProjectCount }}</NRadioButton>
         </NRadioGroup>
-        <span class="text-12px text-muted">{{ visible.length }} 个项目</span>
+        <span class="text-12px text-muted">
+          {{ visible.length }} 个项目<template v-if="hasUnassignedVisible">（含未归类）</template>
+        </span>
         <NTag v-if="portfolio.attention" size="small" type="error" :bordered="false">
           {{ portfolio.attention }} 个需关注
         </NTag>
       </template>
     </PageHeader>
 
+    <div
+      v-if="loadError && summaries.length"
+      class="mb-3 flex shrink-0 flex-wrap items-center gap-2.5 border border-warn/30 rd-8px bg-warn-soft px-3.5 py-2.5 text-12px"
+      role="status"
+    >
+      <SvgIcon class="text-15px text-warn" icon="mdi:cloud-alert-outline" />
+      <span class="text-ink-soft">刷新失败，当前显示的是上次加载结果。</span>
+      <NButton class="ml-auto" size="tiny" secondary @click="load">重试</NButton>
+    </div>
+
+    <PageError
+      v-if="loadError && !summaries.length"
+      class="flex-1"
+      title="项目数据加载失败"
+      message="没有拿到项目主数据和汇总信息，请检查后端服务后重试。"
+      @retry="load"
+    />
+
     <NSpin
+      v-else
       :show="loading"
       class="flex min-h-0 flex-1 flex-col"
       content-class="flex min-h-0 flex-1 flex-col"
@@ -381,7 +428,7 @@ onMounted(load);
                   </span>
                 </NRadioButton>
               </NRadioGroup>
-              <NButton type="primary" size="small" @click="openCreate">
+              <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
                 <template #icon><SvgIcon icon="mdi:plus" /></template>
                 新建项目
               </NButton>
@@ -394,6 +441,8 @@ onMounted(load);
               :key="summary.project_id || 'unassigned'"
               :summary="summary"
               :project="projectOf(summary)"
+              :can-edit="canEdit"
+              :can-remove="canRemove"
               @edit="openEdit(summary)"
               @toggle-status="toggleProjectStatus(summary)"
               @remove="remove(summary)"
@@ -404,6 +453,8 @@ onMounted(load);
             v-else-if="visible.length"
             :summaries="visible"
             :projects="projects"
+            :can-edit="canEdit"
+            :can-remove="canRemove"
             @edit="openEdit"
             @toggle-status="toggleProjectStatus"
             @remove="remove"
@@ -418,7 +469,7 @@ onMounted(load);
               <p class="text-12px leading-18px">{{ emptyState.hint }}</p>
             </div>
             <NButton v-if="canReset" size="small" secondary @click="resetFilters">清除筛选</NButton>
-            <NButton v-else type="primary" @click="openCreate">新建第一个项目</NButton>
+            <NButton v-else-if="canAdd" type="primary" @click="openCreate">新建第一个项目</NButton>
           </div>
         </section>
 
@@ -430,7 +481,7 @@ onMounted(load);
             <h3 class="text-14px font-600">{{ emptyState.title }}</h3>
             <p class="text-12px leading-18px">{{ emptyState.hint }}</p>
           </div>
-          <NButton type="primary" @click="openCreate">新建第一个项目</NButton>
+          <NButton v-if="canAdd" type="primary" @click="openCreate">新建第一个项目</NButton>
         </section>
       </div>
     </NSpin>

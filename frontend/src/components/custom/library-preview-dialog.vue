@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { fetchLibraryPreview, fetchLibraryPreviewFile, downloadLibraryVersion } from '@/service/api';
 import PdfDocumentPreview from './pdf-document-preview.vue';
 
@@ -22,6 +22,8 @@ const loading = ref(false);
 const preview = ref<Api.Library.Preview | null>(null);
 const pdfBlob = ref<Blob | null>(null);
 const activeSheet = ref('');
+const textBody = ref<HTMLElement | null>(null);
+const textLocatorMissing = ref(false);
 
 const currentSheet = computed(
   () => preview.value?.sheets.find(sheet => sheet.name === activeSheet.value) ?? preview.value?.sheets[0] ?? null
@@ -30,6 +32,14 @@ const sheetColumnCount = computed(() =>
   Math.max(1, ...(currentSheet.value?.rows.map(row => row.length) ?? [1]))
 );
 const initialPdfPage = computed(() => Number(props.locator?.page ?? 1));
+const sectionLocator = computed(() => {
+  const section = props.locator?.section;
+  return typeof section === 'string' && section.trim() ? section.trim() : '';
+});
+const rowLocator = computed(() => {
+  const row = props.locator?.row_from ?? props.locator?.row;
+  return typeof row === 'number' && row > 0 ? Math.floor(row) : null;
+});
 
 watch(
   () => [visible.value, props.documentId, props.versionId] as const,
@@ -53,6 +63,9 @@ async function load() {
     preview.value = data;
     activeSheet.value =
       typeof props.locator?.sheet === 'string' ? props.locator.sheet : data.sheets[0]?.name ?? '';
+    textLocatorMissing.value = false;
+    await nextTick();
+    window.requestAnimationFrame(() => locateInText());
     if (data.kind === 'pdf' && props.versionId) {
       const file = await fetchLibraryPreviewFile(props.versionId);
       if (file.data) pdfBlob.value = file.data;
@@ -64,6 +77,42 @@ async function load() {
 
 function clearPdf() {
   pdfBlob.value = null;
+  textBody.value
+    ?.querySelectorAll('.library-preview__target')
+    .forEach(element => element.classList.remove('library-preview__target'));
+}
+
+/** Markdown/纯文本没有页码，按命中章节或行号滚到对应位置。 */
+function locateInText() {
+  const root = textBody.value;
+  if (!root) return;
+
+  let target: HTMLElement | null = null;
+  const section = sectionLocator.value;
+  if (section) {
+    const headings = Array.from(root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'));
+    target =
+      headings.find(heading => normalizeText(heading.textContent) === normalizeText(section)) ??
+      headings.find(heading => normalizeText(heading.textContent).includes(normalizeText(section))) ??
+      null;
+  }
+
+  if (!target && rowLocator.value) {
+    const rows = Array.from(root.querySelectorAll<HTMLElement>('tr'));
+    target = rows[Math.max(0, rowLocator.value - 1)] ?? null;
+  }
+
+  if (target) {
+    target.scrollIntoView({ block: 'center' });
+    target.classList.add('library-preview__target');
+    return;
+  }
+
+  if (section || rowLocator.value) textLocatorMissing.value = true;
+}
+
+function normalizeText(value: string | null | undefined) {
+  return (value ?? '').replace(/\s+/g, '').toLowerCase();
 }
 
 function download() {
@@ -100,6 +149,14 @@ function download() {
       <NAlert v-if="preview?.warning" class="mb-10px shrink-0" type="warning" :bordered="false">
         {{ preview.warning }}
       </NAlert>
+      <NAlert
+        v-if="textLocatorMissing && (sectionLocator || rowLocator)"
+        class="mb-10px shrink-0"
+        type="info"
+        :bordered="false"
+      >
+        未在原文中找到精确位置，已打开整篇资料。
+      </NAlert>
 
       <div v-if="loading" class="grid min-h-0 flex-1 place-items-center rd-10px border border-line bg-sunken">
         <div class="flex flex-col items-center gap-10px">
@@ -116,6 +173,7 @@ function download() {
 
       <div
         v-else-if="preview?.kind === 'markdown'"
+        ref="textBody"
         class="min-h-0 flex-1 overflow-y-auto rd-10px border border-line bg-panel px-24px py-20px"
       >
         <MarkdownBlock :source="preview.text ?? ''" />
@@ -123,6 +181,7 @@ function download() {
 
       <pre
         v-else-if="preview?.kind === 'text'"
+        ref="textBody"
         class="m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rd-10px border border-line bg-panel p-20px text-12px leading-relaxed text-ink-soft"
       >{{ preview.text }}</pre>
 
@@ -169,4 +228,11 @@ function download() {
   </NModal>
 </template>
 
-<style scoped></style>
+<style scoped>
+:deep(.library-preview__target) {
+  border-radius: 4px;
+  outline: 2px solid color-mix(in srgb, rgb(var(--primary-color)) 38%, transparent);
+  outline-offset: 3px;
+  background: color-mix(in srgb, rgb(var(--primary-color)) 7%, transparent);
+}
+</style>

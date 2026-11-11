@@ -205,4 +205,5 @@ class ItemDetail(ItemBrief):
 class BoardColumn(BaseModel):
     key: str
     label: str
+    total: int = 0
     items: list[ItemBrief] = Field(default_factory=list)

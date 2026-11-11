@@ -32,6 +32,15 @@ def test_filter_by_project_and_type(client, auth_headers, project):
     assert filtered["items"][0]["title"] == "需求 A"
 
 
+def test_filter_unassigned_project(client, auth_headers, project):
+    client.post("/api/v1/items", json={"title": "有项目", "project_id": project.id}, headers=auth_headers)
+    client.post("/api/v1/items", json={"title": "未归类"}, headers=auth_headers)
+
+    filtered = client.get("/api/v1/items?project_id=0", headers=auth_headers).json()
+    assert filtered["total"] == 1
+    assert filtered["items"][0]["title"] == "未归类"
+
+
 def test_overdue_filter(client, auth_headers):
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     tomorrow = (date.today() + timedelta(days=1)).isoformat()

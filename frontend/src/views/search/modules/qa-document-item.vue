@@ -8,10 +8,10 @@ const props = defineProps<{ hit: Api.Library.DocumentHit }>();
 const emit = defineEmits<{ open: [hit: Api.Library.DocumentHit] }>();
 
 const matchLabel = computed(() => {
-  if (props.hit.match_type === 'title') return '标题命中';
-  if (props.hit.match_type === 'filename') return '文件名命中';
-  if (props.hit.match_type === 'semantic') return '语义命中';
-  return '正文命中';
+  if (props.hit.match_type === 'title') return '标题包含检索词';
+  if (props.hit.match_type === 'filename') return '文件名包含检索词';
+  if (props.hit.match_type === 'semantic') return '语义相近';
+  return '正文包含检索词';
 });
 </script>
 
@@ -26,6 +26,9 @@ const matchLabel = computed(() => {
         <strong>{{ hit.document.title }}</strong>
         <span class="qa-document-item__version">V{{ hit.version?.version_no ?? '?' }}</span>
         <span v-if="hit.ocr_used" class="qa-document-item__ocr">OCR</span>
+        <span v-if="hit.duplicate_count" class="qa-document-item__duplicate">
+          另有 {{ hit.duplicate_count }} 份相同文件
+        </span>
       </span>
 
       <span class="qa-document-item__meta">
@@ -58,7 +61,7 @@ const matchLabel = computed(() => {
   align-items: center;
   gap: 14px;
   grid-template-columns: 42px minmax(220px, 0.9fr) minmax(280px, 1.3fr) 16px;
-  padding: 14px 16px;
+  padding: 11px 16px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -114,26 +117,33 @@ const matchLabel = computed(() => {
   min-width: 0;
   overflow: hidden;
   color: var(--th-ink);
-  font-size: 14.5px;
-  font-weight: 600;
+  font-size: var(--qa-font-item);
+  font-weight: 620;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .qa-document-item__version,
-.qa-document-item__ocr {
+.qa-document-item__ocr,
+.qa-document-item__duplicate {
   flex: 0 0 auto;
   padding: 2px 6px;
   border-radius: 5px;
   background: var(--qa-doc-soft);
   color: var(--qa-doc-accent);
-  font-size: 10.5px;
+  font-size: var(--qa-font-label);
   line-height: 1.5;
 }
 
 .qa-document-item__ocr {
   background: var(--th-warn-soft);
   color: var(--th-warn);
+}
+
+.qa-document-item__duplicate {
+  background: var(--th-sunken);
+  color: var(--th-muted);
+  font-weight: 500;
 }
 
 .qa-document-item__meta {
@@ -143,7 +153,7 @@ const matchLabel = computed(() => {
   align-items: center;
   gap: 5px;
   color: var(--th-muted);
-  font-size: 11px;
+  font-size: var(--qa-font-meta);
 }
 
 .qa-document-item__meta i {
@@ -169,7 +179,7 @@ const matchLabel = computed(() => {
   border-radius: 999px;
   background: var(--qa-doc-soft);
   color: var(--qa-doc-accent);
-  font-size: 10.5px;
+  font-size: var(--qa-font-label);
   font-weight: 600;
 }
 
@@ -177,8 +187,8 @@ const matchLabel = computed(() => {
   display: -webkit-box;
   overflow: hidden;
   color: var(--th-ink-soft);
-  font-size: 12.5px;
-  line-height: 1.7;
+  font-size: var(--qa-font-body);
+  line-height: 1.75;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
@@ -201,7 +211,7 @@ const matchLabel = computed(() => {
     align-items: start;
     gap: 10px;
     grid-template-columns: 40px minmax(0, 1fr) 14px;
-    padding: 12px;
+    padding: 11px;
   }
 
   .qa-document-item__excerpt {

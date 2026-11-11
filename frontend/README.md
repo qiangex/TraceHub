@@ -28,10 +28,14 @@ pnpm dev
 ## 检查
 
 ```bash
+pnpm icons:check
 pnpm typecheck
 pnpm build:test
 pnpm lint
 ```
+
+`pnpm dev` / `pnpm build:test` 会先生成离线图标包；改了源码里的 Iconify 图标后，
+执行 `pnpm icons:offline` 并提交 `public/iconify/` 与 `src/constants/offline-icons.json`。
 
 ## 目录
 

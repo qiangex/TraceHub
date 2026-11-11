@@ -11,16 +11,16 @@ export interface QueueFilter {
 export const QUEUE_FILTERS: QueueFilter[] = [
   { key: 'all', label: '全部', icon: 'mdi:format-list-checks' },
   { key: 'overdue', label: '超期', icon: 'mdi:alert-circle-outline' },
-  { key: 'due_today', label: '今天', icon: 'mdi:calendar-today-outline' },
-  { key: 'due_soon', label: '3 天内', icon: 'mdi:calendar-arrow-right' },
-  { key: 'stale', label: '停滞', icon: 'mdi:clock-alert-outline' },
+  { key: 'due_today', label: '今日到期', icon: 'mdi:calendar-today-outline' },
+  { key: 'due_soon', label: '未来 3 天', icon: 'mdi:calendar-arrow-right' },
+  { key: 'stale', label: '停滞', icon: 'mdi:clock-alert-outline' }
 ];
 
 export const KIND_META: Record<Api.Reminder.Kind, { label: string; icon: string }> = {
   overdue: { label: '超期', icon: 'mdi:alert-circle-outline' },
   due_today: { label: '今日', icon: 'mdi:calendar-today-outline' },
   due_soon: { label: '即将', icon: 'mdi:calendar-arrow-right' },
-  stale: { label: '停滞', icon: 'mdi:clock-alert-outline' },
+  stale: { label: '停滞', icon: 'mdi:clock-alert-outline' }
 };
 
 export function reminderSignal(entry: Api.Reminder.Item): string {
@@ -42,12 +42,12 @@ export function completionPercent(summary: Api.Project.Summary): number {
 /** 风险雷达只收有超期或停滞的项目：超期优先，其次停滞，再按在办量。 */
 export function attentionProjects(summaries: Api.Project.Summary[]): Api.Project.Summary[] {
   return [...summaries]
-    .filter((summary) => summary.overdue > 0 || summary.stale > 0)
+    .filter(summary => summary.overdue > 0 || summary.stale > 0)
     .sort(
       (a, b) =>
         b.overdue - a.overdue ||
         b.stale - a.stale ||
         openCount(b) - openCount(a) ||
-        a.name.localeCompare(b.name, 'zh-Hans-CN'),
+        a.name.localeCompare(b.name, 'zh-Hans-CN')
     );
 }

@@ -1,8 +1,8 @@
 import { h } from 'vue';
 import { NButton, NTag } from 'naive-ui';
-import SvgIcon from '@/components/custom/svg-icon.vue';
-import { libraryCategoryColor, libraryCategoryLabel } from '@/constants/library';
+import { LIBRARY_IMPORT_STATUS_META, libraryCategoryColor, libraryCategoryLabel } from '@/constants/library';
 import { formatDateTime } from '@/utils/common';
+import SvgIcon from '@/components/custom/svg-icon.vue';
 
 interface ColumnActions {
   deleted: boolean;
@@ -15,9 +15,7 @@ interface ColumnActions {
 }
 
 /** 资料库表格：先展示资料身份和当前版本，再补充版本、依据和归属信息。 */
-export function createLibraryColumns(
-  actions: ColumnActions
-): NaiveUI.TableColumn<Api.Library.Document>[] {
+export function createLibraryColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Library.Document>[] {
   return [
     { type: 'selection', width: 44, fixed: 'left' },
     {
@@ -27,14 +25,13 @@ export function createLibraryColumns(
       align: 'center',
       titleAlign: 'center',
       fixed: 'left',
-      render: (_row, index) =>
-        h('span', { class: 'text-12px tabular-nums text-muted' }, actions.rowNumberOf(index))
+      render: (_row, index) => h('span', { class: 'text-12px tabular-nums text-muted' }, actions.rowNumberOf(index))
     },
     {
       title: '资料名称',
       key: 'title',
       minWidth: 250,
-      align: 'center',
+      align: 'left',
       titleAlign: 'center',
       render: row =>
         h(
@@ -42,7 +39,7 @@ export function createLibraryColumns(
           {
             type: 'button',
             class:
-              'block w-full min-w-0 cursor-pointer truncate bg-transparent p-0 text-center text-14px font-550 text-ink hover:text-primary',
+              'block w-full min-w-0 cursor-pointer truncate bg-transparent p-0 text-left text-12px font-400 text-ink hover:text-primary',
             title: '查看资料详情',
             onClick: () => actions.onOpen(row)
           },
@@ -60,9 +57,13 @@ export function createLibraryColumns(
 
         if (!version) return h('span', { class: 'text-12px text-muted' }, '-');
 
-        return h(NTag, { size: 'tiny', type: 'info', bordered: false }, {
-          default: () => `V${version.version_no}`
-        });
+        return h(
+          NTag,
+          { size: 'tiny', type: 'info', bordered: false },
+          {
+            default: () => `V${version.version_no}`
+          }
+        );
       }
     },
     {
@@ -86,6 +87,23 @@ export function createLibraryColumns(
             libraryCategoryLabel(row.category)
           ]
         )
+    },
+    {
+      title: '导入状态',
+      key: 'import_status',
+      width: 104,
+      align: 'center',
+      titleAlign: 'center',
+      render: row => {
+        const meta = LIBRARY_IMPORT_STATUS_META[row.import_status] ?? LIBRARY_IMPORT_STATUS_META.unavailable;
+        return h(
+          NTag,
+          { size: 'tiny', type: meta.type, bordered: false, title: meta.hint },
+          {
+            default: () => meta.label
+          }
+        );
+      }
     },
     {
       title: '项目',
@@ -141,8 +159,7 @@ export function createLibraryColumns(
       width: 142,
       align: 'center',
       titleAlign: 'center',
-      render: row =>
-        h('span', { class: 'text-11px tabular-nums text-muted' }, formatDateTime(row.updated_at))
+      render: row => h('span', { class: 'text-11px tabular-nums text-muted' }, formatDateTime(row.updated_at))
     },
     {
       title: '操作',

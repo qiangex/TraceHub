@@ -7,6 +7,7 @@ declare namespace Api {
   namespace ImportTask {
     type Status = 'queued' | 'parsing' | 'awaiting_confirmation' | 'committing' | 'completed' | 'failed';
     type View = 'active' | 'awaiting' | 'completed' | 'failed' | 'all';
+    type Sort = 'document_title' | '-document_title' | 'created_at' | '-created_at';
 
     interface Item {
       id: number;
@@ -68,6 +69,7 @@ declare namespace Api {
       keyword?: string;
       project_id?: number | null;
       batch_id?: string;
+      sort?: Sort;
       page?: number;
       pageSize?: number;
     }

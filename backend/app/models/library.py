@@ -123,6 +123,20 @@ class LibraryDocument(Base, TimestampMixin):
     def link_count(self) -> int:
         return len(self.links)
 
+    @property
+    def import_status(self) -> str:
+        """当前版本是否已经发起或完成导入；列表服务可覆盖为批量查询结果。"""
+        override = getattr(self, "_import_status", None)
+        if override:
+            return str(override)
+        if self.current_version is None:
+            return "unavailable"
+        if self.current_version.status == "processing":
+            return "processing"
+        if self.current_version.status != "ready":
+            return "unavailable"
+        return "ready"
+
 
 class LibraryVersion(Base, TimestampMixin):
     """资料的一个不可变文件版本。"""

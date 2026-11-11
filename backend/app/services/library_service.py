@@ -18,6 +18,7 @@ from app.models import (
     LibraryDocument,
     LibraryDraft,
     LibraryEvent,
+    LibraryImportTask,
     LibraryItemLink,
     LibraryJob,
     LibraryVersion,
@@ -424,7 +425,44 @@ def list_documents(
         .unique()
         .scalars()
     )
+    _apply_import_statuses(db, rows)
     return rows, total
+
+
+def _apply_import_statuses(db: Session, documents: list[LibraryDocument]) -> None:
+    """一次查询补齐列表页的导入状态，避免逐条资料查询任务表。"""
+    version_ids = [document.current_version_id for document in documents if document.current_version_id]
+    statuses: dict[int, str] = {}
+    if version_ids:
+        rows = db.execute(
+            select(LibraryImportTask.version_id, LibraryImportTask.status).where(
+                LibraryImportTask.version_id.in_(version_ids)
+            )
+        ).all()
+        completed_versions: set[int] = set()
+        importing_versions: set[int] = set()
+        for version_id, status in rows:
+            if version_id is None:
+                continue
+            if status == "completed":
+                completed_versions.add(version_id)
+            elif status in {"queued", "parsing", "awaiting_confirmation", "committing"}:
+                importing_versions.add(version_id)
+        for version_id in version_ids:
+            if version_id in completed_versions:
+                statuses[version_id] = "imported"
+            elif version_id in importing_versions:
+                statuses[version_id] = "importing"
+
+    for document in documents:
+        if document.current_version is None:
+            document._import_status = "unavailable"
+        elif document.current_version.status == "processing":
+            document._import_status = "processing"
+        elif document.current_version.status != "ready":
+            document._import_status = "unavailable"
+        else:
+            document._import_status = statuses.get(document.current_version_id or 0, "ready")
 
 
 def get_document(

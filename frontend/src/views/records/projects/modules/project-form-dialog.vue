@@ -57,7 +57,7 @@ function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
 }
 
 async function save() {
-  if (!form.name.trim()) return;
+  if (!form.name.trim() || submitting.value) return;
 
   submitting.value = true;
   try {

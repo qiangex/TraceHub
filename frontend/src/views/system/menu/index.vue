@@ -5,9 +5,9 @@ import { deleteMenu, fetchMenuRoutes, fetchMenuTree, updateMenu } from '@/servic
 import { useAuth } from '@/hooks/business/auth';
 import { useNaiveTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
-import { createMenuColumns } from './modules/table-columns';
 import MenuCascadeDeleteDialog from './modules/menu-cascade-delete-dialog.vue';
 import MenuFormDialog from './modules/menu-form-dialog.vue';
+import { createMenuColumns } from './modules/table-columns';
 
 const keyword = ref('');
 const statusFilter = ref<'all' | '0' | '1'>('all');
@@ -29,17 +29,13 @@ const canAdd = computed(() => hasAuth('system:menu:add'));
 const canEdit = computed(() => hasAuth('system:menu:edit'));
 const canRemove = computed(() => hasAuth('system:menu:remove'));
 
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
   { label: '全部状态', value: 'all' },
   { label: '正常', value: '0' },
   { label: '停用', value: '1' }
 ];
 
-const { columns, data, loading, getData } = useNaiveTable<
-  Awaited<ReturnType<typeof fetchMenuTree>>,
-  Api.Menu.Node
->({
+const { columns, data, loading, getData } = useNaiveTable<Awaited<ReturnType<typeof fetchMenuTree>>, Api.Menu.Node>({
   api: () =>
     fetchMenuTree({
       keyword: keyword.value || undefined,
@@ -65,17 +61,9 @@ const scrollX = computed(() =>
 
 const hasFilters = computed(() => Boolean(keyword.value.trim()) || statusFilter.value !== 'all');
 const canReset = computed(() => hasFilters.value);
-const totalCount = computed(() => countNodes(data.value));
-
-function countNodes(nodes: Api.Menu.Node[]): number {
-  return nodes.reduce((sum, node) => sum + 1 + countNodes(node.children), 0);
-}
 
 function collectExpandedKeys(nodes: Api.Menu.Node[]): number[] {
-  return nodes.flatMap(node => [
-    ...(node.children.length ? [node.id] : []),
-    ...collectExpandedKeys(node.children)
-  ]);
+  return nodes.flatMap(node => [...(node.children.length ? [node.id] : []), ...collectExpandedKeys(node.children)]);
 }
 
 function nextOrder(nodes: Api.Menu.Node[]): number {
@@ -111,20 +99,14 @@ const renderExpandIcon = ({ expanded }: { expanded: boolean }) =>
   h(
     'span',
     {
-      class: [
-        'inline-flex items-center transition-transform duration-150',
-        expanded ? 'rotate-90' : ''
-      ],
+      class: ['inline-flex items-center transition-transform duration-150', expanded ? 'rotate-90' : ''],
       'aria-hidden': true
     },
     [h(SvgIcon, { icon: 'mdi:chevron-right', class: 'text-14px text-muted' })]
   );
 
 async function loadReferences() {
-  const [{ data: menuTreeData }, { data: routeData }] = await Promise.all([
-    fetchMenuTree(),
-    fetchMenuRoutes()
-  ]);
+  const [{ data: menuTreeData }, { data: routeData }] = await Promise.all([fetchMenuTree(), fetchMenuRoutes()]);
   formMenuTree.value = menuTreeData ?? [];
   routes.value = routeData ?? {};
 }
@@ -207,8 +189,7 @@ function toggleExpandAll() {
 function handleExpandedKeysChange(keys: Array<string | number>) {
   expandedRowKeys.value = keys;
   const expandableKeys = collectExpandedKeys(data.value).map(String);
-  isExpandAll.value =
-    expandableKeys.length > 0 && expandableKeys.every(key => keys.map(String).includes(key));
+  isExpandAll.value = expandableKeys.length > 0 && expandableKeys.every(key => keys.map(String).includes(key));
 }
 
 function handleReset() {
@@ -222,15 +203,32 @@ onMounted(refreshAll);
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
-        <div class="flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
-          <div class="min-w-0">
-            <h3 class="m-0 text-14px font-medium text-ink">菜单列表</h3>
-            <p class="m-0 mt-2px text-12px text-muted">
-              共 {{ totalCount }} 条，支持树形维护、静态路由绑定、图标与权限配置。
-            </p>
+      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
+        <div class="flex flex-wrap items-center gap-x-16px gap-y-10px">
+          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+            <NInput
+              v-model:value="keyword"
+              class="w-260px max-sm:min-w-0 max-sm:flex-1"
+              size="small"
+              clearable
+              placeholder="请输入菜单名称"
+              aria-label="菜单名称"
+            />
           </div>
-          <div class="flex flex-wrap items-center gap-6px">
+          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+            <NSelect
+              v-model:value="statusFilter"
+              class="w-140px max-sm:min-w-0 max-sm:flex-1"
+              size="small"
+              :options="statusOptions"
+              aria-label="状态"
+            />
+          </div>
+          <NButton class="max-sm:w-full" size="small" secondary :disabled="!canReset" @click="handleReset">
+            <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
+            重置筛选
+          </NButton>
+          <div class="ml-auto flex flex-wrap items-center gap-6px">
             <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
               <template #icon><SvgIcon icon="mdi:plus" /></template>
               新增
@@ -246,39 +244,6 @@ onMounted(refreshAll);
               展开/折叠
             </NButton>
           </div>
-        </div>
-      </div>
-      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
-        <div class="flex flex-wrap items-center gap-x-16px gap-y-10px">
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
-            <span class="shrink-0 text-12px text-muted whitespace-nowrap">菜单名称</span>
-            <NInput
-              v-model:value="keyword"
-              class="w-260px max-sm:min-w-0 max-sm:flex-1"
-              size="small"
-              clearable
-              placeholder="请输入菜单名称"
-            />
-          </div>
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
-            <span class="shrink-0 text-12px text-muted whitespace-nowrap">状态</span>
-            <NSelect
-              v-model:value="statusFilter"
-              class="w-140px max-sm:min-w-0 max-sm:flex-1"
-              size="small"
-              :options="statusOptions"
-            />
-          </div>
-          <NButton
-            class="max-sm:w-full"
-            size="small"
-            secondary
-            :disabled="!canReset"
-            @click="handleReset"
-          >
-            <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
-            重置筛选
-          </NButton>
         </div>
       </div>
 
@@ -298,7 +263,6 @@ onMounted(refreshAll);
             :row-key="rowKey"
             :scroll-x="scrollX"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
             :render-expand-icon="renderExpandIcon"
             @update:expanded-row-keys="handleExpandedKeysChange"
           >
@@ -311,9 +275,7 @@ onMounted(refreshAll);
                 <p class="m-0 text-13px text-muted">
                   {{ hasFilters ? '没有匹配当前筛选条件的菜单' : '还没有可维护的菜单' }}
                 </p>
-                <NButton v-if="hasFilters" size="small" secondary @click="handleReset">
-                  清除筛选
-                </NButton>
+                <NButton v-if="hasFilters" size="small" secondary @click="handleReset">清除筛选</NButton>
                 <NButton v-else-if="canAdd" size="small" type="primary" @click="openCreate">新增菜单</NButton>
               </div>
             </template>
@@ -332,10 +294,6 @@ onMounted(refreshAll);
       :routes="routes"
       @saved="refreshAll"
     />
-    <MenuCascadeDeleteDialog
-      v-model:visible="cascadeVisible"
-      :menu-tree="formMenuTree"
-      @deleted="refreshAll"
-    />
+    <MenuCascadeDeleteDialog v-model:visible="cascadeVisible" :menu-tree="formMenuTree" @deleted="refreshAll" />
   </div>
 </template>

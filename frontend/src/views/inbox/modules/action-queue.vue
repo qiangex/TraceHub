@@ -1,55 +1,47 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { OPEN_STATUSES } from '@/constants/business';
+import { LedgerView } from '@/enum';
 import ActionQueueItem from './action-queue-item.vue';
 import { QUEUE_FILTERS } from './workbench-meta';
-import type { QueueFilter, QueueKind } from './workbench-meta';
+import type { QueueKind } from './workbench-meta';
 
 defineOptions({
-  name: 'ActionQueue',
+  name: 'ActionQueue'
 });
 
 const props = defineProps<{
   items: Api.Reminder.Item[];
   summary: Api.Reminder.Summary;
-  loading: boolean;
+  activeKind: QueueKind;
+  scope: Api.Reminder.Scope;
+  total: number;
+  pageSize: number;
 }>();
 
-const activeKind = defineModel<QueueKind>('activeKind', { required: true });
+const page = defineModel<number>('page', { required: true });
 
 const emit = defineEmits<{
   open: [item: Api.Item.ListItem];
+  selectKind: [kind: QueueKind];
 }>();
 
-const filteredItems = computed(() =>
-  activeKind.value === 'all'
-    ? props.items
-    : props.items.filter((entry) => entry.kind === activeKind.value),
-);
 const queueHint = computed(() => {
-  if (!props.summary.total) return '今天没有需要优先处理的记录';
-
-  const count = activeKind.value === 'all' ? props.summary.total : props.summary[activeKind.value];
-
-  return `${count} 条记录 · 按风险排序`;
+  if (!props.total) return '只提醒超期、到期与长期停滞事项';
+  const start = (page.value - 1) * props.pageSize + 1;
+  return `展示 ${start}–${start + props.items.length - 1} / 共 ${props.total} 条 · 按风险排序`;
 });
-const emptyTitle = computed(() =>
-  props.summary.total ? '这个分类下暂时没有记录' : '今天的队列清空了',
-);
+const emptyTitle = computed(() => (props.summary.total ? '这个分类下暂时没有提醒' : '当前没有需要提醒的事项'));
 const emptyHint = computed(() =>
   props.summary.total
     ? '换个分类看看，或打开台账自行检索。'
-    : '没有超期、今日到期或长期停滞的记录。可以补一条进展，或从项目风险里找下一步。',
+    : '没有超期、今日到期、未来 3 天到期或长期停滞的事项，仍可查看正在推进的记录。'
 );
 const allRecordsLink = computed(() => ({
   name: 'records_ledger',
-  query: { status: ['pending', 'in_progress', 'on_hold'] },
+  query: { status: OPEN_STATUSES, view: props.scope === 'mine' ? LedgerView.Mine : LedgerView.All }
 }));
-
-function countOf(filter: QueueFilter): number {
-  if (filter.key === 'all') return props.summary.total;
-
-  return props.summary[filter.key];
-}
+const ledgerLabel = computed(() => (props.scope === 'mine' ? '查看我的未闭环记录' : '查看全部未闭环记录'));
 </script>
 
 <template>
@@ -63,67 +55,56 @@ function countOf(filter: QueueFilter): number {
         </div>
       </div>
       <RouterLink class="action-queue__ledger" :to="allRecordsLink">
-        打开台账
+        {{ ledgerLabel }}
         <SvgIcon icon="mdi:arrow-top-right" />
       </RouterLink>
     </header>
 
-    <div v-if="summary.total" class="action-queue__tabs" role="tablist" aria-label="行动队列筛选">
+    <div v-if="summary.total" class="action-queue__tabs" role="group" aria-label="行动队列筛选">
       <button
         v-for="filter in QUEUE_FILTERS"
         :key="filter.key"
         type="button"
-        role="tab"
-        :aria-selected="activeKind === filter.key"
+        :aria-pressed="activeKind === filter.key"
         :class="{ 'is-active': activeKind === filter.key }"
-        @click="activeKind = filter.key"
+        @click="emit('selectKind', filter.key)"
       >
-        <SvgIcon :icon="filter.icon" />
         {{ filter.label }}
-        <span>{{ countOf(filter) }}</span>
       </button>
     </div>
 
-    <NSpin :show="loading" class="action-queue__spin">
-      <div v-if="filteredItems.length" class="action-queue__list">
-        <ActionQueueItem
-          v-for="entry in filteredItems"
-          :key="`${entry.kind}-${entry.item.id}`"
-          :entry="entry"
-          @open="(item) => emit('open', item)"
-        />
-      </div>
+    <div v-if="items.length" :key="`${activeKind}-${page}`" class="action-queue__list">
+      <ActionQueueItem
+        v-for="entry in items"
+        :key="`${entry.kind}-${entry.item.id}`"
+        :entry="entry"
+        @open="item => emit('open', item)"
+      />
+    </div>
 
-      <div v-else class="action-queue__empty">
-        <span class="action-queue__empty-icon">
-          <SvgIcon
-            :icon="summary.total ? 'mdi:filter-remove-outline' : 'mdi:check-decagram-outline'"
-          />
-        </span>
-        <div class="action-queue__empty-copy">
-          <strong>{{ emptyTitle }}</strong>
-          <p>{{ emptyHint }}</p>
-        </div>
-        <div class="action-queue__empty-actions">
-          <NButton
-            v-if="summary.total && activeKind !== 'all'"
-            size="small"
-            secondary
-            @click="activeKind = 'all'"
-          >
-            查看全部
-          </NButton>
-          <template v-else-if="!summary.total">
-            <RouterLink class="action-queue__empty-link is-primary" :to="allRecordsLink">
-              打开台账
-            </RouterLink>
-            <RouterLink class="action-queue__empty-link" :to="{ name: 'records_projects' }">
-              看看项目
-            </RouterLink>
-          </template>
-        </div>
+    <div v-else class="action-queue__empty">
+      <span class="action-queue__empty-icon">
+        <SvgIcon :icon="summary.total ? 'mdi:filter-remove-outline' : 'mdi:check-decagram-outline'" />
+      </span>
+      <div class="action-queue__empty-copy">
+        <strong>{{ emptyTitle }}</strong>
+        <p>{{ emptyHint }}</p>
       </div>
-    </NSpin>
+      <div class="action-queue__empty-actions">
+        <NButton v-if="summary.total && activeKind !== 'all'" size="small" secondary @click="emit('selectKind', 'all')">
+          查看全部
+        </NButton>
+        <template v-else-if="!summary.total">
+          <RouterLink class="action-queue__empty-link is-primary" :to="allRecordsLink">
+            {{ ledgerLabel }}
+          </RouterLink>
+          <RouterLink class="action-queue__empty-link" :to="{ name: 'records_projects' }">看看项目</RouterLink>
+        </template>
+      </div>
+    </div>
+    <footer v-if="total > pageSize" class="action-queue__pagination">
+      <NPagination v-model:page="page" :page-size="pageSize" :item-count="total" :page-slot="5" />
+    </footer>
   </section>
 </template>
 
@@ -140,11 +121,7 @@ function countOf(filter: QueueFilter): number {
   gap: 12px;
   border-bottom: 1px solid var(--th-line);
   padding: 15px 18px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--th-sunken) 34%, transparent),
-    transparent
-  );
+  background: linear-gradient(180deg, color-mix(in srgb, var(--th-sunken) 34%, transparent), transparent);
 }
 
 .action-queue__heading {
@@ -253,12 +230,15 @@ function countOf(filter: QueueFilter): number {
   font-variant-numeric: tabular-nums;
 }
 
-.action-queue__spin {
-  display: block;
+.action-queue__pagination {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--th-line);
+  padding: 12px 16px;
 }
 
 .action-queue__list {
-  max-height: min(600px, calc(100vh - 370px));
+  max-height: min(640px, max(240px, calc(100vh - 390px)));
   overflow-y: auto;
   scrollbar-color: var(--th-line-strong) transparent;
   scrollbar-width: thin;
@@ -266,12 +246,12 @@ function countOf(filter: QueueFilter): number {
 
 .action-queue__empty {
   display: flex;
-  min-height: 240px;
+  min-height: 180px;
   align-items: center;
   flex-direction: column;
   justify-content: center;
   gap: 11px;
-  padding: 32px 24px;
+  padding: 24px;
   text-align: center;
 }
 
@@ -332,9 +312,9 @@ function countOf(filter: QueueFilter): number {
 }
 
 .action-queue__empty-link.is-primary {
-  border-color: transparent;
-  color: rgb(var(--primary-color-50));
-  background: rgb(var(--primary-color));
+  border-color: var(--th-wb-accent-line);
+  color: rgb(var(--primary-color));
+  background: var(--th-wb-accent-soft);
 }
 
 .action-queue__empty-link.is-primary:hover {

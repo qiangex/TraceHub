@@ -27,8 +27,7 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
             width: 44,
             align: 'center' as const,
             fixed: 'left' as const,
-            disabled: (row: Api.User.User) =>
-              actions.isSelf(row) || actions.isProtectedAdmin(row)
+            disabled: (row: Api.User.User) => actions.isSelf(row) || actions.isProtectedAdmin(row)
           }
         ]
       : []),
@@ -36,30 +35,22 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       title: '用户',
       key: 'username',
       minWidth: 150,
-      align: 'center',
+      align: 'left',
       titleAlign: 'center',
       render: row =>
-        h(
-          'div',
-          { class: 'flex min-w-0 flex-col items-center' },
-          [
-            h(
-              'span',
-              {
-                class: 'block max-w-full truncate text-center font-500 text-ink',
-                title: row.username
-              },
-              row.username
-            ),
-            row.phone_number
-              ? h(
-                  'span',
-                  { class: 'mt-1px block max-w-full truncate text-center text-11px text-muted' },
-                  row.phone_number
-                )
-              : null
-          ]
-        )
+        h('div', { class: 'flex min-w-0 flex-col items-start' }, [
+          h(
+            'span',
+            {
+              class: 'block max-w-full truncate text-left font-500 text-ink',
+              title: row.username
+            },
+            row.username
+          ),
+          row.phone_number
+            ? h('span', { class: 'mt-1px block max-w-full truncate text-left text-11px text-muted' }, row.phone_number)
+            : null
+        ])
     },
     {
       title: '姓名',
@@ -91,21 +82,21 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           'aria-label': actions.isProtectedAdmin(row)
             ? '系统管理员账号不能停用'
             : !actions.canEdit
-            ? '没有用户修改权限'
-            : actions.isSelf(row)
-              ? '当前登录账号不能停用'
-              : row.is_active
-                ? '停用用户'
-                : '启用用户',
+              ? '没有用户修改权限'
+              : actions.isSelf(row)
+                ? '当前登录账号不能停用'
+                : row.is_active
+                  ? '停用用户'
+                  : '启用用户',
           title: actions.isProtectedAdmin(row)
             ? '系统管理员账号不能停用'
             : !actions.canEdit
-            ? '没有用户修改权限'
-            : actions.isSelf(row)
-              ? '不能停用当前登录的账号'
-              : row.is_active
-                ? '停用'
-                : '启用',
+              ? '没有用户修改权限'
+              : actions.isSelf(row)
+                ? '不能停用当前登录的账号'
+                : row.is_active
+                  ? '停用'
+                  : '启用',
           onUpdateValue: () => actions.onToggleActive(row)
         })
     },
@@ -119,34 +110,30 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
         if (!row.roles.length) return '-';
 
         const visibleRoles = row.roles.slice(0, 2);
-        return h(
-          'div',
-          { class: 'flex flex-wrap items-center justify-center gap-4px' },
-          [
-            ...visibleRoles.map(role =>
-              h(
-                NTag,
+        return h('div', { class: 'flex flex-wrap items-center justify-center gap-4px' }, [
+          ...visibleRoles.map(role =>
+            h(
+              NTag,
+              {
+                key: role.id,
+                size: 'small',
+                bordered: false,
+                class: 'bg-primary-soft text-primary'
+              },
+              { default: () => role.role_name }
+            )
+          ),
+          row.roles.length > visibleRoles.length
+            ? h(
+                'span',
                 {
-                  key: role.id,
-                  size: 'small',
-                  bordered: false,
-                  class: 'bg-primary-soft text-primary'
+                  class: 'text-12px text-muted',
+                  title: row.roles.map(role => role.role_name).join('、')
                 },
-                { default: () => role.role_name }
+                `+${row.roles.length - visibleRoles.length}`
               )
-            ),
-            row.roles.length > visibleRoles.length
-              ? h(
-                  'span',
-                  {
-                    class: 'text-12px text-muted',
-                    title: row.roles.map(role => role.role_name).join('、')
-                  },
-                  `+${row.roles.length - visibleRoles.length}`
-                )
-              : null
-          ]
-        );
+            : null
+        ]);
       }
     },
     ...(hasActions
@@ -199,9 +186,7 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
                           : actions.isSelf(row)
                             ? '不能删除当前登录的账号'
                             : '删除',
-                        'aria-label': actions.isProtectedAdmin(row)
-                          ? '系统管理员账号不能删除'
-                          : '删除',
+                        'aria-label': actions.isProtectedAdmin(row) ? '系统管理员账号不能删除' : '删除',
                         onClick: () => actions.onRemove(row)
                       },
                       { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }

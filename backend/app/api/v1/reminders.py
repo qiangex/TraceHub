@@ -33,6 +33,8 @@ def list_reminders(
     horizon_days: Annotated[int, Query(ge=1, le=30, description="多少天内到期算即将到期")] = 3,
     stale_days: Annotated[int, Query(ge=1, le=365, description="多少天没更新算停滞")] = STALE_DAYS_DEFAULT,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    kind: Annotated[Literal["overdue", "due_today", "due_soon", "stale"] | None, Query()] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ReminderListOut:
     result = reminder_service.collect(
         db,
@@ -41,6 +43,8 @@ def list_reminders(
         stale_days=stale_days,
         limit=limit,
         data_scope=resolve_data_scope(db, user),
+        kind=kind,
+        offset=offset,
     )
     return ReminderListOut(
         summary=ReminderSummary(**result["summary"]),

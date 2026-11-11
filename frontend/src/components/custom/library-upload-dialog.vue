@@ -17,15 +17,20 @@ const props = withDefaults(
     targetDocumentId?: number | null;
     defaultProjectId?: number | null;
     defaultCategory?: string;
+    importAfterProcessing?: boolean;
   }>(),
   {
     targetDocumentId: null,
     defaultProjectId: null,
-    defaultCategory: 'other'
+    defaultCategory: 'other',
+    importAfterProcessing: false
   }
 );
 
-const emit = defineEmits<{ uploaded: [] }>();
+const emit = defineEmits<{
+  uploaded: [];
+  importReady: [payload: { versionIds: number[]; titles: string[] }];
+}>();
 const visible = defineModel<boolean>('visible', { required: true });
 
 type LocalStatus = 'ready' | 'uploading' | 'processing' | 'needs_confirmation' | 'duplicate' | 'resolved' | 'failed';
@@ -40,6 +45,8 @@ interface UploadRow {
   candidateId?: number | null;
   candidateTitle?: string | null;
   matchScore?: number | null;
+  resolvedDocumentId?: number | null;
+  resolvedVersionId?: number | null;
 }
 
 const uploadRef = ref<UploadInst | null>(null);
@@ -53,6 +60,7 @@ const projectId = ref<number | null>(props.defaultProjectId);
 const category = ref(props.defaultCategory);
 const versionNote = ref('');
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let lastImportReadyKey = '';
 
 const isVersionUpload = computed(() => Boolean(props.targetDocumentId));
 const accepted = '.doc,.docx,.xls,.xlsx,.txt,.md,.markdown,.pdf';
@@ -60,6 +68,9 @@ const processingCount = computed(() => rows.value.filter(row => ['uploading', 'p
 const resolvedCount = computed(() => rows.value.filter(row => row.status === 'resolved').length);
 const pendingCount = computed(
   () => rows.value.filter(row => ['needs_confirmation', 'duplicate'].includes(row.status)).length
+);
+const pendingUploadCount = computed(
+  () => rows.value.filter(row => row.status === 'ready' || row.status === 'failed').length
 );
 
 watch(visible, open => {
@@ -70,22 +81,29 @@ watch(visible, open => {
   category.value = props.defaultCategory;
 });
 
-watch(fileList, files => {
-  if (rows.value.length) return;
-
-  const nextRows = files
-    .map(item => item.file)
-    .filter((file): file is File => Boolean(file))
-    .slice(0, isVersionUpload.value ? 1 : 20)
-    .map(file => ({
-      key: `${file.name}:${file.size}:${file.lastModified}`,
-      file,
-      status: 'ready' as LocalStatus,
-      title: file.name.replace(/\.[^.]+$/, '')
-    }));
-
-  rows.value = nextRows;
+const maxUploadFiles = computed(() => (isVersionUpload.value ? 1 : 20));
+const uploadLimitReached = computed(() => rows.value.length >= maxUploadFiles.value);
+const addMoreDisabled = computed(
+  () => (uploadLimitReached.value && !isVersionUpload.value) || polling.value || processingCount.value > 0
+);
+const remainingUploadText = computed(() => {
+  if (isVersionUpload.value) return '仅支持 1 个';
+  if (uploadLimitReached.value) return '已达上限';
+  return `还可添加 ${maxUploadFiles.value - rows.value.length} 个`;
 });
+
+function fileKey(file: File) {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+function createUploadRow(file: File): UploadRow {
+  return {
+    key: fileKey(file),
+    file,
+    status: 'ready',
+    title: file.name.replace(/\.[^.]+$/, '')
+  };
+}
 
 function reset() {
   clearTimeout(pollTimer);
@@ -94,6 +112,7 @@ function reset() {
   batchId.value = '';
   versionNote.value = '';
   polling.value = false;
+  lastImportReadyKey = '';
   Object.keys(busy).forEach(key => {
     busy[Number(key)] = false;
   });
@@ -105,7 +124,21 @@ function newBatchId() {
 }
 
 function handleChange({ fileList: next }: { fileList: UploadFileInfo[] }) {
-  fileList.value = isVersionUpload.value ? next.slice(-1) : next.slice(-20);
+  const selected = next.slice(-maxUploadFiles.value);
+  fileList.value = selected;
+
+  const files = selected.map(item => item.file).filter((file): file is File => Boolean(file));
+  if (isVersionUpload.value) {
+    const file = files.at(-1);
+    rows.value = file ? [rows.value.find(row => row.key === fileKey(file)) ?? createUploadRow(file)] : [];
+    return;
+  }
+
+  const knownKeys = new Set(rows.value.map(row => row.key));
+  const additions = files.filter(file => !knownKeys.has(fileKey(file))).map(createUploadRow);
+  if (additions.length) {
+    rows.value = [...rows.value, ...additions].slice(0, maxUploadFiles.value);
+  }
 }
 
 function statusLabel(status: LocalStatus) {
@@ -125,6 +158,13 @@ function statusType(status: LocalStatus): TagProps['type'] {
   if (status === 'failed') return 'error';
   if (status === 'needs_confirmation' || status === 'duplicate') return 'warning';
   return 'info';
+}
+
+function statusIconClass(status: LocalStatus) {
+  if (status === 'resolved') return 'bg-success/10 text-success';
+  if (status === 'failed') return 'bg-error/10 text-error';
+  if (status === 'needs_confirmation' || status === 'duplicate') return 'bg-warn-soft text-warn';
+  return 'bg-primary-soft text-primary';
 }
 
 async function startUpload() {
@@ -190,11 +230,14 @@ async function pollUploads() {
         row.candidateId = draft.candidate_document_id ?? null;
         row.candidateTitle = draft.candidate_document?.title ?? null;
         row.matchScore = draft.match_score ?? null;
+        row.resolvedDocumentId = draft.resolved_document_id ?? null;
+        row.resolvedVersionId = draft.resolved_version_id ?? null;
         if (draft.status === 'processing') stillProcessing = true;
       }
 
       if (!stillProcessing) {
         emit('uploaded');
+        notifyReadyForImport();
         break;
       }
       if (++attempts >= 120) {
@@ -215,7 +258,7 @@ async function resolveRow(row: UploadRow, action: 'merge' | 'new_document' | 'ig
 
   busy[row.draftId] = true;
   try {
-    const { error } = await resolveLibraryUpload(row.draftId, {
+    const { data, error } = await resolveLibraryUpload(row.draftId, {
       action,
       document_id: action === 'merge' ? row.candidateId : undefined,
       title: action === 'new_document' ? row.title.trim() : undefined
@@ -223,6 +266,8 @@ async function resolveRow(row: UploadRow, action: 'merge' | 'new_document' | 'ig
     if (error) return;
 
     row.status = action === 'ignore' ? 'resolved' : 'resolved';
+    row.resolvedDocumentId = data?.id ?? null;
+    row.resolvedVersionId = data?.current_version?.id ?? null;
     row.message =
       action === 'merge'
         ? `已归入「${row.candidateTitle ?? '资料'}」的新版本`
@@ -231,9 +276,26 @@ async function resolveRow(row: UploadRow, action: 'merge' | 'new_document' | 'ig
           : '已忽略这份上传';
     window.$message?.success(row.message);
     emit('uploaded');
+    notifyReadyForImport();
   } finally {
     busy[row.draftId] = false;
   }
+}
+
+function notifyReadyForImport() {
+  if (!props.importAfterProcessing || processingCount.value || pendingCount.value) return;
+
+  const resolvedRows = rows.value.filter(row => row.resolvedVersionId);
+  const versionIds = [...new Set(resolvedRows.map(row => row.resolvedVersionId as number))];
+  if (!versionIds.length) return;
+
+  const key = versionIds.sort((left, right) => left - right).join(',');
+  if (key === lastImportReadyKey) return;
+  lastImportReadyKey = key;
+  emit('importReady', {
+    versionIds,
+    titles: resolvedRows.map(row => row.title)
+  });
 }
 
 function retry(row: UploadRow) {
@@ -267,13 +329,19 @@ onMounted(() => {
   <NModal
     v-model:show="visible"
     preset="card"
-    :title="isVersionUpload ? '上传资料新版本' : '上传资料'"
+    :title="
+      isVersionUpload
+        ? '上传资料新版本'
+        : importAfterProcessing
+          ? '上传并导入'
+          : '上传到资料库'
+    "
     :style="{ width: 'min(760px, calc(100vw - 32px))', maxHeight: 'calc(100vh - 32px)' }"
     content-scrollable
     @close="close"
   >
-    <div class="flex flex-col gap-14px">
-      <section v-if="!isVersionUpload" class="grid gap-10px sm:grid-cols-2">
+    <div class="flex flex-col gap-10px">
+      <section v-if="!isVersionUpload" class="grid gap-8px sm:grid-cols-2">
         <NFormItem label="所属项目" :show-feedback="false">
           <NSelect
             v-model:value="projectId"
@@ -298,6 +366,7 @@ onMounted(() => {
       </NFormItem>
 
       <NUpload
+        v-show="!rows.length"
         ref="uploadRef"
         v-model:file-list="fileList"
         :multiple="!isVersionUpload"
@@ -309,12 +378,14 @@ onMounted(() => {
         @change="handleChange"
       >
         <NUploadDragger class="transition-colors hover:border-primary">
-          <div class="flex flex-col items-center gap-8px px-20px py-28px text-center">
+          <div class="flex flex-col items-center gap-8px px-20px py-24px text-center">
             <span class="grid h-48px w-48px place-items-center rd-15px bg-primary-soft text-25px text-primary">
               <SvgIcon icon="mdi:file-multiple-outline" />
             </span>
             <p class="m-0 text-14px font-600 text-ink">
-              {{ isVersionUpload ? '选择这一版文件' : '一次选择多份资料' }}
+              <template v-if="isVersionUpload">选择这一版文件</template>
+              <template v-else-if="importAfterProcessing">选择要上传并导入的文件</template>
+              <template v-else>选择要归档到资料库的文件</template>
             </p>
             <p class="m-0 max-w-460px text-12px leading-relaxed text-muted">
               支持 DOC、DOCX、XLS、XLSX、TXT、Markdown、PDF。系统会自动识别完全重复文件和疑似历史版本。
@@ -325,25 +396,40 @@ onMounted(() => {
 
       <section v-if="rows.length" class="overflow-hidden rd-10px border border-line">
         <header
-          class="flex flex-wrap items-center gap-8px border-b border-line bg-sunken px-12px py-9px text-11px text-muted"
+          class="flex flex-wrap items-center gap-x-10px gap-y-3px border-b border-line bg-sunken px-12px py-6px text-11px text-muted"
         >
-          <span>{{ rows.length }} 个文件</span>
-          <span>已归档 {{ resolvedCount }}</span>
-          <span v-if="pendingCount">待确认 {{ pendingCount }}</span>
-          <span v-if="processingCount" class="ml-auto inline-flex items-center gap-5px text-primary">
-            <NSpin :size="12" />
-            后台处理中
-          </span>
+          <strong class="text-12px font-600 text-ink">{{ rows.length }} 个文件</strong>
+          <span>已归档 <b class="font-600 text-success">{{ resolvedCount }}</b></span>
+          <span v-if="pendingCount">待确认 <b class="font-600 text-warn">{{ pendingCount }}</b></span>
+          <div class="ml-auto flex items-center gap-10px">
+            <span v-if="processingCount" class="inline-flex items-center gap-5px text-primary">
+              <NSpin :size="12" />
+              后台处理中
+            </span>
+            <span class="text-10px text-muted">{{ remainingUploadText }}</span>
+            <button
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-2px border-0 bg-transparent p-0 text-11px text-primary transition-colors hover:text-primary-hover disabled:cursor-not-allowed disabled:text-muted"
+              :disabled="addMoreDisabled"
+              @click="uploadRef?.openOpenFileDialog()"
+            >
+              <SvgIcon icon="mdi:plus" class="text-13px" />
+              {{ isVersionUpload ? '重新选择' : '继续添加' }}
+            </button>
+          </div>
         </header>
 
-        <div class="max-h-360px divide-y divide-line overflow-y-auto">
-          <article v-for="row in rows" :key="row.key" class="px-12px py-11px">
-            <div class="flex items-start gap-10px">
-              <span class="mt-1px grid h-32px w-32px shrink-0 place-items-center rd-8px bg-sunken text-17px text-muted">
+        <div class="max-h-[min(340px,34vh)] divide-y divide-line overflow-y-auto">
+          <article v-for="row in rows" :key="row.key" class="px-12px py-7px">
+            <div class="flex items-start gap-8px">
+              <span
+                class="mt-1px grid h-28px w-28px shrink-0 place-items-center rd-7px text-15px"
+                :class="statusIconClass(row.status)"
+              >
                 <SvgIcon icon="mdi:file-document-outline" />
               </span>
               <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-7px">
+                <div class="flex flex-wrap items-center gap-x-7px gap-y-3px">
                   <strong class="min-w-0 truncate text-12px font-550 text-ink" :title="row.file.name">
                     {{ row.file.name }}
                   </strong>
@@ -352,7 +438,12 @@ onMounted(() => {
                   </NTag>
                   <span class="text-10px tabular-nums text-muted">{{ formatFileSize(row.file.size) }}</span>
                 </div>
-                <p v-if="row.message" class="mt-4px mb-0 text-11px leading-relaxed text-muted">{{ row.message }}</p>
+                <p
+                  v-if="row.message && row.message !== statusLabel(row.status)"
+                  class="mt-3px mb-0 text-11px leading-relaxed text-muted"
+                >
+                  {{ row.message }}
+                </p>
                 <p v-if="row.candidateTitle" class="mt-4px mb-0 text-11px leading-relaxed text-warn">
                   疑似已有资料「{{ row.candidateTitle }}」
                   <span v-if="row.matchScore">，相似度 {{ Math.round(row.matchScore * 100) }}%</span>
@@ -370,7 +461,7 @@ onMounted(() => {
 
             <div
               v-if="row.status === 'needs_confirmation' || row.status === 'duplicate'"
-              class="mt-9px flex flex-wrap items-center gap-8px pl-42px"
+              class="mt-7px flex flex-wrap items-center gap-8px pl-36px"
             >
               <NInput v-model:value="row.title" size="tiny" class="w-220px max-sm:w-full" placeholder="资料标题" />
               <NButton
@@ -393,15 +484,25 @@ onMounted(() => {
         </div>
       </section>
 
-      <NAlert v-if="!isVersionUpload" type="info" :bordered="false">
-        上传后先进入处理队列；转换、OCR、索引和版本识别完成前不会占用正式版本号。
+      <NAlert v-if="!isVersionUpload" type="info" size="small" :bordered="false">
+        {{
+          importAfterProcessing
+            ? '文件先进入资料库处理队列；转换、OCR、索引和版本识别完成后自动创建导入任务，草稿仍需人工核对后才会生成台账。'
+            : '上传只会归档到资料库并生成转换、OCR、索引和版本记录，不会直接生成台账；需要生成记录请到导入任务。'
+        }}
       </NAlert>
     </div>
 
     <template #footer>
       <div class="flex flex-wrap items-center justify-end gap-8px">
         <span v-if="rows.length" class="mr-auto text-11px text-muted">
-          可在列表里逐份确认疑似版本，关闭窗口不会中断后台处理。
+          {{
+            isVersionUpload
+              ? '新版文件会进入后台转换与版本识别队列。'
+              : importAfterProcessing
+                ? '疑似版本需要先确认，处理完成后才会创建导入任务。'
+                : '可在列表里逐份确认疑似版本，关闭窗口不会中断后台处理。'
+          }}
         </span>
         <NButton :disabled="polling" @click="close">关闭</NButton>
         <NButton
@@ -411,7 +512,10 @@ onMounted(() => {
           @click="startUpload"
         >
           <template #icon><SvgIcon icon="mdi:cloud-upload-outline" /></template>
-          开始上传 {{ rows.filter(row => row.status === 'ready' || row.status === 'failed').length || '' }}
+          {{
+            importAfterProcessing ? '上传并创建导入任务' : '开始上传'
+          }}
+          <template v-if="pendingUploadCount"> · {{ pendingUploadCount }} 个文件</template>
         </NButton>
       </div>
     </template>

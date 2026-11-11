@@ -216,25 +216,36 @@ def test_board_groups_by_status(client, auth_headers):
     columns = client.get("/api/v1/items/board?group_by=status", headers=auth_headers).json()
     by_key = {column["key"]: column for column in columns}
     assert len(by_key["pending"]["items"]) == 1
+    assert by_key["pending"]["total"] == 1
     assert len(by_key["in_progress"]["items"]) == 1
-    assert "done" in by_key  # 空列保留，看板不会忽隐忽现
+    assert by_key["in_progress"]["total"] == 1
+    assert by_key["done"]["total"] == 0  # 空列保留，看板不会忽隐忽现
 
 
-def test_board_reports_truncation(client, auth_headers, monkeypatch):
-    create_item(client, auth_headers, title="看板截断")
+def test_board_paginates_each_column_with_real_total(client, auth_headers):
+    for index in range(3):
+        create_item(client, auth_headers, title=f"看板分页 {index}")
 
-    from app.services import item_service
-
-    original = item_service.list_items
-    monkeypatch.setattr(
-        item_service,
-        "list_items",
-        lambda *args, **kwargs: (original(*args, **kwargs)[0], 501),
+    first = client.get(
+        "/api/v1/items/board?status=pending&page=1&pageSize=2",
+        headers=auth_headers,
     )
-    response = client.get("/api/v1/items/board", headers=auth_headers)
-    assert response.status_code == 200, response.text
-    assert response.headers["X-Total-Count"] == "501"
-    assert response.headers["X-Truncated"] == "true"
+    assert first.status_code == 200, first.text
+    columns = first.json()
+    assert len(columns) == 1
+    assert columns[0]["key"] == "pending"
+    assert columns[0]["total"] == 3
+    assert len(columns[0]["items"]) == 2
+    assert first.headers["X-Total-Count"] == "3"
+    assert first.headers["X-Truncated"] == "true"
+
+    second = client.get(
+        "/api/v1/items/board?status=pending&page=2&pageSize=2",
+        headers=auth_headers,
+    )
+    assert second.status_code == 200, second.text
+    assert len(second.json()[0]["items"]) == 1
+    assert second.json()[0]["total"] == 3
 
 
 def test_sort_by_priority_uses_rank_not_alphabet(client, auth_headers):

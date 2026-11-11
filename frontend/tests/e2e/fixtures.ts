@@ -32,7 +32,15 @@ export const test = base.extend<Fixtures>({
       page.on('pageerror', error => issues.push(`pageerror: ${error.message}`));
 
       await use(issues);
-      expect(issues, '浏览器控制台必须保持 0 error、0 warning').toEqual([]);
+
+      // 失败路径用例会故意触发 4xx/5xx；只放行用例显式声明的日志，避免把真实报错一起吞掉。
+      const allowed = test
+        .info()
+        .annotations.filter(annotation => annotation.type === 'allow-console')
+        .map(annotation => annotation.description ?? '');
+      const unexpected = issues.filter(issue => !allowed.some(pattern => issue.includes(pattern)));
+
+      expect(unexpected, '浏览器控制台必须保持 0 error、0 warning').toEqual([]);
     },
     { auto: true }
   ]

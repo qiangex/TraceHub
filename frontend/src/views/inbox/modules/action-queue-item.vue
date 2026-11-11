@@ -5,7 +5,7 @@ import { formatDate } from '@/utils/common';
 import { KIND_META, reminderSignal } from './workbench-meta';
 
 defineOptions({
-  name: 'ActionQueueItem',
+  name: 'ActionQueueItem'
 });
 
 const props = defineProps<{
@@ -23,9 +23,7 @@ const typeLabel = computed(() => labelOf(ITEM_TYPES, item.value.type));
 const typeColor = computed(() => colorOf(ITEM_TYPES, item.value.type));
 const priorityLabel = computed(() => labelOf(PRIORITIES, item.value.priority));
 const priorityColor = computed(() => colorOf(PRIORITIES, item.value.priority));
-const dueLabel = computed(() =>
-  item.value.due_date ? formatDate(item.value.due_date) : '未设截止',
-);
+const dueLabel = computed(() => (item.value.due_date ? formatDate(item.value.due_date) : '未设截止'));
 </script>
 
 <template>
@@ -50,9 +48,12 @@ const dueLabel = computed(() =>
         </span>
       </div>
 
-      <h3 class="queue-item__title">{{ item.title }}</h3>
+      <h3 class="queue-item__title">
+        <button type="button" :title="item.title" @click="emit('open', item)">{{ item.title }}</button>
+      </h3>
 
       <div class="queue-item__meta">
+        <StatusTag :status="item.status" />
         <span v-if="item.project">
           <SvgIcon icon="mdi:briefcase-outline" />
           {{ item.project.name }}
@@ -198,7 +199,32 @@ const dueLabel = computed(() =>
   font-size: 11.5px;
 }
 
+.queue-item__title button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.queue-item__title button:hover {
+  color: rgb(var(--primary-color));
+}
+
+.queue-item__title button:focus-visible {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: -2px;
+}
+
 .queue-item__meta span {
+  overflow-wrap: anywhere;
   display: inline-flex;
   min-width: 0;
   align-items: center;

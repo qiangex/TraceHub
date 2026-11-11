@@ -23,6 +23,17 @@ export const LIBRARY_RELATION_OPTIONS = LIBRARY_RELATION_TYPES.map(item => ({
   value: item.value
 }));
 
+export const LIBRARY_IMPORT_STATUS_META: Record<
+  Api.Library.ImportStatus,
+  { label: string; type: 'default' | 'info' | 'success' | 'warning' | 'error'; hint: string }
+> = {
+  ready: { label: '可导入', type: 'info', hint: '当前版本已处理完成，可以创建导入任务' },
+  importing: { label: '导入中', type: 'warning', hint: '当前版本已有导入任务正在处理' },
+  imported: { label: '已导入', type: 'success', hint: '当前版本已生成过台账记录' },
+  processing: { label: '处理中', type: 'default', hint: '当前版本仍在转换、OCR 或索引' },
+  unavailable: { label: '暂不可导入', type: 'error', hint: '当前版本尚未处理成功' }
+};
+
 export function libraryCategoryLabel(value: string) {
   return LIBRARY_CATEGORIES.find(item => item.value === value)?.label ?? '其他';
 }

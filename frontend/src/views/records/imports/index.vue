@@ -1,31 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core';
+import type { DataTableSortState } from 'naive-ui';
 import type { FlatResponseData } from '@sa/axios';
 import { useBoolean } from '@sa/hooks';
-import { useDocumentVisibility, useIntervalFn } from '@vueuse/core';
-import {
-  fetchImportOptions,
-  fetchImportTaskStats,
-  fetchImportTasks
-} from '@/service/api';
+import { fetchImportOptions, fetchImportTaskStats, fetchImportTasks } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
 import ImportCreateDialog from './modules/import-create-dialog.vue';
 import ImportTaskDrawer from './modules/import-task-drawer.vue';
 import { createImportTaskColumns } from './modules/task-columns';
+import type { ImportTaskSortField } from './modules/task-columns';
 
 type ImportListResponse = FlatResponseData<unknown, Api.Common.PageResult<Api.ImportTask.Task>>;
 
 const route = useRoute();
 const router = useRouter();
 const metaStore = useMetaStore();
-const { bool: uploadVisible, setTrue: openUpload } = useBoolean();
 const { bool: createVisible, setTrue: openCreate } = useBoolean();
 const documentVisibility = useDocumentVisibility();
 
 const options = ref<Api.Document.Options | null>(null);
 const optionsLoading = ref(true);
+const optionsError = ref(false);
 const stats = ref<Api.ImportTask.Stats>({
   total: 0,
   running: 0,
@@ -33,9 +31,13 @@ const stats = ref<Api.ImportTask.Stats>({
   completed: 0,
   failed: 0
 });
+const statsLoaded = ref(false);
+const listError = ref(false);
 const taskDrawerVisible = ref(false);
 const activeTaskId = ref<number | null>(null);
 const autoReloadEnabled = ref(false);
+const checkedIds = ref<number[]>([]);
+const sortState = ref<{ field: ImportTaskSortField; order: 'ascend' | 'descend' } | null>(null);
 const filters = reactive<{
   view: Api.ImportTask.View;
   keyword: string;
@@ -48,32 +50,83 @@ const filters = reactive<{
   batch_id: ''
 });
 let filterTimer: ReturnType<typeof setTimeout> | undefined;
+let listRequestSequence = 0;
 
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
-const viewOptions: Array<{ label: string; value: Api.ImportTask.View; count: () => number }> = [
-  { label: '全部', value: 'all', count: () => stats.value.total },
-  { label: '进行中', value: 'active', count: () => stats.value.running },
-  { label: '待核对', value: 'awaiting', count: () => stats.value.awaiting },
-  { label: '已完成', value: 'completed', count: () => stats.value.completed },
-  { label: '失败', value: 'failed', count: () => stats.value.failed }
+type ViewTone = 'primary' | 'warn' | 'success' | 'error';
+const viewOptions: Array<{
+  label: string;
+  value: Api.ImportTask.View;
+  count: () => number;
+  icon: string;
+  tone: ViewTone;
+}> = [
+  { label: '全部', value: 'all', count: () => stats.value.total, icon: 'mdi:tray-full', tone: 'primary' },
+  {
+    label: '进行中',
+    value: 'active',
+    count: () => stats.value.running,
+    icon: 'mdi:progress-clock',
+    tone: 'primary'
+  },
+  {
+    label: '待核对',
+    value: 'awaiting',
+    count: () => stats.value.awaiting,
+    icon: 'mdi:clipboard-check-outline',
+    tone: 'warn'
+  },
+  {
+    label: '已完成',
+    value: 'completed',
+    count: () => stats.value.completed,
+    icon: 'mdi:check-decagram-outline',
+    tone: 'success'
+  },
+  {
+    label: '失败',
+    value: 'failed',
+    count: () => stats.value.failed,
+    icon: 'mdi:alert-circle-outline',
+    tone: 'error'
+  }
 ];
+const viewFilterOptions: Array<{ label: string; value: Api.ImportTask.View }> = viewOptions.map(item => ({
+  label: item.label,
+  value: item.value
+}));
 
-const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } =
-  useNaivePaginatedTable<ImportListResponse, Api.ImportTask.Task>({
-    api: (): Promise<ImportListResponse> =>
-      fetchImportTasks({
-        view: filters.view,
-        keyword: filters.keyword.trim() || undefined,
-        project_id: filters.project_id,
-        batch_id: filters.batch_id || undefined,
-        page: pagination.page,
-        pageSize: pagination.pageSize
-      }),
-    transform: pageResultTransform,
-    immediate: false,
-    columns: () => createImportTaskColumns({ onOpen: openTask }),
-    paginationProps: { pageSizes: [10, 20, 50, 100] }
-  });
+const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } = useNaivePaginatedTable<
+  ImportListResponse,
+  Api.ImportTask.Task
+>({
+  api: async (): Promise<ImportListResponse> => {
+    const sequence = ++listRequestSequence;
+    const response = await fetchImportTasks({
+      view: filters.view,
+      keyword: filters.keyword.trim() || undefined,
+      project_id: filters.project_id,
+      batch_id: filters.batch_id || undefined,
+      sort: currentSort(),
+      page: pagination.page,
+      pageSize: pagination.pageSize
+    });
+    if (sequence === listRequestSequence) listError.value = Boolean(response.error);
+    return response;
+  },
+  transform: pageResultTransform,
+  immediate: false,
+  columns: () =>
+    createImportTaskColumns({
+      rowNumberOf,
+      sortOrderOf,
+      onOpen: openTask
+    }),
+  paginationProps: { pageSizes: [10, 20, 50, 100] }
+});
+
+const tableScrollX = computed(() =>
+  columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
+);
 
 const queryKey = computed(() =>
   JSON.stringify({
@@ -83,17 +136,76 @@ const queryKey = computed(() =>
     batchId: filters.batch_id
   })
 );
-const hasFilters = computed(
-  () => Boolean(filters.keyword.trim() || filters.project_id !== null || filters.batch_id)
+const hasSearchFilters = computed(() =>
+  Boolean(filters.keyword.trim() || filters.project_id !== null || filters.batch_id)
 );
-const currentBatchLabel = computed(() =>
-  filters.batch_id ? filters.batch_id.slice(-8) : ''
-);
+const hasFilters = computed(() => hasSearchFilters.value || filters.view !== 'all');
+const currentBatchLabel = computed(() => (filters.batch_id ? filters.batch_id.slice(-8) : ''));
+const emptyState = computed(() => {
+  if (hasSearchFilters.value) {
+    return {
+      icon: 'mdi:filter-off-outline',
+      title: '没有匹配的导入任务',
+      description: '当前搜索、项目或批次条件下没有结果，清除筛选后再试。',
+      actionLabel: '清除筛选',
+      action: 'reset' as const
+    };
+  }
+
+  if (filters.view === 'failed') {
+    return {
+      icon: 'mdi:shield-check-outline',
+      title: '没有失败任务',
+      description: '最近没有解析或生成失败的任务，可以查看全部任务继续确认。',
+      actionLabel: '查看全部任务',
+      action: 'all' as const
+    };
+  }
+
+  if (filters.view === 'active') {
+    return {
+      icon: 'mdi:progress-clock',
+      title: '没有进行中的任务',
+      description: '当前没有排队、解析或生成中的任务。',
+      actionLabel: '查看全部任务',
+      action: 'all' as const
+    };
+  }
+
+  if (filters.view === 'awaiting') {
+    return {
+      icon: 'mdi:clipboard-check-outline',
+      title: '没有待核对的草稿',
+      description: '解析完成后会进入这里，核对草稿后再生成台账记录。',
+      actionLabel: '查看全部任务',
+      action: 'all' as const
+    };
+  }
+
+  if (filters.view === 'completed') {
+    return {
+      icon: 'mdi:check-decagram-outline',
+      title: '还没有已完成的任务',
+      description: '草稿核对并生成记录后，任务会在这里留档。',
+      actionLabel: '查看全部任务',
+      action: 'all' as const
+    };
+  }
+
+  return {
+    icon: 'mdi:file-import-outline',
+    title: '还没有导入任务',
+    description: '从资料库选择已处理完成的资料版本，解析草稿、失败原因和生成记录都会在这里留档。',
+    actionLabel: '选择资料导入',
+    action: 'create' as const
+  };
+});
 
 watch(queryKey, () => {
   if (!autoReloadEnabled.value) return;
   clearTimeout(filterTimer);
   filterTimer = setTimeout(() => {
+    checkedIds.value = [];
     void getDataByPage(1);
   }, 220);
 });
@@ -108,12 +220,46 @@ watch(taskDrawerVisible, show => {
   }
 });
 
-function setView(view: Api.ImportTask.View) {
-  filters.view = view;
-}
-
 function taskRowKey(row: Api.ImportTask.Task) {
   return row.id;
+}
+
+function updateCheckedIds(keys: Array<string | number>) {
+  checkedIds.value = keys as number[];
+}
+
+function rowNumberOf(rowIndex: number) {
+  const { page = 1, pageSize = 10 } = pagination;
+  return (page - 1) * pageSize + rowIndex + 1;
+}
+
+function currentSort(): Api.ImportTask.Sort {
+  if (!sortState.value) return '-created_at';
+  return `${sortState.value.order === 'descend' ? '-' : ''}${sortState.value.field}`;
+}
+
+function sortOrderOf(field: ImportTaskSortField): 'ascend' | 'descend' | false {
+  return sortState.value?.field === field ? sortState.value.order : false;
+}
+
+function handleSorter(payload: DataTableSortState | DataTableSortState[] | null) {
+  const sorter = Array.isArray(payload) ? payload[0] : payload;
+  const field = sorter?.columnKey as ImportTaskSortField | undefined;
+  if (!field || !['document_title', 'created_at'].includes(field)) return;
+
+  if (sortState.value?.field !== field) {
+    sortState.value = { field, order: 'ascend' };
+  } else if (sortState.value.order === 'ascend') {
+    sortState.value = { field, order: 'descend' };
+  } else {
+    sortState.value = null;
+  }
+
+  if (pagination.page !== 1) {
+    pagination.page = 1;
+    return;
+  }
+  void getData();
 }
 
 function resetFilters() {
@@ -152,7 +298,10 @@ function clearBatchQuery() {
 
 async function loadStats() {
   const { data: statsData, error } = await fetchImportTaskStats();
-  if (!error && statsData) stats.value = statsData;
+  if (!error && statsData) {
+    stats.value = statsData;
+    statsLoaded.value = true;
+  }
 }
 
 async function refresh() {
@@ -174,12 +323,34 @@ async function handleCreated(result: Api.ImportTask.BatchCreateResult) {
   await Promise.all([getDataByPage(1), loadStats()]);
 }
 
-async function handleUploaded() {
-  await loadStats();
-}
-
 function handleTaskChanged() {
   void refresh();
+}
+
+function handleEmptyAction(action: 'create' | 'reset' | 'all') {
+  if (action === 'create') {
+    openCreate();
+    return;
+  }
+
+  if (action === 'reset') {
+    resetFilters();
+    return;
+  }
+
+  filters.view = 'all';
+}
+
+async function loadOptions() {
+  optionsLoading.value = true;
+  optionsError.value = false;
+  try {
+    const { data: optionsData, error } = await fetchImportOptions();
+    options.value = optionsData;
+    optionsError.value = Boolean(error) || !optionsData;
+  } finally {
+    optionsLoading.value = false;
+  }
 }
 
 useIntervalFn(() => {
@@ -196,9 +367,7 @@ onMounted(async () => {
     taskDrawerVisible.value = true;
   }
 
-  const [, optionsRes] = await Promise.all([metaStore.load(), fetchImportOptions()]);
-  options.value = optionsRes.data;
-  optionsLoading.value = false;
+  await Promise.all([metaStore.load(), loadOptions()]);
   await Promise.all([getData(), loadStats()]);
   autoReloadEnabled.value = true;
 });
@@ -206,92 +375,52 @@ onMounted(async () => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-12px">
-    <section class="grid grid-cols-2 gap-8px xl:grid-cols-5">
-      <button
-        v-for="item in viewOptions"
-        :key="item.value"
-        type="button"
-        class="card-pad flex cursor-pointer items-center gap-10px border text-left transition-colors"
-        :class="filters.view === item.value ? 'border-primary/55 bg-primary-soft' : 'hover:bg-sunken'"
-        @click="setView(item.value)"
-      >
+    <section class="grid grid-cols-2 gap-8px xl:grid-cols-5" aria-label="导入任务统计">
+      <div v-for="item in viewOptions" :key="item.value" class="card-pad flex items-center gap-10px">
         <span
           class="grid h-32px w-32px shrink-0 place-items-center rd-9px"
-          :class="
-            item.value === 'failed'
-              ? 'bg-error/10 text-error'
-              : item.value === 'awaiting'
-                ? 'bg-warn/10 text-warn'
-                : item.value === 'completed'
-                  ? 'bg-success/10 text-success'
-                  : 'bg-primary-soft text-primary'
-          "
+          :class="{
+            'bg-error/10 text-error': item.tone === 'error',
+            'bg-warn/10 text-warn': item.tone === 'warn',
+            'bg-success/10 text-success': item.tone === 'success',
+            'bg-primary-soft text-primary': item.tone === 'primary'
+          }"
         >
-          <SvgIcon
-            :icon="
-              item.value === 'failed'
-                ? 'mdi:alert-circle-outline'
-                : item.value === 'awaiting'
-                  ? 'mdi:clipboard-check-outline'
-                  : item.value === 'completed'
-                    ? 'mdi:check-decagram-outline'
-                    : item.value === 'active'
-                      ? 'mdi:progress-clock'
-                      : 'mdi:tray-full'
-            "
-            class="text-17px"
-          />
+          <SvgIcon :icon="item.icon" class="text-17px" />
         </span>
         <span class="min-w-0">
           <span class="block text-11px text-muted">{{ item.label }}</span>
-          <strong class="block text-19px tabular-nums text-ink">{{ item.count() }}</strong>
+          <strong class="block text-19px tabular-nums text-ink">
+            {{ statsLoaded ? item.count() : '—' }}
+          </strong>
         </span>
-      </button>
+      </div>
     </section>
 
     <section class="card flex min-h-0 flex-1 flex-col">
-      <div class="flex flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
-        <NRadioGroup :value="filters.view" size="small" @update:value="setView">
-          <NRadioButton v-for="item in viewOptions" :key="item.value" :value="item.value">
-            {{ item.label }}
-          </NRadioButton>
-        </NRadioGroup>
-        <span class="text-11px text-muted">
-          解析草稿、失败原因和生成记录都会保留
-        </span>
-        <div class="grid w-full grid-cols-2 gap-8px sm:ml-auto sm:flex sm:w-auto sm:flex-wrap">
-          <NButton size="small" class="max-sm:w-full" @click="openUpload">
-            <template #icon><SvgIcon icon="mdi:cloud-upload-outline" /></template>
-            上传新资料
-          </NButton>
-          <NButton size="small" type="primary" class="max-sm:w-full" @click="openCreate">
-            <template #icon><SvgIcon icon="mdi:file-import-outline" /></template>
-            批量导入
-          </NButton>
-        </div>
-      </div>
-
-      <div
-        class="flex flex-nowrap items-center gap-8px border-b border-line px-16px py-11px lt-lg:flex-wrap"
-      >
-        <div class="w-280px shrink-0 max-sm:w-full">
-          <NInput
-            v-model:value="filters.keyword"
-            clearable
-            size="small"
-            placeholder="搜索资料名称、来源文件或批次"
-          >
+      <div class="flex flex-wrap items-center gap-8px border-b border-line px-16px py-11px">
+        <div class="w-280px shrink-0">
+          <NInput v-model:value="filters.keyword" clearable size="small" placeholder="搜索资料名称、来源文件或批次">
             <template #prefix><SvgIcon icon="mdi:magnify" /></template>
           </NInput>
         </div>
+        <NSelect
+          v-model:value="filters.view"
+          size="small"
+          class="w-140px shrink-0"
+          :options="viewFilterOptions"
+          placeholder="全部状态"
+          aria-label="状态"
+        />
         <NSelect
           v-model:value="filters.project_id"
           clearable
           filterable
           size="small"
-          class="w-180px max-sm:w-full"
+          class="w-180px shrink-0"
           :options="metaStore.projectOptions"
           placeholder="全部项目"
+          aria-label="项目"
         />
         <NButton size="small" secondary :disabled="!hasFilters" @click="resetFilters">
           <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
@@ -299,7 +428,7 @@ onMounted(async () => {
         </NButton>
         <div
           v-if="filters.batch_id"
-          class="ml-auto flex items-center gap-6px rd-full border border-primary/25 bg-primary-soft px-9px py-4px text-11px text-primary"
+          class="flex items-center gap-6px rd-full border border-primary/25 bg-primary-soft px-9px py-4px text-11px text-primary"
         >
           <SvgIcon icon="mdi:layers-triple-outline" />
           批次 {{ currentBatchLabel }}
@@ -311,58 +440,66 @@ onMounted(async () => {
             查看全部
           </button>
         </div>
+        <div class="ml-auto flex flex-wrap items-center gap-8px">
+          <span v-if="checkedIds.length" class="text-11px text-primary">已选 {{ checkedIds.length }} 项</span>
+          <span v-if="stats.running" class="inline-flex items-center gap-5px text-11px text-primary">
+            <SvgIcon icon="mdi:autorenew" class="animate-spin" />
+            {{ stats.running }} 个进行中，列表自动刷新
+          </span>
+          <NButton size="small" type="primary" @click="openCreate">
+            <template #icon><SvgIcon icon="mdi:file-import-outline" /></template>
+            批量导入
+          </NButton>
+        </div>
       </div>
 
       <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-12px">
-        <div class="min-h-280px flex-1 overflow-hidden rd-8px border border-line">
-          <NDataTable
-            remote
-            flex-height
-            size="small"
-            class="h-full"
-            :bordered="false"
-            :single-line="false"
-            :pagination="false"
-            :theme-overrides="tableThemeOverrides"
-            :columns="columns"
-            :data="data"
-            :loading="loading"
-            :row-key="taskRowKey"
-            :scroll-x="1110"
-          >
-            <template #empty>
-              <div class="flex flex-col items-center gap-8px px-20px py-62px text-center">
-                <SvgIcon
-                  :icon="filters.view === 'failed' ? 'mdi:shield-check-outline' : 'mdi:file-import-outline'"
-                  class="text-32px text-muted"
-                />
-                <p class="m-0 text-13px font-550 text-ink">
-                  {{ filters.view === 'failed' ? '没有失败任务' : '还没有导入任务' }}
-                </p>
-                <p class="m-0 max-w-440px text-11px leading-relaxed text-muted">
-                  {{
-                    filters.view === 'failed'
-                      ? '最近没有解析或生成失败的任务。'
-                      : '从资料库选择资料版本批量导入，解析进度、草稿和生成记录都会在这里留档。'
-                  }}
-                </p>
-                <NButton
-                  v-if="!hasFilters"
-                  size="small"
-                  type="primary"
-                  class="mt-4px"
-                  @click="openCreate"
-                >
-                  选择资料导入
-                </NButton>
-              </div>
-            </template>
-          </NDataTable>
-        </div>
+        <PageError
+          v-if="listError && !data.length"
+          class="flex-1"
+          title="导入任务加载失败"
+          message="没有拿到任务列表，请检查后端服务后重试。"
+          @retry="refresh"
+        />
 
-        <div class="mt-12px flex shrink-0 justify-end">
-          <NPagination v-bind="mobilePagination" />
-        </div>
+        <template v-else>
+          <div class="min-h-280px flex-1 overflow-hidden rd-8px border border-line">
+            <NDataTable
+              remote
+              flex-height
+              size="small"
+              class="h-full"
+              :bordered="false"
+              :single-line="false"
+              :pagination="false"
+              :columns="columns"
+              :data="data"
+              :loading="loading"
+              :row-key="taskRowKey"
+              :checked-row-keys="checkedIds"
+              :scroll-x="tableScrollX"
+              @update:sorter="handleSorter"
+              @update:checked-row-keys="updateCheckedIds"
+            >
+              <template #empty>
+                <div class="flex flex-col items-center gap-8px px-20px py-62px text-center">
+                  <SvgIcon :icon="emptyState.icon" class="text-32px text-muted" />
+                  <p class="m-0 text-13px font-550 text-ink">{{ emptyState.title }}</p>
+                  <p class="m-0 max-w-440px text-11px leading-relaxed text-muted">
+                    {{ emptyState.description }}
+                  </p>
+                  <NButton size="small" type="primary" class="mt-4px" @click="handleEmptyAction(emptyState.action)">
+                    {{ emptyState.actionLabel }}
+                  </NButton>
+                </div>
+              </template>
+            </NDataTable>
+          </div>
+
+          <div v-if="pagination.itemCount" class="mt-12px flex shrink-0 justify-end">
+            <NPagination v-bind="mobilePagination" />
+          </div>
+        </template>
       </div>
     </section>
 
@@ -370,14 +507,11 @@ onMounted(async () => {
       v-model:visible="createVisible"
       :options="options"
       :options-loading="optionsLoading"
+      :options-error="optionsError"
       :default-project-id="filters.project_id"
       @created="handleCreated"
+      @retry-options="loadOptions"
     />
-    <ImportTaskDrawer
-      v-model:visible="taskDrawerVisible"
-      :task-id="activeTaskId"
-      @changed="handleTaskChanged"
-    />
-    <LibraryUploadDialog v-model:visible="uploadVisible" @uploaded="handleUploaded" />
+    <ImportTaskDrawer v-model:visible="taskDrawerVisible" :task-id="activeTaskId" @changed="handleTaskChanged" />
   </div>
 </template>

@@ -179,6 +179,105 @@ const TAGS: Api.Tag.ListItem[] = [
   { id: 2, name: '数据', color: '#0891b2' }
 ];
 
+const SEARCH_DOCUMENTS: Api.Library.DocumentHit[] = [
+  {
+    document: {
+      id: 1,
+      title: '接口规范',
+      project_id: 1,
+      project: null,
+      dept_id: DEPT_ID,
+      category: 'requirement',
+      description: '接口权限校验说明。',
+      uploader: OWNER,
+      status: 'active',
+      current_version_id: 1,
+      current_version: null,
+      version_count: 1,
+      link_count: 0,
+      import_status: 'ready',
+      deleted_at: null,
+      created_at: NOW,
+      updated_at: NOW
+    },
+    version: {
+      id: 1,
+      document_id: 1,
+      version_no: 1,
+      original_filename: '接口规范.md',
+      content_type: 'text/markdown',
+      extension: '.md',
+      size: 1024,
+      sha256: 'a'.repeat(64),
+      status: 'ready',
+      preview_status: 'ready',
+      ocr_status: 'not_needed',
+      index_status: 'lexical',
+      match_score: null,
+      match_reason: null,
+      version_note: null,
+      uploader: OWNER,
+      created_at: NOW,
+      updated_at: NOW,
+      link_count: 0
+    },
+    snippet: '## 权限校验\n\n接口调用失败时保留原始错误码。',
+    locator: { section: '权限校验' },
+    match_type: 'keyword',
+    score: 0.9,
+    ocr_used: false,
+    duplicate_count: 1
+  },
+  {
+    document: {
+      id: 2,
+      title: '借阅需求',
+      project_id: 1,
+      project: null,
+      dept_id: DEPT_ID,
+      category: 'requirement',
+      description: null,
+      uploader: OWNER,
+      status: 'active',
+      current_version_id: 2,
+      current_version: null,
+      version_count: 1,
+      link_count: 0,
+      import_status: 'ready',
+      deleted_at: null,
+      created_at: NOW,
+      updated_at: NOW
+    },
+    version: {
+      id: 2,
+      document_id: 2,
+      version_no: 1,
+      original_filename: '借阅需求.md',
+      content_type: 'text/markdown',
+      extension: '.md',
+      size: 2048,
+      sha256: 'b'.repeat(64),
+      status: 'ready',
+      preview_status: 'ready',
+      ocr_status: 'not_needed',
+      index_status: 'semantic',
+      match_score: null,
+      match_reason: null,
+      version_note: null,
+      uploader: OWNER,
+      created_at: NOW,
+      updated_at: NOW,
+      link_count: 0
+    },
+    snippet: '借阅单增加密级校验，并在失败时保留原文。',
+    locator: null,
+    match_type: 'semantic',
+    score: 0.7,
+    ocr_used: false,
+    duplicate_count: 0
+  }
+];
+
 function makeProject(index: number): Api.Project.ListItem {
   const names = [
     '客户 A 交付',
@@ -307,6 +406,10 @@ export interface ApiMock {
   items: Api.Item.ListItem[];
   projects: Api.Project.ListItem[];
   summaries: Api.Project.Summary[];
+  permissions: string[];
+  statusChanges: Array<{ id: number; to: Api.Item.Status }>;
+  statusChangeError: number | null;
+  projectSummaryError: number | null;
   permissionPayloads: Api.Role.PermissionUpdatePayload[];
   createdItems: Api.Item.Payload[];
   updatedItems: Array<{ id: number; payload: Partial<Api.Item.Payload> }>;
@@ -318,10 +421,15 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
   const items = Array.from({ length: 12 }, (_, index) => makeItem(index + 1, projects[index] ?? projects[0]));
   const descriptions = new Map<number, string>([[1, '验收发现的问题，需要确认整改范围。']]);
   const roleMenuIds = new Map<number, number[]>([[1, [100, 101]]]);
+  const currentUser = { ...CURRENT_USER, permissions: [...CURRENT_USER.permissions] };
   const apiMock: ApiMock = {
     items,
     projects,
     summaries,
+    permissions: currentUser.permissions,
+    statusChanges: [],
+    statusChangeError: null,
+    projectSummaryError: null,
     permissionPayloads: [],
     createdItems: [],
     updatedItems: []
@@ -340,7 +448,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
         await respond(route, {
           access_token: 'e2e-token',
           token_type: 'bearer',
-          user: CURRENT_USER
+          user: currentUser
         });
       } else {
         await respond(route, { detail: '账号或密码错误' }, 401);
@@ -349,7 +457,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
     }
 
     if (path === '/auth/me') {
-      await respond(route, CURRENT_USER);
+      await respond(route, currentUser);
       return;
     }
 
@@ -362,12 +470,51 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
     }
 
     if (path === '/projects/summary') {
+      if (apiMock.projectSummaryError) {
+        await respond(route, { detail: '项目汇总加载失败' }, apiMock.projectSummaryError);
+        return;
+      }
+
       await respond(route, summaries);
       return;
     }
 
     if (path === '/projects' && method === 'GET') {
       await respond(route, projects);
+      return;
+    }
+
+    if (path === '/items/board' && method === 'GET') {
+      const projectId = url.searchParams.get('project_id');
+      const pageNumber = Number(url.searchParams.get('page') ?? 1);
+      const pageSize = Number(url.searchParams.get('pageSize') ?? 50);
+      const statuses = url.searchParams.getAll('status') as Api.Item.Status[];
+      const statusKeys: Api.Item.Status[] = statuses.length
+        ? statuses
+        : ['pending', 'in_progress', 'done', 'on_hold', 'wont_do'];
+      const labels: Record<Api.Item.Status, string> = {
+        pending: '待处理',
+        in_progress: '处理中',
+        done: '已完成',
+        on_hold: '挂起',
+        wont_do: '不做'
+      };
+      const filtered = items.filter(item => !projectId || item.project_id === Number(projectId));
+
+      await respond(
+        route,
+        statusKeys.map(status => {
+          const columnItems = filtered.filter(item => item.status === status);
+          const start = (pageNumber - 1) * pageSize;
+
+          return {
+            key: status,
+            label: labels[status],
+            total: columnItems.length,
+            items: columnItems.slice(start, start + pageSize)
+          };
+        })
+      );
       return;
     }
 
@@ -381,7 +528,10 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
           !query ||
           item.title.toLowerCase().includes(query) ||
           (descriptions.get(item.id) ?? '').toLowerCase().includes(query);
-        const matchesProject = !projectId || item.project_id === Number(projectId);
+        const projectNumber = projectId === null ? null : Number(projectId);
+        const matchesProject =
+          projectNumber === null ||
+          (projectNumber === 0 ? item.project_id == null : item.project_id === projectNumber);
 
         return matchesKeyword && matchesProject;
       });
@@ -422,6 +572,28 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       descriptions.set(id, payload.description ?? '');
       apiMock.createdItems.push(payload);
       await respond(route, detailOf(created, payload.description ?? null), 201);
+      return;
+    }
+
+    const statusMatch = path.match(/^\/items\/(\d+)\/status$/);
+
+    if (statusMatch && method === 'POST') {
+      if (apiMock.statusChangeError) {
+        await respond(route, { detail: '没有访问该功能的权限' }, apiMock.statusChangeError);
+        return;
+      }
+
+      const item = items.find(entry => entry.id === Number(statusMatch[1]));
+
+      if (!item) {
+        await respond(route, { detail: '记录不存在' }, 404);
+        return;
+      }
+
+      const payload = request.postDataJSON() as { to: Api.Item.Status };
+      apiMock.statusChanges.push({ id: item.id, to: payload.to });
+      item.status = payload.to;
+      await respond(route, detailOf(item, descriptions.get(item.id) ?? null));
       return;
     }
 
@@ -534,6 +706,90 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
 
     if (path === '/tags') {
       await respond(route, TAGS);
+      return;
+    }
+
+    if (path === '/ai/ask' && method === 'POST') {
+      const payload = request.postDataJSON() as { question?: string };
+      const question = payload.question ?? '';
+
+      if (question === '今天到期的记录') {
+        await respond(route, {
+          question,
+          answer: '查到 1 条记录，其中 待处理 1 条。',
+          source: 'rule',
+          conditions: ['到期时间：今天'],
+          total: 1,
+          items: items.slice(0, 1),
+          documents: [],
+          document_total: 0,
+          query: { due_after: NOW.slice(0, 10), due_before: NOW.slice(0, 10) }
+        });
+        return;
+      }
+
+      if (question === '今天到期的超期问题') {
+        await respond(route, {
+          question,
+          answer: '按「到期时间：今天、只看已超期」没有查到匹配的记录或资料。',
+          source: 'rule',
+          conditions: ['到期时间：今天', '只看已超期'],
+          total: 0,
+          items: [],
+          documents: [],
+          document_total: 0,
+          query: { due_after: NOW.slice(0, 10), due_before: NOW.slice(0, 10), overdue_only: 1 }
+        });
+        return;
+      }
+
+      await respond(route, {
+        question: '找接口规范里的权限校验要求',
+        answer: '资料库命中 2 份资料，具体片段见下方原文线索。',
+        source: 'rule',
+        conditions: ['关键词：权限校验'],
+        total: 0,
+        items: [],
+        documents: SEARCH_DOCUMENTS,
+        document_total: SEARCH_DOCUMENTS.length,
+        query: {}
+      });
+      return;
+    }
+
+    if (path === '/library/documents/1' && method === 'GET') {
+      await respond(route, {
+        ...SEARCH_DOCUMENTS[0].document,
+        current_version: SEARCH_DOCUMENTS[0].version,
+        versions: [SEARCH_DOCUMENTS[0].version],
+        events: []
+      });
+      return;
+    }
+
+    if (path === '/library/documents/2' && method === 'GET') {
+      await respond(route, {
+        ...SEARCH_DOCUMENTS[1].document,
+        current_version: SEARCH_DOCUMENTS[1].version,
+        versions: [SEARCH_DOCUMENTS[1].version],
+        events: []
+      });
+      return;
+    }
+
+    if (path === '/library/documents/1/preview' && method === 'GET') {
+      await respond(route, {
+        kind: 'markdown',
+        filename: '接口规范.md',
+        content_type: 'text/markdown',
+        text: '# 接口规范\n\n## 权限校验\n\n接口调用失败时保留原始错误码。',
+        sheets: [],
+        file_url: null,
+        download_url: null,
+        locator_support: ['line', 'section'],
+        ocr_used: false,
+        warning: null
+      });
       return;
     }
 

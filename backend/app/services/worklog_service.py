@@ -576,15 +576,19 @@ def report(
                 "days": Decimal("0"),
                 "worklog_count": 0,
                 "last_work_date": worklog.work_date,
+                "worklogs": [],
             },
         )
         entry["days"] += worklog.days
         entry["worklog_count"] += 1
         entry["last_work_date"] = max(entry["last_work_date"], worklog.work_date)
+        entry["worklogs"].append(worklog)
 
     groups = []
     for person in grouped.values():
         entries = sorted(person["entries"].values(), key=lambda item: item["last_work_date"], reverse=True)
+        for entry in entries:
+            entry["worklogs"].sort(key=lambda worklog: (worklog.work_date, worklog.id), reverse=True)
         groups.append(
             {
                 "user": person["user"],

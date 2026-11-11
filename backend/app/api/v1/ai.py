@@ -354,6 +354,7 @@ def ask(
                 "match_type": hit.match_type,
                 "score": hit.score,
                 "ocr_used": bool(hit.version and hit.version.ocr_status == "done"),
+                "duplicate_count": hit.duplicate_count,
             }
             for hit in result["documents"]
         ],

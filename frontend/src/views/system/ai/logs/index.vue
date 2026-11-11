@@ -2,11 +2,11 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import type { FlatResponseData } from '@sa/axios';
+import { formatLatencySeconds } from '@/utils/common';
 import { fetchAiCallLogOptions, fetchAiCallLogs, fetchAiCallLogSummary } from '@/service/api';
+import { useAppStore } from '@/store/modules/app';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
-import { useAppStore } from '@/store/modules/app';
-import { formatLatencySeconds } from '@/utils/common';
 import { createCallLogColumns } from '../modules/table-columns';
 import CallLogDetailDrawer from './modules/call-log-detail-drawer.vue';
 
@@ -30,7 +30,6 @@ const detailVisible = ref(false);
 const activeLog = ref<Api.Ai.CallLog | null>(null);
 const showCostColumn = ref(false);
 const appStore = useAppStore();
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 let summaryRequestSequence = 0;
 let tableRequestSequence = 0;
 
@@ -42,11 +41,7 @@ const successOptions = [
   { label: '失败', value: 'failure' }
 ];
 const canReset = computed(
-  () =>
-    filters.provider_id != null ||
-    filters.model != null ||
-    filters.success !== 'all' ||
-    dateRange.value != null
+  () => filters.provider_id != null || filters.model != null || filters.success !== 'all' || dateRange.value != null
 );
 const queryKey = computed(() =>
   JSON.stringify({
@@ -58,20 +53,22 @@ const queryKey = computed(() =>
   })
 );
 
-const { columns, data, loading, pagination, mobilePagination, getDataByPage, reloadColumns } =
-  useNaivePaginatedTable<CallLogResponse, Api.Ai.CallLog>({
-    api: fetchLogs,
-    transform: pageResultTransform,
-    immediate: false,
-    columns: () =>
-      createCallLogColumns({
-        rowNumberOf,
-        fixedActions: !appStore.isMobile,
-        showCost: showCostColumn.value,
-        onView: openDetail
-      }),
-    paginationProps: { pageSizes: [10, 20, 50, 100] }
-  });
+const { columns, data, loading, pagination, mobilePagination, getDataByPage, reloadColumns } = useNaivePaginatedTable<
+  CallLogResponse,
+  Api.Ai.CallLog
+>({
+  api: fetchLogs,
+  transform: pageResultTransform,
+  immediate: false,
+  columns: () =>
+    createCallLogColumns({
+      rowNumberOf,
+      fixedActions: !appStore.isMobile,
+      showCost: showCostColumn.value,
+      onView: openDetail
+    }),
+  paginationProps: { pageSizes: [10, 20, 50, 100] }
+});
 
 const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
@@ -88,8 +85,7 @@ async function fetchLogs(): Promise<CallLogResponse> {
 
   if (sequence !== tableRequestSequence) return response;
 
-  const showCost =
-    response.data?.items.some(row => row.cost_amount != null && row.cost_amount !== '') ?? false;
+  const showCost = response.data?.items.some(row => row.cost_amount != null && row.cost_amount !== '') ?? false;
   if (showCostColumn.value !== showCost) {
     showCostColumn.value = showCost;
     reloadColumns();
@@ -216,13 +212,18 @@ onMounted(async () => {
       </div>
 
       <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
-        <div class="flex flex-wrap items-end gap-10px">
+        <div class="flex flex-wrap items-center gap-10px">
           <div class="min-w-210px flex-[1.4]">
-            <label class="field-label">调用日期</label>
-            <NDatePicker v-model:value="dateRange" type="daterange" size="small" clearable class="w-full" />
+            <NDatePicker
+              v-model:value="dateRange"
+              type="daterange"
+              size="small"
+              clearable
+              class="w-full"
+              aria-label="调用日期"
+            />
           </div>
           <div class="min-w-140px flex-1">
-            <label class="field-label">模型服务</label>
             <NSelect
               v-model:value="filters.provider_id"
               :options="providerOptions"
@@ -230,10 +231,10 @@ onMounted(async () => {
               clearable
               filterable
               placeholder="全部服务"
+              aria-label="模型服务"
             />
           </div>
           <div class="min-w-140px flex-1">
-            <label class="field-label">模型</label>
             <NSelect
               v-model:value="filters.model"
               :options="modelOptions"
@@ -241,11 +242,11 @@ onMounted(async () => {
               clearable
               filterable
               placeholder="全部模型"
+              aria-label="模型"
             />
           </div>
           <div class="min-w-110px flex-1">
-            <label class="field-label">结果</label>
-            <NSelect v-model:value="filters.success" :options="successOptions" size="small" />
+            <NSelect v-model:value="filters.success" :options="successOptions" size="small" aria-label="结果" />
           </div>
           <NButton class="sm:ml-auto" size="small" secondary :disabled="!canReset" @click="resetFilters">
             <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
@@ -269,7 +270,6 @@ onMounted(async () => {
             :row-key="row => row.id"
             :scroll-x="scrollX"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
           >
             <template #empty>
               <p class="m-0 py-16px text-center text-12px text-muted">

@@ -315,8 +315,8 @@ onMounted(loadLinks);
 .item-library-head h3 {
   margin: 0;
   color: var(--th-ink);
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .item-library-head span {

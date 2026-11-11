@@ -1,7 +1,7 @@
 import { h } from 'vue';
 import { NButton, NTag } from 'naive-ui';
-import SvgIcon from '@/components/custom/svg-icon.vue';
 import { formatDateTime } from '@/utils/common';
+import SvgIcon from '@/components/custom/svg-icon.vue';
 
 interface ColumnActions {
   canAdd: boolean;
@@ -22,15 +22,16 @@ export function createDeptColumns(actions: ColumnActions): NaiveUI.TableColumn<A
       key: 'dept_name',
       minWidth: 240,
       align: 'left',
-      titleAlign: 'center',
+      titleAlign: 'left',
       render: row =>
         // 必须是行内元素，Naive UI 的树形缩进和展开箭头才会与名称保持在同一行。
         h(
           'span',
           {
-            class: row.parent_id === null
-              ? 'inline-block max-w-full truncate align-middle font-600 text-ink'
-              : 'inline-block max-w-full truncate align-middle font-500 text-ink',
+            class:
+              row.parent_id === null
+                ? 'inline-block max-w-full truncate align-middle font-600 text-ink'
+                : 'inline-block max-w-full truncate align-middle font-500 text-ink',
             title: row.dept_name
           },
           row.dept_name

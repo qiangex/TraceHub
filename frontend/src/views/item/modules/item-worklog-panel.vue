@@ -5,7 +5,7 @@ import { fetchWorklogs } from '@/service/api';
 import { WORKLOG_WRITE_MENU_KEYS } from '@/constants/menu-access';
 import { useAuth } from '@/hooks/business/auth';
 import { useWorklogMutations } from '@/hooks/business/worklog';
-import { formatDate } from '@/utils/common';
+import { formatWorklogTime } from '@/utils/common';
 
 defineOptions({
   name: 'ItemWorklogPanel'
@@ -90,6 +90,8 @@ function startEdit(row: Api.Worklog.Item) {
 }
 
 async function submit() {
+  if (saving.value) return;
+
   if (!form.days || form.days <= 0) {
     window.$message?.warning('人天要大于 0');
     return;
@@ -142,7 +144,7 @@ onMounted(load);
         </span>
         <div class="min-w-0">
           <div class="flex flex-wrap items-baseline gap-x-7px gap-y-2px">
-            <h3 class="m-0 text-14px font-650 text-ink">工时</h3>
+            <h3 class="m-0 text-13px font-600 text-ink">工时</h3>
             <span class="text-11px tabular-nums text-muted">
               已报 {{ totalDays }} 人天 · {{ worklogs.length }} 笔
             </span>
@@ -175,7 +177,9 @@ onMounted(load);
         <ul class="worklog-list">
           <li v-for="row in worklogs" :key="row.id" class="worklog-row">
             <div class="flex items-center gap-8px">
-              <span class="shrink-0 text-11px tabular-nums text-muted">{{ formatDate(row.work_date) }}</span>
+              <span class="shrink-0 text-11px tabular-nums text-muted">
+                {{ formatWorklogTime(row.work_date, row.created_at) }}
+              </span>
               <span class="rd-4px bg-primary-50 px-5px py-1px text-11px font-600 tabular-nums text-primary">
                 {{ row.days }} 人天
               </span>
@@ -237,7 +241,9 @@ onMounted(load);
       <template #footer>
         <div class="flex justify-end gap-8px">
           <NButton size="small" @click="closeForm">取消</NButton>
-          <NButton size="small" type="primary" :loading="saving" @click="submit">保存</NButton>
+          <NButton size="small" type="primary" :loading="saving" :disabled="saving" @click="submit">
+            保存
+          </NButton>
         </div>
       </template>
     </NModal>

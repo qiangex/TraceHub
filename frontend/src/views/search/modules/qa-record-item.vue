@@ -59,30 +59,27 @@ const overdue = computed(() => isOverdue(props.item));
   align-items: center;
   gap: 12px;
   grid-template-columns: 3px minmax(0, 1fr) auto;
-  padding: 14px 16px 14px 12px;
-  border: 1px solid var(--th-line);
-  border-radius: 13px;
-  background: var(--th-panel);
-  box-shadow: 0 1px 2px rgb(15 27 45 / 0.03);
+  padding: 11px 16px 11px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease,
-    transform 160ms ease;
+    background-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .qa-record-item:hover {
-  border-color: var(--qa-accent-line);
-  box-shadow: var(--qa-shadow-card);
-  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--qa-accent-soft) 58%, transparent);
+  box-shadow: inset 3px 0 var(--qa-accent);
 }
 
 .qa-record-item:focus-visible {
   outline: 2px solid var(--qa-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .qa-record-item__accent {
@@ -104,11 +101,12 @@ const overdue = computed(() => isOverdue(props.item));
   align-items: center;
   gap: 8px;
   color: var(--th-muted);
-  font-size: 11px;
+  font-size: var(--qa-font-meta);
 }
 
 .qa-record-item__type {
   flex: 0 0 auto;
+  font-size: var(--qa-font-label);
   font-weight: 600;
 }
 
@@ -136,11 +134,11 @@ const overdue = computed(() => isOverdue(props.item));
 
 .qa-record-item__title {
   display: block;
-  margin-top: 4px;
+  margin-top: 5px;
   overflow: hidden;
   color: var(--th-ink);
-  font-size: 14.5px;
-  font-weight: 600;
+  font-size: var(--qa-font-item);
+  font-weight: 620;
   line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -149,7 +147,7 @@ const overdue = computed(() => isOverdue(props.item));
 .qa-record-item__sub {
   gap: 6px;
   margin-top: 4px;
-  font-size: 11px;
+  font-size: var(--qa-font-label);
 }
 
 .qa-record-item__sub i {
@@ -195,6 +193,7 @@ const overdue = computed(() => isOverdue(props.item));
 @media (max-width: 640px) {
   .qa-record-item {
     align-items: start;
+    padding: 11px 13px 11px 11px;
     grid-template-columns: 3px minmax(0, 1fr);
   }
 

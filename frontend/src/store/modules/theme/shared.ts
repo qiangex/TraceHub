@@ -257,6 +257,9 @@ export function getNaiveTheme(
     },
     Tag: {
       borderRadius: `${settings.themeRadius}px`
+    },
+    DataTable: {
+      borderColor: 'var(--th-line)'
     }
   };
 

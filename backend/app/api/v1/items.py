@@ -53,7 +53,7 @@ ITEM_WRITE_MENUS = ("inbox", "records_ledger", "records_board")
 
 def item_filters(
     q: Annotated[str | None, Query(max_length=200, description="关键词，匹配标题/描述/原文/来源")] = None,
-    project_id: Annotated[int | None, Query(description="项目 ID")] = None,
+    project_id: Annotated[int | None, Query(description="项目 ID；0 表示未归类")] = None,
     item_type: Annotated[list[str] | None, Query(alias="type", description="类型，可多选")] = None,
     item_status: Annotated[list[str] | None, Query(alias="status", description="状态，可多选")] = None,
     priority: Annotated[list[str] | None, Query(description="优先级，可多选")] = None,
@@ -137,20 +137,34 @@ def board(
     user: Annotated[User, Depends(require_menu_access("records_board"))],
     filters: FiltersDep,
     response: Response,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 50,
     group_by: Annotated[str, Query(pattern="^(status|assignee|priority|project)$")] = "status",
 ):
-    # 看板一次性拉取命中条件的记录，按分组列返回
+    # 看板按列分页：每列只取当前页，同时返回该列总数
     filters.sort = filters.sort if filters.sort != "-updated_at" else "priority"
-    items, total = item_service.list_items(
-        db,
-        filters,
-        page=1,
-        page_size=500,
-        data_scope=resolve_data_scope(db, user),
-    )
+    data_scope = resolve_data_scope(db, user)
+
+    if group_by == "status":
+        columns = item_service.board_columns_paged(db, filters, page, page_size, data_scope)
+        total = sum(column["total"] for column in columns)
+        truncated = any(column["total"] > len(column["items"]) for column in columns)
+    else:
+        items, total = item_service.list_items(
+            db,
+            filters,
+            page=1,
+            page_size=500,
+            data_scope=data_scope,
+        )
+        columns = item_service.board_columns(items, group_by)
+        for column in columns:
+            column["total"] = len(column["items"])
+        truncated = total > len(items)
+
     response.headers["X-Total-Count"] = str(total)
-    response.headers["X-Truncated"] = str(total > len(items)).lower()
-    return [BoardColumn(**column) for column in item_service.board_columns(items, group_by)]
+    response.headers["X-Truncated"] = str(truncated).lower()
+    return [BoardColumn(**column) for column in columns]
 
 
 @router.post("", response_model=ItemDetail, status_code=http_status.HTTP_201_CREATED, summary="新建记录")

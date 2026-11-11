@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import type { DropdownOption } from 'naive-ui';
 import { useBoolean, useLoading } from '@sa/hooks';
 import { LIBRARY_WRITE_MENU_KEYS } from '@/constants/menu-access';
 import {
@@ -37,6 +38,7 @@ const { loading, startLoading, endLoading } = useLoading();
 const { bool: uploadVisible, setTrue: openUpload } = useBoolean();
 
 const document = ref<Api.Library.Detail | null>(null);
+const loadError = ref<'not-found' | 'error' | null>(null);
 const links = ref<Api.Library.Link[]>([]);
 const previewVisible = ref(false);
 const previewVersionId = ref<number | null>(null);
@@ -54,6 +56,18 @@ const documentId = computed(() => Number(route.params.id));
 const canManage = computed(() => hasMenuAccess(LIBRARY_WRITE_MENU_KEYS));
 const currentVersion = computed(() => document.value?.current_version ?? null);
 const activeVersions = computed(() => document.value?.versions ?? []);
+const heroMoreOptions = computed<DropdownOption[]>(() => {
+  if (document.value?.status !== 'active') return [];
+
+  return [
+    { label: '版本归并', key: 'merge' },
+    {
+      label: '移入回收站',
+      key: 'recycle',
+      props: { style: { color: 'var(--th-danger)' } }
+    }
+  ];
+});
 const pageStyle = computed<Record<string, string>>(() =>
   document.value
     ? { '--library-accent': libraryCategoryColor(document.value.category) }
@@ -110,6 +124,14 @@ function versionStatusType(status: string): 'default' | 'info' | 'success' | 'er
 
 async function load() {
   const sequence = ++requestSequence;
+  loadError.value = null;
+
+  if (!Number.isInteger(documentId.value) || documentId.value <= 0) {
+    document.value = null;
+    loadError.value = 'not-found';
+    return;
+  }
+
   startLoading();
   try {
     const [documentRes, linksRes] = await Promise.all([
@@ -118,8 +140,16 @@ async function load() {
     ]);
     if (sequence !== requestSequence) return;
 
+    if (documentRes.error) {
+      document.value = null;
+      links.value = [];
+      loadError.value = documentRes.response?.status === 404 ? 'not-found' : 'error';
+      return;
+    }
+
     document.value = documentRes.data ?? null;
     links.value = linksRes.data ?? [];
+    if (!document.value) loadError.value = 'not-found';
     if (document.value) {
       Object.assign(editForm, {
         title: document.value.title,
@@ -136,6 +166,10 @@ async function load() {
   } finally {
     if (sequence === requestSequence) endLoading();
   }
+}
+
+function backToList() {
+  router.push({ name: 'records_library' });
 }
 
 function scrollToLinks() {
@@ -224,6 +258,46 @@ async function openVersionMerge() {
     mergeCandidates.value = data ?? [];
   } finally {
     detectingVersions.value = false;
+  }
+}
+
+function handleHeroMore(key: string | number) {
+  if (key === 'merge') {
+    void openVersionMerge();
+  } else if (key === 'recycle') {
+    requestRecycle();
+  }
+}
+
+function versionMoreOptions(version: Api.Library.Version): DropdownOption[] {
+  const options: DropdownOption[] = [];
+
+  if (version.id !== document.value?.current_version_id && version.status === 'ready') {
+    options.push({ label: '设为当前版本', key: 'current' });
+  }
+
+  options.push(
+    {
+      label: '从这一版导入台账',
+      key: 'import',
+      disabled: version.status !== 'ready'
+    },
+    { label: '重新处理', key: 'reprocess' },
+    { label: '拆分为独立资料', key: 'split' }
+  );
+
+  return options;
+}
+
+function handleVersionMore(key: string | number, version: Api.Library.Version) {
+  if (key === 'current') {
+    requestSetCurrent(version);
+  } else if (key === 'import') {
+    importToLedger(version);
+  } else if (key === 'reprocess') {
+    requestReprocess(version);
+  } else if (key === 'split') {
+    requestSplit(version);
   }
 }
 
@@ -377,6 +451,9 @@ function openItem(item?: Api.Library.LinkedItem | null) {
 }
 
 watch(documentId, () => {
+  document.value = null;
+  links.value = [];
+  loadError.value = null;
   if (documentId.value) void load();
 });
 
@@ -391,7 +468,22 @@ watch(() => route.hash, scrollToLinks);
 
 <template>
   <NSpin :show="loading">
-    <div v-if="document" class="library-detail-page" :style="pageStyle">
+    <PageError
+      v-if="loadError"
+      :title="loadError === 'not-found' ? '资料不存在或已删除' : '资料加载失败'"
+      :message="
+        loadError === 'not-found'
+          ? '这份资料可能已被移入回收站，或链接中的编号有误。'
+          : '请检查网络连接或后端服务后重试。'
+      "
+      :retry-text="loadError === 'not-found' ? '重新加载' : '重试'"
+      :tone="loadError === 'not-found' ? 'warning' : 'danger'"
+      @retry="load"
+    >
+      <NButton size="small" @click="backToList">返回资料库</NButton>
+    </PageError>
+
+    <div v-else-if="document" class="library-detail-page" :style="pageStyle">
       <header class="card library-hero">
         <div class="library-hero__identity">
           <div class="library-eyebrow">
@@ -422,27 +514,24 @@ watch(() => route.hash, scrollToLinks);
           <NButton
             v-if="document.status === 'active'"
             size="small"
-            secondary
-            :loading="detectingVersions"
-            @click="openVersionMerge"
+            type="primary"
+            @click="openUpload"
           >
-            <template #icon><SvgIcon icon="mdi:source-branch" /></template>
-            版本归并
-          </NButton>
-          <NButton size="small" type="primary" @click="openUpload">
             <template #icon><SvgIcon icon="mdi:upload-outline" /></template>
             上传新版本
           </NButton>
-          <NButton
-            v-if="document.status === 'active'"
-            size="small"
-            type="error"
-            secondary
-            @click="requestRecycle"
+          <NButton v-else size="small" type="primary" secondary @click="requestRestore">恢复资料</NButton>
+          <NDropdown
+            v-if="heroMoreOptions.length"
+            trigger="click"
+            :options="heroMoreOptions"
+            @select="handleHeroMore"
           >
-            删除
-          </NButton>
-          <NButton v-else size="small" type="primary" secondary @click="requestRestore">恢复</NButton>
+            <NButton size="small" secondary :loading="detectingVersions">
+              <template #icon><SvgIcon icon="mdi:dots-horizontal" /></template>
+              更多
+            </NButton>
+          </NDropdown>
         </div>
       </header>
 
@@ -493,32 +582,12 @@ watch(() => route.hash, scrollToLinks);
                 <div class="version-actions">
                   <NButton size="tiny" @click="preview(version.id)">预览</NButton>
                   <NButton size="tiny" quaternary @click="download(version)">下载</NButton>
-                  <NButton
-                    v-if="version.id !== document.current_version_id && version.status === 'ready'"
-                    size="tiny"
-                    quaternary
-                    :loading="actionPending === version.id"
-                    @click="requestSetCurrent(version)"
-                  >
-                    设为当前
-                  </NButton>
                   <NDropdown
                     trigger="click"
-                    :options="[
-                      { label: '从这一版导入台账', key: 'import' },
-                      { label: '重新处理', key: 'reprocess' },
-                      { label: '拆分为独立资料', key: 'split' }
-                    ]"
-                    @select="
-                      key =>
-                        key === 'import'
-                          ? importToLedger(version)
-                          : key === 'reprocess'
-                            ? requestReprocess(version)
-                            : requestSplit(version)
-                    "
+                    :options="versionMoreOptions(version)"
+                    @select="key => handleVersionMore(key, version)"
                   >
-                    <NButton size="tiny" quaternary>更多</NButton>
+                    <NButton size="tiny" quaternary :loading="actionPending === version.id">更多</NButton>
                   </NDropdown>
                 </div>
               </article>
@@ -553,27 +622,36 @@ watch(() => route.hash, scrollToLinks);
               <h2>当前版本</h2>
             </div>
             <template v-if="currentVersion">
-              <div class="current-version-title">V{{ currentVersion.version_no }}</div>
-              <p class="current-version-file">{{ currentVersion.original_filename }}</p>
+              <div class="current-version-summary">
+                <span class="current-version-badge">V{{ currentVersion.version_no }}</span>
+                <div class="current-version-copy">
+                  <p class="current-version-file">{{ currentVersion.original_filename }}</p>
+                  <p class="current-version-meta">
+                    {{ formatFileSize(currentVersion.size) }}
+                    · {{ VERSION_STATUS_LABELS[currentVersion.status] ?? currentVersion.status }}
+                    · {{ formatDateTime(currentVersion.created_at) }}
+                  </p>
+                </div>
+              </div>
               <div class="current-actions">
                 <NButton size="small" type="primary" @click="preview(currentVersion.id)">
                   <template #icon><SvgIcon icon="mdi:eye-outline" /></template>
                   在线预览
                 </NButton>
                 <NButton size="small" @click="download(currentVersion)">下载原文件</NButton>
+                <NButton
+                  v-if="canManage"
+                  class="current-actions__wide"
+                  size="small"
+                  secondary
+                  type="primary"
+                  :loading="creatingImport"
+                  @click="importToLedger(currentVersion)"
+                >
+                  <template #icon><SvgIcon icon="mdi:database-arrow-right-outline" /></template>
+                  导入到记录台账
+                </NButton>
               </div>
-              <NButton
-                v-if="canManage"
-                class="mt-8px w-full"
-                size="small"
-                secondary
-                type="primary"
-                :loading="creatingImport"
-                @click="importToLedger(currentVersion)"
-              >
-                <template #icon><SvgIcon icon="mdi:database-arrow-right-outline" /></template>
-                导入到记录台账
-              </NButton>
             </template>
             <div v-else class="library-empty">还没有可用版本。</div>
           </section>
@@ -721,9 +799,12 @@ watch(() => route.hash, scrollToLinks);
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   --library-soft: color-mix(in srgb, var(--library-accent) 9%, var(--th-panel));
   --library-line: color-mix(in srgb, var(--library-accent) 22%, var(--th-line));
+  --library-shadow:
+    0 1px 2px color-mix(in srgb, var(--th-ink) 4%, transparent),
+    0 14px 34px -30px color-mix(in srgb, var(--th-ink) 38%, transparent);
 }
 
 .library-hero {
@@ -732,12 +813,13 @@ watch(() => route.hash, scrollToLinks);
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 18px;
+  gap: 14px;
   overflow: hidden;
-  padding: 18px 22px 17px;
+  padding: 15px 18px 14px;
   background:
     radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--library-accent) 12%, transparent), transparent 38%),
     var(--th-panel);
+  box-shadow: var(--library-shadow);
 }
 
 .library-hero::before {
@@ -759,7 +841,7 @@ watch(() => route.hash, scrollToLinks);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
 }
 
 .library-category {
@@ -781,28 +863,29 @@ watch(() => route.hash, scrollToLinks);
 
 .library-hero h1 {
   max-width: 880px;
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   color: var(--th-ink);
-  font-size: clamp(20px, 2vw, 24px);
+  font-size: clamp(18px, 1.45vw, 21px);
   font-weight: 650;
   letter-spacing: -0.025em;
-  line-height: 1.38;
+  line-height: 1.42;
+  text-wrap: pretty;
 }
 
 .library-description {
-  max-width: 760px;
-  margin: 8px 0 0;
+  max-width: 820px;
+  margin: 5px 0 0;
   color: var(--th-ink-soft);
-  font-size: 13px;
-  line-height: 1.75;
+  font-size: 12.5px;
+  line-height: 1.65;
   white-space: pre-wrap;
 }
 
 .library-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 10px;
+  gap: 6px 14px;
+  margin-top: 7px;
   color: var(--th-muted);
   font-size: 11px;
 }
@@ -817,14 +900,14 @@ watch(() => route.hash, scrollToLinks);
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
 }
 
 .library-layout {
   display: grid;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: 10px;
   align-items: start;
 }
 
@@ -833,12 +916,13 @@ watch(() => route.hash, scrollToLinks);
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 .library-section {
   min-width: 0;
   overflow: hidden;
+  box-shadow: var(--library-shadow);
 }
 
 .library-section__head {
@@ -846,8 +930,8 @@ watch(() => route.hash, scrollToLinks);
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 11px 16px 10px;
+  gap: 6px 10px;
+  padding: 8px 13px 7px;
   border-bottom: 1px solid var(--th-line);
 }
 
@@ -860,15 +944,15 @@ watch(() => route.hash, scrollToLinks);
 }
 
 .version-list {
-  padding: 4px 18px 10px;
+  padding: 2px 13px 5px;
 }
 
 .version-row {
   position: relative;
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) auto;
-  gap: 12px;
-  padding: 16px 0;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 9px;
+  padding: 11px 0;
   border-bottom: 1px dashed var(--th-line);
 }
 
@@ -877,10 +961,10 @@ watch(() => route.hash, scrollToLinks);
 }
 
 .version-row--current {
-  margin: 6px -10px 0;
-  padding: 14px 10px;
+  margin: 4px -8px 0;
+  padding: 10px 8px;
   border: 1px solid var(--library-line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: color-mix(in srgb, var(--library-soft) 72%, transparent);
 }
 
@@ -891,7 +975,7 @@ watch(() => route.hash, scrollToLinks);
   align-self: start;
   color: var(--library-accent);
   font-family: var(--th-font-mono, monospace);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 650;
 }
 
@@ -910,42 +994,51 @@ watch(() => route.hash, scrollToLinks);
   overflow: hidden;
   max-width: min(100%, 500px);
   color: var(--th-ink);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .version-note {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
   color: var(--th-ink-soft);
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.55;
 }
 
 .version-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px 12px;
-  margin-top: 7px;
+  gap: 4px 9px;
+  margin-top: 4px;
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .version-match {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
   color: var(--th-warn);
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .version-actions {
   display: flex;
-  min-width: 150px;
+  min-width: 112px;
   flex-wrap: wrap;
   align-content: flex-start;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
+}
+
+.library-rail {
+  position: sticky;
+  top: 58px;
+  max-height: calc(100vh - 78px);
+  overflow-y: auto;
+  scrollbar-color: var(--th-line-strong) transparent;
+  scrollbar-width: thin;
 }
 
 .current-card {
@@ -954,38 +1047,81 @@ watch(() => route.hash, scrollToLinks);
     var(--th-panel);
 }
 
-.current-version-title {
-  padding: 18px 18px 0;
+.current-version-summary {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px 10px;
+}
+
+.current-version-badge {
+  display: grid;
+  min-width: 34px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--library-line);
+  border-radius: 7px;
+  background: var(--th-panel);
   color: var(--library-accent);
   font-family: var(--th-font-mono, monospace);
-  font-size: 28px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
+}
+
+.current-version-copy {
+  min-width: 0;
+  flex: 1;
 }
 
 .current-version-file {
   overflow: hidden;
-  margin: 4px 18px 15px;
+  margin: 0;
   color: var(--th-ink-soft);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.current-version-meta {
+  margin: 3px 0 0;
+  color: var(--th-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
 .current-actions {
   display: grid;
-  gap: 8px;
-  padding: 0 18px 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 13px 13px;
+}
+
+.current-actions :deep(.n-button) {
+  width: 100%;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.current-actions :deep(.n-button__icon) {
+  font-size: 14px;
+}
+
+.current-actions__wide {
+  grid-column: 1 / -1;
 }
 
 .link-list {
   display: flex;
-  max-height: 360px;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   margin: 0;
-  overflow-y: auto;
-  padding: 12px;
+  padding: 8px 10px 10px;
   list-style: none;
 }
 
@@ -996,10 +1132,10 @@ watch(() => route.hash, scrollToLinks);
   cursor: pointer;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
-  padding: 9px 10px;
+  gap: 2px;
+  padding: 8px 9px;
   border: 1px solid var(--th-line);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--th-panel);
   text-align: left;
 }
@@ -1012,14 +1148,14 @@ watch(() => route.hash, scrollToLinks);
 .link-code {
   color: var(--library-accent);
   font-family: var(--th-font-mono, monospace);
-  font-size: 9px;
+  font-size: 10.5px;
 }
 
 .link-list strong {
   overflow: hidden;
   width: 100%;
   color: var(--th-ink);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1027,24 +1163,22 @@ watch(() => route.hash, scrollToLinks);
 
 .link-list small {
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .event-list {
   display: flex;
-  max-height: 360px;
   flex-direction: column;
   margin: 0;
-  overflow-y: auto;
-  padding: 12px 18px 18px;
+  padding: 7px 13px 10px;
   list-style: none;
 }
 
 .event-list li {
   position: relative;
   display: flex;
-  gap: 10px;
-  padding: 8px 0;
+  gap: 9px;
+  padding: 7px 0;
 }
 
 .event-dot {
@@ -1063,21 +1197,21 @@ watch(() => route.hash, scrollToLinks);
 }
 
 .event-list p {
-  margin: 2px 0;
+  margin: 1px 0;
   color: var(--th-ink);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .event-list small {
   color: var(--th-muted);
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .library-empty {
-  padding: 22px 18px;
+  padding: 14px 13px;
   color: var(--th-muted);
-  font-size: 11.5px;
-  line-height: 1.7;
+  font-size: 12px;
+  line-height: 1.65;
 }
 
 .merge-dialog {
@@ -1171,11 +1305,17 @@ watch(() => route.hash, scrollToLinks);
   .library-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .library-rail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 @media (max-width: 640px) {
   .library-hero {
-    padding: 18px;
+    padding: 15px 16px;
   }
 
   .library-hero__actions {

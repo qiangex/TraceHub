@@ -60,11 +60,11 @@ async function summarize() {
 </script>
 
 <template>
-  <section class="record-panel__section">
-    <div class="mb-12px flex items-center justify-between gap-12px">
+  <section class="record-panel__section record-log-panel">
+    <div class="mb-10px flex items-center justify-between gap-12px">
       <div class="flex items-baseline gap-8px">
         <h3 class="m-0 text-14px font-600 text-ink">跟进记录</h3>
-        <span class="text-12px tabular-nums text-muted">{{ safeLogs.length }} 条</span>
+        <span class="text-11px tabular-nums text-muted">{{ safeLogs.length }} 条</span>
       </div>
       <NButton size="small" type="primary" secondary :loading="summarizing" @click="summarize">
         <template #icon><SvgIcon icon="mdi:creation-outline" /></template>
@@ -72,11 +72,11 @@ async function summarize() {
       </NButton>
     </div>
 
-    <NAlert v-if="summary" class="mb-14px" type="success" :bordered="false" closable @close="summary = null">
-      <p class="m-0 text-13px leading-relaxed whitespace-pre-wrap">{{ summary }}</p>
+    <NAlert v-if="summary" class="mb-10px" type="success" :bordered="false" closable @close="summary = null">
+      <p class="m-0 text-12.5px leading-relaxed whitespace-pre-wrap">{{ summary }}</p>
     </NAlert>
 
-    <div v-if="canManageLogs" class="mb-14px rd-8px bg-sunken p-12px">
+    <div v-if="canManageLogs" class="mb-10px rd-8px bg-sunken p-10px">
       <NInput
         v-model:value="comment"
         type="textarea"
@@ -90,7 +90,7 @@ async function summarize() {
       </div>
     </div>
 
-    <div class="log-scroll max-h-420px overflow-y-auto rd-8px border border-line px-12px py-10px">
+    <div class="log-scroll max-h-380px overflow-y-auto rd-8px border border-line px-10px py-9px">
       <ItemTimeline :logs="safeLogs" />
     </div>
   </section>

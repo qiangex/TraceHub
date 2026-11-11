@@ -364,6 +364,8 @@ def test_report_can_limit_to_selected_worklogs(client, auth_headers):
     assert report["total_items"] == 1
     assert report["groups"][0]["days"] == 1.5
     assert report["groups"][0]["entries"][0]["worklog_count"] == 2
+    entry_worklogs = report["groups"][0]["entries"][0]["worklogs"]
+    assert [row["id"] for row in entry_worklogs] == [second["id"], first["id"]]
 
 
 def test_worklog_rejects_unknown_item_and_bad_month(client, auth_headers):

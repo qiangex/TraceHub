@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useDocumentVisibility, useEventListener, useIntervalFn } from '@vueuse/core';
 import type { FlatResponseData } from '@sa/axios';
 import { useBoolean } from '@sa/hooks';
-import { useDocumentVisibility, useEventListener, useIntervalFn } from '@vueuse/core';
+import { LIBRARY_CATEGORIES } from '@/constants/library';
 import {
   fetchLibraryDocuments,
   fetchPendingLibraryUploads,
   recycleLibraryDocument,
   restoreLibraryDocument
 } from '@/service/api';
-import { LIBRARY_CATEGORIES } from '@/constants/library';
 import { useMetaStore } from '@/store/modules/meta';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
-import LibraryFilters from './modules/library-filters.vue';
 import { createLibraryFilters } from './modules/library-filter';
 import type { LibraryFilterState } from './modules/library-filter';
+import LibraryFilters from './modules/library-filters.vue';
 import PendingUploadDrawer from './modules/pending-upload-drawer.vue';
 import { createLibraryColumns } from './modules/table-columns';
 
@@ -45,39 +45,42 @@ let lastPendingLoadedAt = 0;
 const PENDING_REFRESH_MIN_GAP_MS = 20 * 1000;
 const PENDING_REFRESH_INTERVAL_MS = 60 * 1000;
 
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
-const canReset = computed(
-  () => Boolean(filters.keyword.trim() || filters.project_id !== null || filters.category !== null)
+const canReset = computed(() =>
+  Boolean(filters.keyword.trim() || filters.project_id !== null || filters.category !== null)
 );
-const activePendingText = computed(() =>
-  pendingCount.value ? `待处理 ${pendingCount.value}` : '处理队列已清空'
-);
+const activePendingText = computed(() => (pendingCount.value ? `待处理 ${pendingCount.value}` : '处理队列已清空'));
 
-const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } =
-  useNaivePaginatedTable<LibraryListResponse, Api.Library.Document>({
-    api: (): Promise<LibraryListResponse> =>
-      fetchLibraryDocuments({
-        keyword: filters.keyword.trim() || undefined,
-        project_id: filters.project_id,
-        category: filters.category,
-        deleted: view.value === 'trash',
-        page: pagination.page,
-        pageSize: pagination.pageSize
-      }),
-    transform: pageResultTransform,
-    immediate: false,
-    columns: () =>
-      createLibraryColumns({
-        deleted: view.value === 'trash',
-        rowNumberOf,
-        onOpen: openDetail,
-        onOpenLinks: openLinks,
-        onPreview: openPreview,
-        onRecycle: recycleOne,
-        onRestore: restoreOne
-      }),
-    paginationProps: { pageSizes: [10, 20, 50, 100] }
-  });
+const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } = useNaivePaginatedTable<
+  LibraryListResponse,
+  Api.Library.Document
+>({
+  api: (): Promise<LibraryListResponse> =>
+    fetchLibraryDocuments({
+      keyword: filters.keyword.trim() || undefined,
+      project_id: filters.project_id,
+      category: filters.category,
+      deleted: view.value === 'trash',
+      page: pagination.page,
+      pageSize: pagination.pageSize
+    }),
+  transform: pageResultTransform,
+  immediate: false,
+  columns: () =>
+    createLibraryColumns({
+      deleted: view.value === 'trash',
+      rowNumberOf,
+      onOpen: openDetail,
+      onOpenLinks: openLinks,
+      onPreview: openPreview,
+      onRecycle: recycleOne,
+      onRestore: restoreOne
+    }),
+  paginationProps: { pageSizes: [10, 20, 50, 100] }
+});
+
+const tableScrollX = computed(() =>
+  columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
+);
 
 interface LibraryQueryState {
   view: LibraryView;
@@ -101,14 +104,10 @@ function routeQueryState(): LibraryQueryState {
   const query = route.query;
   const parsedProjectId = typeof query.project_id === 'string' ? Number(query.project_id) : null;
   const projectId =
-    parsedProjectId !== null && Number.isInteger(parsedProjectId) && parsedProjectId > 0
-      ? parsedProjectId
-      : null;
+    parsedProjectId !== null && Number.isInteger(parsedProjectId) && parsedProjectId > 0 ? parsedProjectId : null;
   const rawCategory = typeof query.category === 'string' ? query.category : null;
   const category =
-    rawCategory !== null && LIBRARY_CATEGORIES.some(item => item.value === rawCategory)
-      ? rawCategory
-      : null;
+    rawCategory !== null && LIBRARY_CATEGORIES.some(item => item.value === rawCategory) ? rawCategory : null;
 
   return {
     view: query.view === 'trash' ? 'trash' : 'active',
@@ -151,11 +150,7 @@ watch(queryKey, () => {
 });
 
 watch(routeQueryKey, () => {
-  if (
-    !autoReloadEnabled ||
-    route.name !== 'records_library' ||
-    routeQueryKey.value === queryKey.value
-  ) {
+  if (!autoReloadEnabled || route.name !== 'records_library' || routeQueryKey.value === queryKey.value) {
     return;
   }
   applyRouteQuery();
@@ -277,9 +272,7 @@ function batchRecycle() {
       batchPending.value = true;
       try {
         const results = await Promise.allSettled(ids.map(id => recycleLibraryDocument(id)));
-        const success = results.filter(
-          result => result.status === 'fulfilled' && !result.value.error
-        ).length;
+        const success = results.filter(result => result.status === 'fulfilled' && !result.value.error).length;
         window.$message?.success(`已移入回收站 ${success} 份`);
         await refresh();
       } finally {
@@ -302,9 +295,7 @@ function batchRestore() {
       batchPending.value = true;
       try {
         const results = await Promise.allSettled(ids.map(id => restoreLibraryDocument(id)));
-        const success = results.filter(
-          result => result.status === 'fulfilled' && !result.value.error
-        ).length;
+        const success = results.filter(result => result.status === 'fulfilled' && !result.value.error).length;
         window.$message?.success(`已恢复 ${success} 份资料`);
         await refresh();
       } finally {
@@ -347,30 +338,31 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
         <span class="text-12px text-muted">
           {{ view === 'active' ? '资料按逻辑文档管理，上传相近版本会自动归并' : '回收站中的资料仍保留版本和引用关系' }}
         </span>
-        <span class="text-11px tabular-nums text-muted">共 {{ pagination.itemCount }} 份</span>
         <button
           type="button"
-          class="inline-flex cursor-pointer items-center gap-5px border-0 bg-transparent p-0 text-12px text-muted hover:text-primary"
+          class="ml-auto inline-flex cursor-pointer items-center gap-5px border-0 bg-transparent p-0 text-12px text-muted hover:text-primary"
           @click="openPending"
         >
           <span class="h-6px w-6px rd-full" :class="pendingCount ? 'bg-warn' : 'bg-success'" />
           {{ activePendingText }}
         </button>
-        <div class="grid w-full grid-cols-2 gap-8px sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-          <NButton
-            v-if="view === 'active'"
-            size="small"
-            type="primary"
-            class="max-sm:w-full sm:min-w-92px"
-            @click="openUpload"
-          >
+      </div>
+
+      <LibraryFilters
+        :filters="filters"
+        :can-reset="canReset"
+        @patch="patch => Object.assign(filters, patch)"
+        @reset="resetFilters"
+      >
+        <template #actions>
+          <NButton v-if="view === 'active'" size="small" type="primary" class="min-w-92px" @click="openUpload">
             <template #icon><SvgIcon icon="mdi:cloud-upload-outline" /></template>
-            上传资料
+            上传到资料库
           </NButton>
           <NButton
             size="small"
             :type="view === 'trash' ? 'success' : 'error'"
-            class="max-sm:w-full sm:min-w-92px"
+            class="min-w-92px"
             :disabled="!checkedIds.length"
             :loading="batchPending"
             @click="view === 'trash' ? batchRestore() : batchRecycle()"
@@ -380,15 +372,8 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
             </template>
             {{ view === 'trash' ? '恢复' : '删除' }}{{ checkedIds.length ? ` ${checkedIds.length}` : '' }}
           </NButton>
-        </div>
-      </div>
-
-      <LibraryFilters
-        :filters="filters"
-        :can-reset="canReset"
-        @patch="patch => Object.assign(filters, patch)"
-        @reset="resetFilters"
-      />
+        </template>
+      </LibraryFilters>
 
       <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-12px">
         <div class="min-h-260px flex-1 overflow-hidden rd-8px border border-line">
@@ -400,13 +385,12 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
             :bordered="false"
             :single-line="false"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
             :columns="columns"
             :data="data"
             :loading="loading"
             :checked-row-keys="checkedIds"
             :row-key="rowKey"
-            :scroll-x="1220"
+            :scroll-x="tableScrollX"
             @update:checked-row-keys="updateCheckedIds"
           >
             <template #empty>
@@ -426,7 +410,7 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
                   }}
                 </p>
                 <NButton v-if="view === 'active'" size="small" type="primary" class="mt-4px" @click="openUpload">
-                  上传第一份资料
+                  上传到资料库
                 </NButton>
               </div>
             </template>
@@ -448,9 +432,3 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
     <PendingUploadDrawer v-model:visible="pendingVisible" @changed="refresh" />
   </div>
 </template>
-
-<style scoped>
-:deep(.n-data-table-th .n-data-table-th__title-wrapper) {
-  justify-content: center;
-}
-</style>

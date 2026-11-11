@@ -20,6 +20,7 @@ export interface LedgerFilterState {
   project_id: number | null;
   type: Api.Item.Type[];
   status: Api.Item.Status[];
+  priority: Api.Item.Priority[];
   assignee_id: number | null;
   sort: string;
 }
@@ -57,6 +58,7 @@ export function useLedger(reload: () => Promise<void>) {
     project_id: null,
     type: [],
     status: [],
+    priority: [],
     assignee_id: null,
     sort: '-updated_at'
   });
@@ -72,6 +74,7 @@ export function useLedger(reload: () => Promise<void>) {
       project_id: filters.project_id,
       type: filters.type.length ? filters.type : undefined,
       status: filters.status.length ? filters.status : undefined,
+      priority: filters.priority.length ? filters.priority : undefined,
       assignee_id: filters.assignee_id,
       sort: filters.sort
     };
@@ -102,7 +105,14 @@ export function useLedger(reload: () => Promise<void>) {
 
   const hasFilters = computed(
     () =>
-      Boolean(filters.q || filters.project_id || filters.type.length || filters.status.length || filters.assignee_id) ||
+      Boolean(
+        filters.q ||
+          filters.project_id !== null ||
+          filters.type.length ||
+          filters.status.length ||
+          filters.assignee_id !== null
+      ) ||
+      filters.priority.length > 0 ||
       Object.values(extraRange.value).some(value => value !== null && value !== undefined)
   );
 
@@ -122,6 +132,7 @@ export function useLedger(reload: () => Promise<void>) {
     filters.project_id = readString('project_id') ? Number(query.project_id) : null;
     filters.type = readArray<Api.Item.Type>('type');
     filters.status = readArray<Api.Item.Status>('status');
+    filters.priority = readArray<Api.Item.Priority>('priority');
     filters.assignee_id = readString('assignee_id') ? Number(query.assignee_id) : null;
 
     const view = readString('view');
@@ -157,6 +168,7 @@ export function useLedger(reload: () => Promise<void>) {
     filters.project_id = null;
     filters.type = [];
     filters.status = [];
+    filters.priority = [];
     filters.assignee_id = null;
     filters.sort = '-updated_at';
     quickView.value = LedgerView.All;
@@ -344,6 +356,7 @@ export function useLedger(reload: () => Promise<void>) {
       project_id: filters.project_id,
       type: [...filters.type].sort(),
       status: [...filters.status].sort(),
+      priority: [...filters.priority].sort(),
       assignee_id: filters.assignee_id,
       sort: filters.sort,
       view: quickView.value,

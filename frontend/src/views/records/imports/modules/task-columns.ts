@@ -4,8 +4,12 @@ import SvgIcon from '@/components/custom/svg-icon.vue';
 import { formatDateTime } from '@/utils/common';
 
 interface ColumnActions {
+  rowNumberOf: (rowIndex: number) => number;
+  sortOrderOf: (field: ImportTaskSortField) => 'ascend' | 'descend' | false;
   onOpen: (task: Api.ImportTask.Task) => void;
 }
+
+export type ImportTaskSortField = 'document_title' | 'created_at';
 
 const STATUS_TYPES: Record<
   Api.ImportTask.Status,
@@ -36,55 +40,82 @@ export function createImportTaskColumns(
   actions: ColumnActions
 ): NaiveUI.TableColumn<Api.ImportTask.Task>[] {
   return [
+    { type: 'selection', width: 42, fixed: 'left' },
+    {
+      title: '序号',
+      key: 'index',
+      width: 52,
+      align: 'center',
+      titleAlign: 'center',
+      fixed: 'left',
+      render: (_row, index) =>
+        h('span', { class: 'text-11px tabular-nums text-muted' }, actions.rowNumberOf(index))
+    },
     {
       title: '资料名称',
       key: 'document_title',
-      minWidth: 240,
+      minWidth: 220,
       align: 'left',
       titleAlign: 'center',
+      sorter: true,
+      sortOrder: actions.sortOrderOf('document_title'),
       render: row =>
-        h('div', { class: 'min-w-0' }, [
-          h(
-            'button',
-            {
-              type: 'button',
-              class:
-                'block max-w-full cursor-pointer truncate bg-transparent p-0 text-left text-13px font-550 text-ink hover:text-primary',
-              title: row.document_title,
-              onClick: () => actions.onOpen(row)
-            },
-            row.document_title
-          ),
-          h(
-            'div',
-            { class: 'mt-3px flex min-w-0 items-center gap-6px text-10px text-muted' },
-            [
-              h('span', { class: 'truncate' }, row.project?.name ?? '未归属项目'),
-              h('span', { class: 'text-line' }, '·'),
-              h('span', { class: 'truncate' }, row.requester?.display_name ?? '未知发起人')
-            ]
-          )
-        ])
+        h(
+          'button',
+          {
+            type: 'button',
+            class:
+              'block max-w-full cursor-pointer truncate bg-transparent p-0 text-left text-11px font-400 text-ink hover:text-primary',
+            title: row.document_title,
+            onClick: () => actions.onOpen(row)
+          },
+          row.document_title
+        )
+    },
+    {
+      title: '项目',
+      key: 'project',
+      width: 120,
+      align: 'center',
+      titleAlign: 'center',
+      render: row =>
+        h(
+          'span',
+          {
+            class: 'block max-w-110px truncate text-11px text-muted',
+            title: row.project?.name ?? '未归属项目'
+          },
+          row.project?.name ?? '未归属项目'
+        )
+    },
+    {
+      title: '发起人',
+      key: 'requester',
+      width: 96,
+      align: 'center',
+      titleAlign: 'center',
+      render: row =>
+        h(
+          'span',
+          {
+            class: 'block max-w-86px truncate text-11px text-muted',
+            title: row.requester?.display_name ?? '未知发起人'
+          },
+          row.requester?.display_name ?? '未知发起人'
+        )
     },
     {
       title: '来源版本',
       key: 'version',
-      width: 210,
+      width: 96,
       align: 'center',
       titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex min-w-0 flex-col items-center gap-3px' }, [
-          h(
-            NTag,
-            { size: 'tiny', type: 'info', bordered: false },
-            { default: () => `V${row.version_no}` }
-          ),
-          h(
-            'span',
-            { class: 'block max-w-190px truncate text-10px text-muted', title: row.filename },
-            row.filename
-          )
-        ])
+        h(
+          NTag,
+          { size: 'tiny', type: 'info', bordered: false, title: row.filename },
+          { default: () => `V${row.version_no}` }
+        )
     },
     {
       title: '状态',
@@ -149,6 +180,8 @@ export function createImportTaskColumns(
       width: 142,
       align: 'center',
       titleAlign: 'center',
+      sorter: true,
+      sortOrder: actions.sortOrderOf('created_at'),
       render: row =>
         h('span', { class: 'text-11px tabular-nums text-muted' }, formatDateTime(row.created_at))
     },

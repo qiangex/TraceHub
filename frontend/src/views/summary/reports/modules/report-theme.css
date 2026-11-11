@@ -334,15 +334,6 @@
   gap: 10px;
 }
 
-.report-control__label {
-  flex: 0 0 auto;
-  color: var(--report-muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
-
 .report-ranges {
   display: inline-flex;
   overflow: hidden;
@@ -1146,10 +1137,6 @@
 
   .report-action {
     flex: 1;
-  }
-
-  .report-control__label {
-    display: none;
   }
 
   .report-range-hint {

@@ -58,6 +58,10 @@ def list_import_tasks(
     keyword: Annotated[str | None, Query(max_length=200)] = None,
     project_id: Annotated[int | None, Query()] = None,
     batch_id: Annotated[str | None, Query(max_length=40)] = None,
+    sort: Annotated[
+        str,
+        Query(description="排序字段，仅支持 document_title / created_at，前缀 - 表示倒序"),
+    ] = "-created_at",
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
 ) -> Page[ImportTaskOut]:
@@ -68,6 +72,7 @@ def list_import_tasks(
         keyword=keyword,
         project_id=project_id,
         batch_id=batch_id,
+        sort=sort,
         page=page,
         page_size=page_size,
     )

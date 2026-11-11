@@ -34,6 +34,9 @@ const keyword = ref('');
 const columns = createDocumentColumns({
   onPatch: (row, patch) => emit('patch', row.key, patch)
 });
+const tableScrollX = computed(() =>
+  columns.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
+);
 const visibleEntries = computed(() => {
   const query = keyword.value.trim().toLowerCase();
 
@@ -53,8 +56,6 @@ const worklogPreview = computed(
 const imageCount = computed(() => props.entries.reduce((total, entry) => total + entry.images.length, 0));
 const engineLabel = computed(() => (props.result.source === 'llm' ? '大模型结构化' : '内置规则解析'));
 const allSelected = computed(() => Boolean(props.entries.length) && checkedKeys.value.length === props.entries.length);
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
-
 function rowKey(row: EditableDocumentEntry) {
   return row.key;
 }
@@ -168,9 +169,8 @@ function requestReset() {
             :columns="columns"
             :checked-row-keys="checkedKeys"
             :row-key="rowKey"
-            :scroll-x="1217"
+            :scroll-x="tableScrollX"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
             max-height="62vh"
             @update:checked-row-keys="updateCheckedKeys"
           >
@@ -190,12 +190,7 @@ function requestReset() {
                       : '可以换一种解析方式重试，或把正文直接贴进记录台账的快速记录。'
                   }}
                 </p>
-                <NButton
-                  v-if="!entries.length && showReset"
-                  size="small"
-                  class="mt-4px"
-                  @click="requestReset"
-                >
+                <NButton v-if="!entries.length && showReset" size="small" class="mt-4px" @click="requestReset">
                   {{ resetLabel }}
                 </NButton>
               </div>

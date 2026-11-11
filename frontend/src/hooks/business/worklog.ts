@@ -17,6 +17,8 @@ export function useWorklogMutations() {
     createPayload: Api.Worklog.Payload,
     updatePayload?: Api.Worklog.UpdatePayload
   ) {
+    if (saving.value) return false;
+
     saving.value = true;
 
     try {

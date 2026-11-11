@@ -1,6 +1,7 @@
 import type { RouteLocationNormalizedLoaded, RouteRecordRaw, _RouteRecordBase } from 'vue-router';
 import type { ElegantConstRoute, LastLevelRouteKey, RouteKey, RouteMap } from '@elegant-router/types';
 import { isDev } from '@/constants/env';
+import { isIconAvailable } from '@/constants/offline-icons';
 import { $t } from '@/locales';
 import { useSvgIcon } from '@/hooks/common/icon';
 
@@ -63,7 +64,8 @@ export function applyMenuRouteMeta(
       meta.hideInMenu = menu.visible === '1';
       meta.keepAlive = menu.is_cache === 'Y';
 
-      if (menu.icon) {
+      // 菜单图标来自数据库，可能是旧值或自定义值；离线包只收录源码清单内的图标，未收录时保留静态路由图标。
+      if (menu.icon && isIconAvailable(menu.icon)) {
         meta.icon = menu.icon;
       }
 

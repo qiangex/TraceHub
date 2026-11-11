@@ -53,6 +53,8 @@ def collect(
     stale_days: int = STALE_DAYS_DEFAULT,
     limit: int = 50,
     data_scope: DataScope | None = None,
+    kind: str | None = None,
+    offset: int = 0,
 ) -> dict:
     """返回 {summary, items}。items 已按紧要程度排序：超期 → 今日 → 即将 → 停滞。"""
     today = local_today()
@@ -115,9 +117,10 @@ def collect(
             )
 
     order = {"overdue": 0, "due_today": 1, "due_soon": 2, "stale": 3}
-    reminders.sort(key=lambda entry: (order[entry["kind"]], entry["item"].due_date or date.max))
+    reminders.sort(key=lambda entry: (order[entry["kind"]], entry["item"].due_date or date.max, entry["item"].id))
+    filtered = [entry for entry in reminders if kind is None or entry["kind"] == kind]
 
     return {
         "summary": {"total": len(reminders), **summary},
-        "items": reminders[:limit],
+        "items": filtered[offset : offset + limit],
     }

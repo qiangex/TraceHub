@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 defineOptions({
   name: 'WorklogOverview'
@@ -28,7 +28,17 @@ const PROJECT_COLORS = [
 const dimensionRows = computed(() =>
   dimension.value === 'project' ? (props.summary?.by_project ?? []) : (props.summary?.by_user ?? [])
 );
+const expanded = ref(false);
+const visibleDimensionRows = computed(() =>
+  expanded.value ? dimensionRows.value : dimensionRows.value.slice(0, 5)
+);
+const hiddenDimensionCount = computed(() => Math.max(0, dimensionRows.value.length - 5));
 const maxDimensionDays = computed(() => Math.max(...dimensionRows.value.map(row => row.days), 1));
+const hasWorklogs = computed(() => (props.summary?.total_count ?? 0) > 0);
+
+watch(dimension, () => {
+  expanded.value = false;
+});
 
 function dimensionWidth(days: number) {
   return `${Math.max((days / maxDimensionDays.value) * 100, 4)}%`;
@@ -37,29 +47,46 @@ function dimensionWidth(days: number) {
 function dimensionColor(index: number) {
   return PROJECT_COLORS[index % PROJECT_COLORS.length];
 }
+
+function dimensionPercent(days: number) {
+  const total = Number(props.summary?.total_days ?? 0);
+
+  if (!total) return '0%';
+
+  return `${Math.round((Number(days) / total) * 100)}%`;
+}
 </script>
 
 <template>
-  <section class="worklog-overview relative mx-16px mt-12px shrink-0 overflow-hidden max-sm:mx-12px">
-    <div class="worklog-overview__content">
-      <div class="worklog-period-chip">
-        <SvgIcon icon="mdi:calendar-month-outline" />
-        <span>{{ periodLabel }}</span>
-        <span class="worklog-period-chip__dot" />
+  <section class="worklog-summary">
+    <article class="worklog-summary__main">
+      <div class="worklog-summary__eyebrow">
+        <span class="worklog-period-chip">
+          <SvgIcon icon="mdi:calendar-month-outline" />
+          {{ periodLabel }}
+        </span>
         <span>{{ selectedProjectLabel }}</span>
-        <span class="worklog-period-chip__dot" />
+        <i />
         <span>{{ selectedUserLabel }}</span>
-        <span class="worklog-period-chip__dot" />
+        <i />
         <span>{{ selectedKindLabel }}</span>
       </div>
 
-      <p class="mt-10px mb-0 text-12px font-500 text-[var(--worklog-muted)]">{{ overviewTitle }}</p>
-      <div class="mt-3px flex items-end gap-7px">
-        <span class="worklog-total-value tabular-nums">{{ totalDaysLabel }}</span>
-        <span class="mb-4px text-13px font-500 text-[var(--worklog-muted)]">人天</span>
+      <div class="worklog-summary__headline">
+        <div>
+          <p class="worklog-summary__title">{{ overviewTitle }}</p>
+          <div class="worklog-summary__total">
+            <strong class="tabular-nums">{{ totalDaysLabel }}</strong>
+            <span>人天</span>
+          </div>
+        </div>
+        <span class="worklog-summary__scope">
+          <SvgIcon :icon="hasWorklogs ? 'mdi:chart-timeline-variant' : 'mdi:chart-box-outline'" />
+          {{ hasWorklogs ? '投入已汇总' : '等待第一笔报工' }}
+        </span>
       </div>
 
-      <div class="worklog-stats mt-12px">
+      <div class="worklog-stats">
         <div>
           <strong>{{ summary?.total_count ?? 0 }}</strong>
           <span>笔报工</span>
@@ -75,43 +102,64 @@ function dimensionColor(index: number) {
           <span>{{ dimension === 'project' ? '个项目' : '位成员' }}</span>
         </div>
       </div>
-    </div>
+    </article>
 
-    <div class="worklog-projects">
-      <div class="flex flex-wrap items-center gap-x-8px gap-y-6px">
-        <h3 class="m-0 text-13px font-600 text-[var(--worklog-ink)]">
-          {{ dimension === 'project' ? '项目投入' : '成员投入' }}
-        </h3>
+    <article class="worklog-summary__breakdown">
+      <header class="worklog-summary__breakdown-head">
+        <div>
+          <span class="worklog-summary__breakdown-kicker">投入分布</span>
+          <h3>{{ dimension === 'project' ? '项目投入' : '成员投入' }}</h3>
+        </div>
         <NRadioGroup v-model:value="dimension" size="small">
           <NRadioButton value="project">按项目</NRadioButton>
           <NRadioButton value="user">按成员</NRadioButton>
         </NRadioGroup>
-        <span class="text-11px text-[var(--worklog-muted)]">{{ selectedUserLabel }}</span>
-      </div>
+      </header>
 
-      <p v-if="!dimensionRows.length" class="mt-12px mb-0 text-12px text-[var(--worklog-muted)]">
-        {{ dimension === 'project' ? '当前区间还没有归入项目的工时' : '当前区间还没有成员报工' }}
-      </p>
-      <div v-else class="worklog-project-scroll mt-11px space-y-9px">
-        <div v-for="(row, index) in dimensionRows" :key="row.key || row.label">
-          <div class="flex items-center gap-7px text-11px">
-            <span class="h-7px w-7px shrink-0 rd-full" :style="{ background: dimensionColor(index) }" />
-            <span class="min-w-0 flex-1 truncate font-500 text-[var(--worklog-ink-soft)]">{{ row.label }}</span>
-            <span class="shrink-0 text-[var(--worklog-muted)]">{{ row.count }} 笔</span>
-            <span class="w-48px shrink-0 text-right font-600 tabular-nums text-[var(--worklog-ink)]">
-              {{ row.days }}
-            </span>
+      <div v-if="dimensionRows.length" class="worklog-project-scroll">
+        <div
+          v-for="(row, index) in visibleDimensionRows"
+          :key="row.key || row.label"
+          class="worklog-project-row"
+        >
+          <div class="worklog-project-row__meta">
+            <span class="worklog-project-row__dot" :style="{ background: dimensionColor(index) }" />
+            <span class="worklog-project-row__label">{{ row.label }}</span>
+            <span class="worklog-project-row__count">{{ row.count }} 笔</span>
+            <span class="worklog-project-row__percent">{{ dimensionPercent(row.days) }}</span>
+            <strong class="worklog-project-row__days tabular-nums">{{ row.days }}</strong>
           </div>
-          <div class="worklog-project-track mt-4px">
+          <div class="worklog-project-track">
             <div
-              class="h-full rd-full"
+              class="worklog-project-track__bar"
               :style="{ width: dimensionWidth(row.days), background: dimensionColor(index) }"
             />
           </div>
         </div>
+        <button
+          v-if="hiddenDimensionCount || expanded"
+          type="button"
+          class="worklog-summary__more"
+          @click="expanded = !expanded"
+        >
+          {{ expanded ? '收起' : `查看全部 ${dimensionRows.length} 项` }}
+          <SvgIcon :icon="expanded ? 'mdi:chevron-up' : 'mdi:chevron-down'" />
+        </button>
       </div>
-    </div>
+
+      <div v-else class="worklog-summary__empty">
+        <span><SvgIcon icon="mdi:chart-donut-variant" /></span>
+        <div>
+          <strong>{{ dimension === 'project' ? '还没有项目投入' : '还没有成员报工' }}</strong>
+          <p>
+            {{
+              dimension === 'project'
+                ? '记一笔关联项目的工时后，这里会按项目汇总投入。'
+                : '团队成员产生报工后，这里会显示每个人的投入占比。'
+            }}
+          </p>
+        </div>
+      </div>
+    </article>
   </section>
 </template>
-
-<style scoped></style>

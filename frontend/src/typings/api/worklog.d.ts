@@ -116,6 +116,8 @@ declare namespace Api {
       days: number;
       worklog_count: number;
       last_work_date: string;
+      /** 该工作项下的逐笔报工，用于汇总表展开查看 */
+      worklogs: Item[];
     }
 
     interface ReportGroup {

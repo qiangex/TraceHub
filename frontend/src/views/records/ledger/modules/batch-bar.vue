@@ -12,12 +12,14 @@ defineOptions({
 const props = defineProps<{
   count: number;
   pending: boolean;
+  deleting: boolean;
   draft: BatchDraft;
 }>();
 
 const emit = defineEmits<{
   patch: [patch: Partial<BatchDraft>];
   submit: [summary: string];
+  delete: [];
   clear: [];
 }>();
 
@@ -75,9 +77,12 @@ function submit() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-8px rd-8px border border-primary-200 bg-primary-50 px-16px py-10px">
-    <div class="flex flex-wrap items-center gap-8px">
-      <span class="text-13px font-500 text-primary">已选 {{ count }} 条</span>
+  <div class="ledger-batch-bar">
+    <div class="ledger-batch-bar__main">
+      <span class="ledger-batch-bar__count">
+        <SvgIcon icon="mdi:checkbox-multiple-marked-outline" />
+        已选 <strong>{{ count }}</strong> 条
+      </span>
 
       <NSelect
         :value="props.draft.status"
@@ -125,22 +130,113 @@ function submit() {
       />
 
       <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
-        <NButton size="small" type="primary" :disabled="!hasChanges" :loading="pending" @click="submit">
+        <NButton size="small" type="primary" :disabled="!hasChanges || deleting" :loading="pending" @click="submit">
           <template #icon><SvgIcon icon="mdi:check-all" /></template>
           提交修改
         </NButton>
-        <NButton size="small" quaternary :disabled="pending" @click="emit('clear')">
+        <NButton
+          size="small"
+          secondary
+          type="error"
+          :disabled="pending || deleting"
+          :loading="deleting"
+          @click="emit('delete')"
+        >
+          <template #icon><SvgIcon icon="mdi:trash-can-outline" /></template>
+          删除所选
+        </NButton>
+        <NButton size="small" quaternary :disabled="pending || deleting" @click="emit('clear')">
           <template #icon><SvgIcon icon="mdi:close" /></template>
-          取消选择
+          取消
         </NButton>
       </div>
     </div>
 
-    <div v-if="hasChanges" class="border-t border-line pt-8px text-12px leading-18px text-muted">
-      <span class="mr-8px font-500 text-primary">待提交</span>
+    <div v-if="hasChanges" class="ledger-batch-bar__changes">
+      <span>待提交</span>
       <span>{{ changes.join('；') }}</span>
     </div>
   </div>
 </template>
 
-<style scoped></style>
+<style scoped>
+.ledger-batch-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, rgb(var(--primary-color)) 25%, var(--th-line));
+  border-radius: 11px;
+  padding: 10px 13px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, rgb(var(--primary-color)) 7%, var(--th-panel)), var(--th-panel) 72%);
+  box-shadow:
+    0 1px 2px rgb(15 27 45 / 0.03),
+    0 12px 28px -28px rgb(15 27 45 / 0.5);
+}
+
+.ledger-batch-bar::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: rgb(var(--primary-color));
+  content: '';
+}
+
+.ledger-batch-bar__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ledger-batch-bar__count {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 5px;
+  border-radius: 7px;
+  padding: 0 9px;
+  background: color-mix(in srgb, rgb(var(--primary-color)) 10%, var(--th-panel));
+  color: rgb(var(--primary-color));
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ledger-batch-bar__count strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-batch-bar__count svg {
+  font-size: 14px;
+}
+
+.ledger-batch-bar__changes {
+  display: flex;
+  gap: 7px;
+  border-top: 1px dashed color-mix(in srgb, rgb(var(--primary-color)) 18%, var(--th-line));
+  padding-top: 7px;
+  color: var(--th-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ledger-batch-bar__changes span:first-child {
+  flex: none;
+  color: rgb(var(--primary-color));
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .ledger-batch-bar__count {
+    width: 100%;
+  }
+
+  .ledger-batch-bar__changes {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+</style>

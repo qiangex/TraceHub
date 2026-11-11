@@ -202,6 +202,45 @@ def parse_question(db: Session, question: str, data_scope: DataScope | None = No
 
 PARTICLES = ("请问", "帮我", "查一下", "查查", "看看", "有哪些", "多少", "了吗", "呢", "？", "?", "的")
 
+DOCUMENT_INTENT_KEYWORDS = (
+    "资料",
+    "原文",
+    "文档",
+    "文件",
+    "规范",
+    "附件",
+    "资料库",
+    "会议纪要",
+    "接口文档",
+    "方案",
+)
+
+DOCUMENT_QUERY_SEPARATORS = (
+    "里的",
+    "中的",
+    "里面",
+    "里",
+    "中",
+    "之中",
+    "关于",
+    "有关",
+    "提到",
+    "说到",
+    "涉及",
+    "有哪些",
+    "哪些",
+    "什么",
+    "怎么",
+    "如何",
+    "帮我",
+    "请问",
+    "查一下",
+    "查查",
+    "看看",
+)
+
+DOCUMENT_QUERY_NOISE = {"资料", "文档", "文件", "原文", "附件", "资料库", "要求", "内容"}
+
 
 def _strip_particles(question: str) -> str:
     text = question
@@ -223,10 +262,6 @@ def _detail(item: Item) -> str:
     return "，".join(parts)
 
 
-def _describe(item: Item) -> str:
-    return f"{item.code} {item.title}（{_detail(item)}）"
-
-
 def _rule_answer(
     parsed: ParsedQuery,
     items: list[Item],
@@ -244,23 +279,76 @@ def _rule_answer(
             label = ITEM_STATUS_LABELS.get(item.status, item.status)
             status_counts[label] = status_counts.get(label, 0) + 1
         breakdown = "、".join(f"{label} {count} 条" for label, count in status_counts.items())
-        listing = "\n".join(f"- {_describe(item)}" for item in items[:5])
-        more = f"\n（另有 {total - 5} 条未列出）" if total > 5 else ""
-        parts.append(f"查到 {total} 条记录，其中 {breakdown}。\n{listing}{more}")
+        parts.append(f"查到 {total} 条记录，其中 {breakdown}。")
 
     if documents:
-        document_lines = "\n".join(f"- {_describe_document(hit)}" for hit in documents[:5])
-        more = f"\n（另有 {len(documents) - 5} 份未列出）" if len(documents) > 5 else ""
-        parts.append(f"资料库命中 {len(documents)} 份资料：\n{document_lines}{more}")
+        parts.append(f"资料库命中 {len(documents)} 份资料，具体片段见下方原文线索。")
 
     return "\n\n".join(parts)
 
 
-def _describe_document(hit: DocumentHitData) -> str:
-    locator = _locator_text(hit.locator)
-    suffix = f"，位置：{locator}" if locator else ""
-    snippet = f"\n  摘要：{hit.snippet}" if hit.snippet else ""
-    return f"「{hit.document.title}」V{hit.version.version_no}{suffix}{snippet}"
+def _wants_documents(question: str, parsed: ParsedQuery) -> bool:
+    """只有问题明确指向资料，或退化成关键词检索时才查资料全文。
+
+    时间、人员、状态这类结构化筛选回答的是记录问题，拿整句话去做语义召回
+    会把无关资料塞进结果，反而削弱结论的可信度。
+    """
+    if any(keyword in question for keyword in DOCUMENT_INTENT_KEYWORDS):
+        return True
+    return not parsed.conditions or parsed.filters.q is not None
+
+
+def _document_queries(question: str) -> list[str]:
+    """从整句问题里拆出可用于资料检索的词组。
+
+    资料检索是词面/语义匹配，整句包含"找""里的"这类问法时，
+    LIKE 和向量都很难命中；先去掉问句外壳，再逐个词组召回。
+    """
+    text = _strip_particles(question)
+    text = re.sub(r"^(找|搜|搜索|查|检索)(一下)?", "", text)
+    text = re.sub(r"^(资料库|资料|文档|文件|原文|附件)(里|中)?", "", text)
+    for separator in DOCUMENT_QUERY_SEPARATORS:
+        text = text.replace(separator, " ")
+
+    terms: list[str] = []
+    for term in text.split():
+        term = re.sub(r"(要求|内容)$", "", term.strip())
+        if len(term) >= 2 and term not in DOCUMENT_QUERY_NOISE:
+            terms.append(term)
+
+    fallback = _strip_particles(question)
+    return terms[:4] or ([fallback] if fallback else [])
+
+
+def _search_library(
+    db: Session,
+    question: str,
+    *,
+    limit: int,
+    data_scope: DataScope | None,
+    project_id: int | None,
+    include_history: bool,
+) -> list[DocumentHitData]:
+    """按拆出的词组召回资料，并按资料 + 版本去重合并。"""
+    merged: dict[tuple[int, int], DocumentHitData] = {}
+    for term in _document_queries(question):
+        for hit in search_documents(
+            db,
+            term,
+            limit=limit,
+            data_scope=data_scope,
+            project_id=project_id,
+            include_history=include_history,
+        ):
+            key = (hit.document.id, hit.version.id)
+            existing = merged.get(key)
+            if existing is None:
+                merged[key] = hit
+                continue
+            existing.duplicate_count = max(existing.duplicate_count, hit.duplicate_count)
+            if hit.score > existing.score:
+                merged[key] = hit
+    return sorted(merged.values(), key=lambda hit: hit.score, reverse=True)[:limit]
 
 
 def _locator_text(locator: dict | None) -> str:
@@ -296,13 +384,17 @@ def answer(
         page_size=limit,
         data_scope=data_scope,
     )
-    documents = search_documents(
-        db,
-        _strip_particles(question) or question,
-        limit=min(limit, 10),
-        data_scope=data_scope,
-        project_id=parsed.filters.project_id,
-        include_history=include_history,
+    documents = (
+        _search_library(
+            db,
+            question,
+            limit=min(limit, 10),
+            data_scope=data_scope,
+            project_id=parsed.filters.project_id,
+            include_history=include_history,
+        )
+        if _wants_documents(question, parsed)
+        else []
     )
 
     source = "rule"

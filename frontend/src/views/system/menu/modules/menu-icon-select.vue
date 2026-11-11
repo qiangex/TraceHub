@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useWindowSize } from '@vueuse/core';
 import SvgIcon from '@/components/custom/svg-icon.vue';
-import './menu-icons';
+import { OFFLINE_ICON_NAME_PATTERN, isIconAvailable } from '@/constants/offline-icons';
 
 defineOptions({
   name: 'MenuIconSelect'
@@ -68,6 +68,14 @@ const keyword = ref('');
 const customIcon = ref('');
 const { width: viewportWidth } = useWindowSize();
 const popoverWidth = computed(() => Math.max(240, Math.min(440, viewportWidth.value - 48)));
+const modelAvailable = computed(() => !model.value || isIconAvailable(model.value));
+const customIconHint = computed(() => {
+  const icon = customIcon.value.trim();
+  if (!icon) return '';
+  if (!OFFLINE_ICON_NAME_PATTERN.test(icon)) return '图标格式应为 prefix:name';
+  if (!isIconAvailable(icon)) return '该图标不在当前图标源中，请重新选择';
+  return '';
+});
 const filteredIcons = computed(() => {
   const query = keyword.value.trim().toLowerCase();
   if (!query) return iconOptions;
@@ -92,6 +100,12 @@ function clearIcon() {
 function applyCustomIcon() {
   const icon = customIcon.value.trim();
   if (!icon) return;
+
+  if (customIconHint.value) {
+    window.$message?.warning(customIconHint.value);
+    return;
+  }
+
   selectIcon(icon);
 }
 </script>
@@ -101,7 +115,8 @@ function applyCustomIcon() {
     <template #trigger>
       <NInput :value="model" readonly placeholder="点击选择图标">
         <template #prefix>
-          <SvgIcon v-if="model" :icon="model" class="text-16px text-primary" />
+          <SvgIcon v-if="model && modelAvailable" :icon="model" class="text-16px text-primary" />
+          <SvgIcon v-else-if="model" icon="mdi:help-circle-outline" class="text-16px text-muted" />
           <SvgIcon v-else icon="mdi:image-outline" class="text-16px text-muted" />
         </template>
         <template #suffix>
@@ -151,8 +166,17 @@ function applyCustomIcon() {
             placeholder="例如：mdi:account-circle-outline"
             @keyup.enter="applyCustomIcon"
           />
-          <NButton size="small" type="primary" secondary @click="applyCustomIcon">使用</NButton>
+          <NButton
+            size="small"
+            type="primary"
+            secondary
+            :disabled="!customIcon.trim() || Boolean(customIconHint)"
+            @click="applyCustomIcon"
+          >
+            使用
+          </NButton>
         </div>
+        <p v-if="customIconHint" class="mb-0 mt-6px text-12px text-danger">{{ customIconHint }}</p>
       </div>
     </div>
   </NPopover>

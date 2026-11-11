@@ -95,6 +95,7 @@ declare namespace Api {
     /** 台账筛选条件，和后端查询参数一一对应。 */
     interface Filters {
       q?: string;
+      /** 0 表示未归类 */
       project_id?: number | null;
       type?: Type[];
       status?: Status[];
@@ -155,6 +156,7 @@ declare namespace Api {
     interface BoardColumn {
       key: string;
       label: string;
+      total: number;
       items: ListItem[];
     }
 

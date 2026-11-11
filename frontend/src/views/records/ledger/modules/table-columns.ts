@@ -1,5 +1,5 @@
 import { h } from 'vue';
-import { NButton, NSelect } from 'naive-ui';
+import { NButton, NSelect, NTag } from 'naive-ui';
 import { ITEM_STATUS_OPTIONS, ITEM_TYPES, colorOf, labelOf } from '@/constants/business';
 import { formatDate } from '@/utils/common';
 import { isOverdue } from '@/utils/item';
@@ -23,70 +23,99 @@ interface ColumnActions {
 /**
  * 台账表格的列定义。
  *
- * 对齐口径：表头与正文一律居中，确保长标题和固定操作列在视觉上仍对齐列中心。
+ * 标题列合并编号、类型和标签，减少横向列数；序号、标题冻结在左侧，
+ * 操作列冻结在右侧，中段只保留状态推进真正需要的字段。
  */
 export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Item.ListItem>[] {
-  const selectionColumns: NaiveUI.TableColumn<Api.Item.ListItem>[] =
-    actions.quickView === LedgerView.Overdue ? [] : [{ type: 'selection', width: 44, fixed: 'left' }];
-
   return [
-    ...selectionColumns,
+    { type: 'selection', width: 42, fixed: 'left' },
     {
       title: '序号',
       key: 'index',
-      width: 64,
+      width: 52,
       align: 'center',
       titleAlign: 'center',
       fixed: 'left',
-      render: (_row, index) => h('span', { class: 'text-12px tabular-nums text-muted' }, actions.rowNumberOf(index))
+      render: (_row, index) => h('span', { class: 'text-11px tabular-nums text-muted' }, actions.rowNumberOf(index))
     },
     {
-      title: '编号',
-      key: 'code',
-      width: 100,
-      align: 'center',
-      titleAlign: 'center',
-      sorter: true,
-      sortOrder: actions.sortOrderOf('id'),
-      render: row => h('span', { class: 'font-mono text-12px tabular-nums text-muted' }, row.code)
-    },
-    {
-      title: '标题',
+      title: '记录',
       key: 'title',
-      minWidth: 240,
-      align: 'center',
+      width: 360,
+      align: 'left',
       titleAlign: 'center',
+      fixed: 'left',
       sorter: true,
       sortOrder: actions.sortOrderOf('title'),
-      render: row =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'block w-full cursor-pointer bg-transparent p-0 text-center text-14px text-ink hover:text-primary',
-            title: '查看详情',
-            onClick: () => actions.onOpen(row)
-          },
-          row.title
-        )
-    },
-    {
-      title: '类型',
-      key: 'type',
-      width: 88,
-      align: 'center',
-      titleAlign: 'center',
-      render: row =>
-        h(
-          'span',
-          { class: 'text-12px', style: { color: colorOf(ITEM_TYPES, row.type) } },
-          labelOf(ITEM_TYPES, row.type)
-        )
+      render: row => {
+        const typeColor = colorOf(ITEM_TYPES, row.type);
+        const tags = row.tags.slice(0, 2);
+        const extraTags = row.tags.length - tags.length;
+
+        return h('div', { class: 'flex min-w-0 flex-col gap-3px' }, [
+          h('div', { class: 'flex min-w-0 items-center gap-7px' }, [
+            h(
+              NTag,
+              {
+                size: 'tiny',
+                bordered: false,
+                color: {
+                  color: `color-mix(in srgb, ${typeColor} 8%, transparent)`,
+                  textColor: typeColor
+                }
+              },
+              { default: () => labelOf(ITEM_TYPES, row.type) }
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class:
+                  'min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-13.5px font-600 leading-1.45 text-ink hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                title: row.title,
+                onClick: () => actions.onOpen(row)
+              },
+              row.title
+            )
+          ]),
+          h(
+            'div',
+            {
+              class: 'flex min-w-0 items-center gap-5px overflow-hidden text-10px leading-17px text-muted'
+            },
+            [
+              h(
+                'span',
+                {
+                  class: 'shrink-0 font-mono text-9.5px tracking-wide tabular-nums'
+                },
+                row.code
+              ),
+              ...tags.map(tag =>
+                h(
+                  NTag,
+                  {
+                    size: 'tiny',
+                    round: true,
+                    bordered: false,
+                    color: {
+                      color: `color-mix(in srgb, ${tag.color} 8%, transparent)`,
+                      textColor: tag.color
+                    }
+                  },
+                  { default: () => tag.name }
+                )
+              ),
+              extraTags > 0 ? h('span', { class: 'shrink-0' }, `+${extraTags}`) : null
+            ]
+          )
+        ]);
+      }
     },
     {
       title: '状态',
       key: 'status',
-      width: 100,
+      width: 108,
       align: 'center',
       titleAlign: 'center',
       render: row =>
@@ -96,7 +125,7 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           options: ITEM_STATUS_OPTIONS,
           consistentMenuWidth: false,
           disabled: actions.quickView === LedgerView.Trash,
-          class: 'w-full',
+          style: { width: '92px' },
           onClick: (event: MouseEvent) => event.stopPropagation(),
           'onUpdate:value': (value: Api.Item.Status) => actions.onChangeStatus(row, value)
         })
@@ -104,7 +133,7 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
     {
       title: '优先级',
       key: 'priority',
-      width: 100,
+      width: 88,
       align: 'center',
       titleAlign: 'center',
       sorter: true,
@@ -114,31 +143,23 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
     {
       title: '项目',
       key: 'project',
-      width: 120,
+      width: 132,
       align: 'center',
       titleAlign: 'center',
-      render: row => h('span', { class: 'text-12px text-muted' }, row.project?.name ?? '未归类')
-    },
-    {
-      title: '归属部门',
-      key: 'dept_name',
-      width: 110,
-      align: 'center',
-      titleAlign: 'center',
-      render: row => h('span', { class: 'text-12px text-muted' }, row.dept_name ?? '-')
+      render: row => h('span', { class: 'text-12px text-ink-soft' }, row.project?.name ?? '未归类')
     },
     {
       title: '负责人',
       key: 'assignee',
-      width: 100,
+      width: 102,
       align: 'center',
       titleAlign: 'center',
-      render: row => h('span', { class: 'text-12px text-muted' }, row.assignee?.display_name ?? '-')
+      render: row => h('span', { class: 'text-12px text-ink-soft' }, row.assignee?.display_name ?? '未指派')
     },
     {
       title: '截止',
       key: 'due_date',
-      width: 100,
+      width: 102,
       align: 'center',
       titleAlign: 'center',
       sorter: true,
@@ -148,7 +169,9 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
 
         return h(
           'span',
-          { class: ['text-12px tabular-nums', isOverdue(row) ? 'font-500 text-danger' : 'text-ink-soft'] },
+          {
+            class: ['text-12px tabular-nums', isOverdue(row) ? 'font-600 text-danger' : 'text-ink-soft']
+          },
           formatDate(row.due_date)
         );
       }
@@ -156,7 +179,7 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
     {
       title: '操作',
       key: 'actions',
-      width: 100,
+      width: 92,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
@@ -174,7 +197,7 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
               },
               { default: () => '恢复' }
             )
-          : h('div', { class: 'flex items-center justify-center gap-4px' }, [
+          : h('div', { class: 'flex items-center justify-center gap-2px' }, [
               h(
                 NButton,
                 {

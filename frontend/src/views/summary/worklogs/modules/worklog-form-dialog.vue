@@ -34,6 +34,7 @@ const { saving, saveWorklog } = useWorklogMutations();
 
 const itemOptions = ref<ItemOption[]>([]);
 const deptOptions = ref<TreeSelectOption[]>([]);
+const submitting = ref(false);
 const currentUserId = Number(authStore.userInfo.userId) || null;
 const currentDeptId = authStore.userInfo.deptId ?? null;
 
@@ -132,6 +133,7 @@ function selectItem(itemId: number | null) {
 }
 
 async function save() {
+  if (saving.value) return;
   if (!form.title.trim()) return;
 
   const createPayload: Api.Worklog.Payload = {
@@ -192,6 +194,17 @@ async function loadSameDayDays(): Promise<number | null> {
 }
 
 async function submit() {
+  if (submitting.value || saving.value) return;
+  submitting.value = true;
+
+  try {
+    await checkAndSave();
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function checkAndSave() {
   if (!form.title.trim()) {
     window.$message?.warning('请填写标题');
     return;
@@ -215,7 +228,7 @@ async function submit() {
   const exceedsOneDay = totalDays > 1;
 
   if (!props.worklog && !exceedsOneDay) {
-    void save();
+    await save();
     return;
   }
 
@@ -349,7 +362,9 @@ watch(
     <template #footer>
       <div class="flex justify-end gap-8px">
         <NButton secondary type="warning" @click="visible = false">取消</NButton>
-        <NButton type="primary" :loading="saving" @click="submit">保存</NButton>
+        <NButton type="primary" :loading="saving" :disabled="submitting || saving" @click="submit">
+          保存
+        </NButton>
       </div>
     </template>
   </NModal>

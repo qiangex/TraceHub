@@ -105,6 +105,7 @@ class WorklogReportEntry(BaseModel):
     days: float
     worklog_count: int
     last_work_date: date
+    worklogs: list[WorklogOut] = Field(default_factory=list, description="该工作项下的逐笔报工")
 
 
 class WorklogReportGroup(BaseModel):

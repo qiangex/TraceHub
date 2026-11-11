@@ -2,22 +2,16 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import type { TreeOption } from 'naive-ui';
-import {
-  deleteUser,
-  fetchDeptOptions,
-  fetchRoleOptions,
-  fetchUsers,
-  updateUser
-} from '@/service/api';
 import { isProtectedAdminUser } from '@/constants/rbac';
-import { useAuth } from '@/hooks/business/auth';
-import { useNaivePaginatedTable } from '@/hooks/common/table';
+import { deleteUser, fetchDeptOptions, fetchRoleOptions, fetchUsers, updateUser } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
+import { useAuth } from '@/hooks/business/auth';
+import { useNaivePaginatedTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { createUserColumns } from './modules/table-columns';
-import UserFormDialog from './modules/user-form-dialog.vue';
 import UserAuthRoleDialog from './modules/user-auth-role-dialog.vue';
+import UserFormDialog from './modules/user-form-dialog.vue';
 
 type UserPage = {
   data: Api.User.User[];
@@ -65,7 +59,6 @@ const canEdit = computed(() => hasAuth('system:user:edit'));
 const canRemove = computed(() => hasAuth('system:user:remove'));
 const canAssignRoles = computed(() => hasAuth('system:role:member'));
 
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
   { label: '全部状态', value: 'all' },
   { label: '启用', value: 'active' },
@@ -79,43 +72,40 @@ let previousBodyUserSelect = '';
 
 const treeOptions = computed<TreeOption[]>(() => toTreeOptions(deptOptions.value));
 
-const treeSelectedKeys = computed<Array<string | number>>(() =>
-  deptFilter.value == null ? [] : [deptFilter.value]
-);
+const treeSelectedKeys = computed<Array<string | number>>(() => (deptFilter.value == null ? [] : [deptFilter.value]));
 const selectedDeptIds = computed(() =>
-  deptFilter.value == null
-    ? null
-    : collectDeptSubtreeIds(deptOptions.value, deptFilter.value)
+  deptFilter.value == null ? null : collectDeptSubtreeIds(deptOptions.value, deptFilter.value)
 );
 
-const { columns, data, loading, pagination, mobilePagination, getData } =
-  useNaivePaginatedTable<UserPage, Api.User.User>({
-    api: async (): Promise<UserPage> => createUserPage(),
-    transform: response => response,
-    immediate: false,
-    columns: () =>
-      createUserColumns({
-        canEdit: canEdit.value,
-        canRemove: canRemove.value,
-        canAssignRole: canAssignRoles.value,
-        hasSelection: canRemove.value,
-        isSelf,
-        isProtectedAdmin: isProtectedAdminUser,
-        onEdit: openEdit,
-        onRemove: remove,
-        onToggleActive: toggleActive,
-        onAssignRole: openAuthRole
-      }),
-    paginationProps: { pageSizes: [10, 20, 50] }
-  });
+const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
+  UserPage,
+  Api.User.User
+>({
+  api: async (): Promise<UserPage> => createUserPage(),
+  transform: response => response,
+  immediate: false,
+  columns: () =>
+    createUserColumns({
+      canEdit: canEdit.value,
+      canRemove: canRemove.value,
+      canAssignRole: canAssignRoles.value,
+      hasSelection: canRemove.value,
+      isSelf,
+      isProtectedAdmin: isProtectedAdminUser,
+      onEdit: openEdit,
+      onRemove: remove,
+      onToggleActive: toggleActive,
+      onAssignRole: openAuthRole
+    }),
+  paginationProps: { pageSizes: [10, 20, 50] }
+});
 
 const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
 );
 
 const canReset = computed(
-  () =>
-    Boolean(keyword.value.trim()) || statusFilter.value !== 'all' || deptFilter.value !== null
+  () => Boolean(keyword.value.trim()) || statusFilter.value !== 'all' || deptFilter.value !== null
 );
 
 const filteredUsers = computed(() => {
@@ -129,16 +119,12 @@ const filteredUsers = computed(() => {
           .filter(Boolean)
           .some(value => String(value).toLocaleLowerCase('zh-CN').includes(query));
       const statusMatched =
-        statusFilter.value === 'all' ||
-        (statusFilter.value === 'active' ? user.is_active : !user.is_active);
+        statusFilter.value === 'all' || (statusFilter.value === 'active' ? user.is_active : !user.is_active);
       const deptMatched =
-        selectedDeptIds.value == null ||
-        (user.dept_id != null && selectedDeptIds.value.has(user.dept_id));
+        selectedDeptIds.value == null || (user.dept_id != null && selectedDeptIds.value.has(user.dept_id));
       return keywordMatched && statusMatched && deptMatched;
     })
-    .sort((left, right) =>
-      String(left.username ?? '').localeCompare(String(right.username ?? ''), 'zh-CN')
-    );
+    .sort((left, right) => String(left.username ?? '').localeCompare(String(right.username ?? ''), 'zh-CN'));
 });
 
 function toTreeOptions(nodes: Api.Dept.Brief[]): TreeOption[] {
@@ -150,10 +136,7 @@ function toTreeOptions(nodes: Api.Dept.Brief[]): TreeOption[] {
 }
 
 function collectDeptKeys(nodes: Api.Dept.Brief[]): Array<string | number> {
-  return nodes.flatMap(node => [
-    ...(node.children.length ? [node.id] : []),
-    ...collectDeptKeys(node.children)
-  ]);
+  return nodes.flatMap(node => [...(node.children.length ? [node.id] : []), ...collectDeptKeys(node.children)]);
 }
 
 function collectDeptSubtreeIds(nodes: Api.Dept.Brief[], rootId: number): Set<number> {
@@ -289,9 +272,7 @@ function remove(user: Api.User.User) {
       const { error } = await deleteUser(user.id);
       if (error) return;
 
-      checkedRowKeys.value = checkedRowKeys.value.filter(
-        key => String(key) !== String(user.id)
-      );
+      checkedRowKeys.value = checkedRowKeys.value.filter(key => String(key) !== String(user.id));
       window.$message?.success('已删除');
       await refreshAll();
     }
@@ -404,18 +385,11 @@ onBeforeUnmount(stopSidebarResize);
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      <aside
-        class="flex shrink-0 flex-col max-sm:hidden"
-        :style="{ width: `${sidebarWidth}px` }"
-      >
-        <div
-          class="flex shrink-0 items-center border-b border-line px-12px py-10px lg:h-42px lg:py-0"
-        >
+      <aside class="flex shrink-0 flex-col max-sm:hidden" :style="{ width: `${sidebarWidth}px` }">
+        <div class="flex shrink-0 items-center border-b border-line px-12px py-10px lg:h-42px lg:py-0">
           <span class="text-14px font-medium">部门结构</span>
         </div>
-        <div
-          class="flex shrink-0 items-center border-b border-line px-12px py-8px lg:h-52px lg:py-0"
-        >
+        <div class="flex shrink-0 items-center border-b border-line px-12px py-8px lg:h-52px lg:py-0">
           <NInput v-model:value="deptKeyword" size="small" clearable placeholder="搜索部门">
             <template #prefix><SvgIcon icon="mdi:magnify" /></template>
           </NInput>
@@ -455,12 +429,32 @@ onBeforeUnmount(stopSidebarResize);
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div
-            class="flex shrink-0 items-center border-b border-line px-16px py-12px max-sm:px-12px lg:h-42px lg:py-0"
-          >
-            <div class="w-full flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
-              <h3 class="m-0 text-14px font-medium text-ink">用户列表</h3>
-              <div class="flex flex-wrap items-center gap-6px">
+          <div class="flex shrink-0 items-center border-b border-line px-16px py-12px max-sm:px-12px">
+            <div class="w-full flex flex-wrap items-center gap-x-16px gap-y-10px">
+              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+                <NInput
+                  v-model:value="keyword"
+                  class="w-260px max-sm:min-w-0 max-sm:flex-1"
+                  size="small"
+                  clearable
+                  placeholder="账号 / 姓名 / 手机号"
+                  aria-label="用户信息"
+                />
+              </div>
+              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+                <NSelect
+                  v-model:value="statusFilter"
+                  class="w-140px max-sm:min-w-0 max-sm:flex-1"
+                  size="small"
+                  :options="statusOptions"
+                  aria-label="状态"
+                />
+              </div>
+              <NButton class="max-sm:w-full" size="small" secondary :disabled="!canReset" @click="handleReset">
+                <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
+                重置筛选
+              </NButton>
+              <div class="ml-auto flex flex-wrap items-center gap-6px">
                 <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
                   <template #icon><SvgIcon icon="mdi:account-plus-outline" /></template>
                   新增
@@ -477,41 +471,6 @@ onBeforeUnmount(stopSidebarResize);
                   删除
                 </NButton>
               </div>
-            </div>
-          </div>
-          <div
-            class="flex shrink-0 items-center border-b border-line px-16px py-12px max-sm:px-12px lg:h-52px lg:py-0"
-          >
-            <div class="w-full flex flex-wrap items-center gap-x-16px gap-y-10px">
-              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
-                <span class="shrink-0 text-12px text-muted whitespace-nowrap">用户信息</span>
-                <NInput
-                  v-model:value="keyword"
-                  class="w-260px max-sm:min-w-0 max-sm:flex-1"
-                  size="small"
-                  clearable
-                  placeholder="账号 / 姓名 / 手机号"
-                />
-              </div>
-              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
-                <span class="shrink-0 text-12px text-muted whitespace-nowrap">状态</span>
-                <NSelect
-                  v-model:value="statusFilter"
-                  class="w-140px max-sm:min-w-0 max-sm:flex-1"
-                  size="small"
-                  :options="statusOptions"
-                />
-              </div>
-              <NButton
-                class="max-sm:w-full"
-                size="small"
-                secondary
-                :disabled="!canReset"
-                @click="handleReset"
-              >
-                <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
-                重置筛选
-              </NButton>
             </div>
           </div>
 
@@ -531,7 +490,6 @@ onBeforeUnmount(stopSidebarResize);
                 :row-key="rowKey"
                 :scroll-x="scrollX"
                 :pagination="false"
-                :theme-overrides="tableThemeOverrides"
               >
                 <template #empty>
                   <div class="flex flex-col items-center gap-10px py-24px">
@@ -542,12 +500,8 @@ onBeforeUnmount(stopSidebarResize);
                     <p class="m-0 text-13px text-muted">
                       {{ canReset ? '没有匹配当前筛选条件的用户' : '还没有用户' }}
                     </p>
-                    <NButton v-if="canReset" size="small" secondary @click="handleReset">
-                      清除筛选
-                    </NButton>
-                    <NButton v-else-if="canAdd" size="small" type="primary" @click="openCreate">
-                      新增用户
-                    </NButton>
+                    <NButton v-if="canReset" size="small" secondary @click="handleReset">清除筛选</NButton>
+                    <NButton v-else-if="canAdd" size="small" type="primary" @click="openCreate">新增用户</NButton>
                   </div>
                 </template>
               </NDataTable>

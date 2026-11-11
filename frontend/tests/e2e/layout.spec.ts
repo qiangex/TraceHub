@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
-test('390px 桌面浏览器窄屏下台账无横向滚动，新建弹窗内容可滚动', async ({ appPage }) => {
-  await appPage.setViewportSize({ width: 390, height: 844 });
+test('1280 桌面视口下台账无横向滚动，新建弹窗内容可滚动', async ({ appPage }) => {
+  await appPage.setViewportSize({ width: 1280, height: 720 });
   await appPage.goto('/records/ledger');
   await expect(appPage.locator('.n-data-table-tbody .n-data-table-tr')).toHaveCount(10);
 

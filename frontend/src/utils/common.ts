@@ -81,6 +81,14 @@ export function formatDateTimeSeconds(value?: string | null, fallback = '-'): st
   return value ? parseDateTime(value).format('YYYY-MM-DD HH:mm:ss') : fallback;
 }
 
+/** 工时展示：日期用报工日期，时分秒用录入时间，避免同一条记录显示两行日期。 */
+export function formatWorklogTime(workDate?: string | null, createdAt?: string | null): string {
+  if (!workDate) return formatDateTimeSeconds(createdAt);
+
+  const created = formatDateTimeSeconds(createdAt, '');
+  return created ? `${workDate} ${created.slice(11)}` : workDate;
+}
+
 /** 后台任务用相对时间说明等待了多久，避免用户反复猜测是否卡住。 */
 export function formatElapsed(value?: string | null): string {
   if (!value) return '-';

@@ -13,6 +13,8 @@ defineOptions({
 const props = defineProps<{
   summary: Api.Project.Summary;
   project: Api.Project.ListItem | null;
+  canEdit: boolean;
+  canRemove: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -41,7 +43,7 @@ const progressStatus = computed<'default' | 'success' | 'warning' | 'error'>(() 
 const recordsLink = computed(() => ({
   name: 'records_ledger',
   query: {
-    ...(props.project ? { project_id: props.project.id } : {}),
+    project_id: props.project?.id ?? 0,
     ...(open.value > 0 ? { status: OPEN_STATUSES } : {})
   }
 }));
@@ -69,16 +71,25 @@ const healthIcon = computed(() => {
   return 'mdi:pulse';
 });
 
-const menuOptions = computed<DropdownOption[]>(() => [
-  {
-    label: archived.value ? '恢复项目' : '归档项目',
-    key: 'toggleStatus'
-  },
-  {
-    label: '删除项目',
-    key: 'remove'
+const menuOptions = computed<DropdownOption[]>(() => {
+  const options: DropdownOption[] = [];
+
+  if (props.canEdit) {
+    options.push({
+      label: archived.value ? '恢复项目' : '归档项目',
+      key: 'toggleStatus'
+    });
   }
-]);
+
+  if (props.canRemove) {
+    options.push({
+      label: '删除项目',
+      key: 'remove'
+    });
+  }
+
+  return options;
+});
 
 function handleMenu(key: string | number) {
   if (key === 'toggleStatus') emit('toggleStatus');
@@ -130,7 +141,12 @@ function openRecords() {
         </div>
       </div>
 
-      <NDropdown v-if="project" :options="menuOptions" trigger="click" @select="handleMenu">
+      <NDropdown
+        v-if="project && menuOptions.length"
+        :options="menuOptions"
+        trigger="click"
+        @select="handleMenu"
+      >
         <NButton size="tiny" quaternary circle title="更多项目操作" aria-label="更多项目操作">
           <template #icon><SvgIcon icon="mdi:dots-horizontal" /></template>
         </NButton>
@@ -188,7 +204,7 @@ function openRecords() {
         {{ isGhost ? '去台账整理' : open ? '处理未闭环' : '查看记录' }}
       </NButton>
 
-      <NButton v-if="project" size="tiny" quaternary @click="emit('edit')">
+      <NButton v-if="project && canEdit" size="tiny" quaternary @click="emit('edit')">
         <template #icon><SvgIcon icon="mdi:pencil-outline" /></template>
         编辑
       </NButton>

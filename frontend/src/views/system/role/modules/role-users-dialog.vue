@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue';
 import { NTag } from 'naive-ui';
-import { fetchRoleUserOptions, fetchRoleUsers, updateRoleUsers } from '@/service/api';
 import { isProtectedAdminRole, isProtectedAdminUser } from '@/constants/rbac';
+import { fetchRoleUserOptions, fetchRoleUsers, updateRoleUsers } from '@/service/api';
 
 defineOptions({
   name: 'RoleUsersDialog'
@@ -44,24 +44,32 @@ const columns: NaiveUI.TableColumn<Api.User.User>[] = [
     title: '用户名称',
     key: 'username',
     minWidth: 130,
+    align: 'left',
+    titleAlign: 'center',
     render: row => row.username
   },
   {
     title: '用户昵称',
     key: 'display_name',
     minWidth: 120,
+    align: 'center',
+    titleAlign: 'center',
     render: row => row.display_name || '-'
   },
   {
     title: '部门',
     key: 'dept_name',
     minWidth: 140,
+    align: 'center',
+    titleAlign: 'center',
     render: row => row.dept_name || '-'
   },
   {
     title: '手机号码',
     key: 'phone_number',
     minWidth: 130,
+    align: 'center',
+    titleAlign: 'center',
     render: row => row.phone_number || '-'
   },
   {
@@ -69,6 +77,7 @@ const columns: NaiveUI.TableColumn<Api.User.User>[] = [
     key: 'is_active',
     width: 90,
     align: 'center',
+    titleAlign: 'center',
     render: row =>
       h(
         NTag,
@@ -77,6 +86,9 @@ const columns: NaiveUI.TableColumn<Api.User.User>[] = [
       )
   }
 ];
+const tableScrollX = computed(() =>
+  columns.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
+);
 
 watch(visible, async open => {
   const requestId = ++loadRequestId;
@@ -97,13 +109,7 @@ watch(visible, async open => {
       fetchRoleUsers(roleId),
       fetchRoleUserOptions(roleId)
     ]);
-    if (
-      !assigned ||
-      !allUsers ||
-      requestId !== loadRequestId ||
-      !visible.value ||
-      props.role?.id !== roleId
-    ) {
+    if (!assigned || !allUsers || requestId !== loadRequestId || !visible.value || props.role?.id !== roleId) {
       return;
     }
     users.value = allUsers ?? [];
@@ -170,7 +176,7 @@ async function save() {
         :loading="loading"
         :max-height="360"
         :row-key="rowKey"
-        :scroll-x="700"
+        :scroll-x="tableScrollX"
         :single-line="false"
       >
         <template #empty>
@@ -178,21 +184,12 @@ async function save() {
         </template>
       </NDataTable>
     </div>
-    <p class="mb-0 mt-10px text-12px text-muted">
-      勾选用户后保存；取消勾选会移除该角色，不会删除用户账号。
-    </p>
+    <p class="mb-0 mt-10px text-12px text-muted">勾选用户后保存；取消勾选会移除该角色，不会删除用户账号。</p>
 
     <template #footer>
       <div class="flex justify-end gap-8px">
         <NButton :disabled="submitting" @click="visible = false">取消</NButton>
-        <NButton
-          type="primary"
-          :loading="submitting"
-          :disabled="loading || !loaded"
-          @click="save"
-        >
-          保存分配
-        </NButton>
+        <NButton type="primary" :loading="submitting" :disabled="loading || !loaded" @click="save">保存分配</NButton>
       </div>
     </template>
   </NModal>

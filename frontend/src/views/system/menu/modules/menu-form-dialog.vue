@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import type { FormInst, FormRules, TreeOption } from 'naive-ui';
+import { isIconAvailable } from '@/constants/offline-icons';
 import { createMenu, updateMenu } from '@/service/api';
 import MenuIconSelect from './menu-icon-select.vue';
 
@@ -97,6 +98,14 @@ const rules: FormRules = {
         return new Error('隐藏页面必须选择激活路由');
       }
       return true;
+    },
+    trigger: ['blur', 'change']
+  },
+  icon: {
+    validator: (_rule, value: string) => {
+      const icon = (value ?? '').trim();
+      if (!icon || isIconAvailable(icon)) return true;
+      return new Error('该图标不在当前图标源中，请重新选择');
     },
     trigger: ['blur', 'change']
   }
@@ -427,7 +436,7 @@ function submit() {
         <h4 class="m-0 text-13px font-600 text-ink">显示设置</h4>
       </div>
       <div class="grid gap-x-14px sm:grid-cols-2">
-        <NFormItem v-if="form.menu_type !== 'F'" class="sm:col-span-2" label="菜单图标">
+        <NFormItem v-if="form.menu_type !== 'F'" class="sm:col-span-2" label="菜单图标" path="icon">
           <MenuIconSelect v-model="form.icon" />
         </NFormItem>
         <NFormItem v-if="form.menu_type !== 'F'" label="显示状态">

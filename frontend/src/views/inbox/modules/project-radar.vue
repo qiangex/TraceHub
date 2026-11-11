@@ -4,12 +4,15 @@ import { OPEN_STATUSES } from '@/constants/business';
 import { attentionProjects, completionPercent, openCount } from './workbench-meta';
 
 defineOptions({
-  name: 'ProjectRadar',
+  name: 'ProjectRadar'
 });
 
 const props = defineProps<{
   summaries: Api.Project.Summary[];
+  error: boolean;
 }>();
+
+const emit = defineEmits<{ retry: [] }>();
 
 const projects = computed(() => attentionProjects(props.summaries).slice(0, 5));
 
@@ -17,9 +20,9 @@ function ledgerLink(summary: Api.Project.Summary) {
   return {
     name: 'records_ledger',
     query: {
-      ...(summary.project_id ? { project_id: summary.project_id } : {}),
-      status: OPEN_STATUSES,
-    },
+      project_id: summary.project_id || 0,
+      status: OPEN_STATUSES
+    }
   };
 }
 </script>
@@ -31,7 +34,7 @@ function ledgerLink(summary: Api.Project.Summary) {
         <span class="project-radar__icon"><SvgIcon icon="mdi:radar" /></span>
         <div>
           <h2>项目风险</h2>
-          <p>先看阻力最大的项目</p>
+          <p>全部可见项目 · 不随个人范围切换</p>
         </div>
       </div>
       <RouterLink :to="{ name: 'records_projects' }">
@@ -40,7 +43,16 @@ function ledgerLink(summary: Api.Project.Summary) {
       </RouterLink>
     </header>
 
-    <div v-if="projects.length" class="project-radar__list">
+    <div v-if="error" class="project-radar__empty project-radar__empty--error">
+      <span><SvgIcon icon="mdi:cloud-alert-outline" /></span>
+      <div class="min-w-0">
+        <strong>项目风险加载失败</strong>
+        <p>稍后重试，或打开项目页查看。</p>
+      </div>
+      <NButton size="tiny" secondary @click="emit('retry')">重试</NButton>
+    </div>
+
+    <div v-else-if="projects.length" class="project-radar__list">
       <RouterLink
         v-for="project in projects"
         :key="project.project_id || 'unassigned'"
@@ -51,7 +63,7 @@ function ledgerLink(summary: Api.Project.Summary) {
           class="project-radar__mark"
           :class="{
             'is-danger': project.overdue,
-            'is-warn': !project.overdue && project.stale,
+            'is-warn': !project.overdue && project.stale
           }"
         />
         <span class="project-radar__body">
@@ -104,11 +116,7 @@ function ledgerLink(summary: Api.Project.Summary) {
   gap: 10px;
   border-bottom: 1px solid var(--th-line);
   padding: 15px 16px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--th-sunken) 34%, transparent),
-    transparent
-  );
+  background: linear-gradient(180deg, color-mix(in srgb, var(--th-sunken) 34%, transparent), transparent);
 }
 
 .project-radar__heading {
@@ -295,6 +303,15 @@ function ledgerLink(summary: Api.Project.Summary) {
   color: var(--th-ok);
   background: var(--th-ok-soft);
   font-size: 21px;
+}
+
+.project-radar__empty--error > span {
+  color: var(--th-danger);
+  background: var(--th-danger-soft);
+}
+
+.project-radar__empty--error > div {
+  flex: 1;
 }
 
 .project-radar__empty strong {

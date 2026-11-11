@@ -249,11 +249,13 @@ window.$dialog?.warning({
   页面里不要使用 `useMessage()` / `useDialog()`。
 - 确认按钮文案是「确认」，和 Naive UI 中文 locale 一致，不写「确定」。
 - 加载态用 `useLoading()` 的 `startLoading` / `endLoading`，布尔开关用 `useBoolean()`。
-- 主页面用 `<PageHeader>`，标题可选；上下文放 `#left`，操作按钮放 `#actions`。
+- 主页面用 `<PageHeader>`，标题可选；只把视图、范围、统计等上下文放 `#left`。
   标签页和面包屑已经说明位置，默认不重复写 `title`。
+- 列表页的操作按钮统一和查询条件放在同一行并靠右，不放 `<PageHeader>` 或页面顶部。
+  条件过多时允许自然换行；不要单独加表格标题行。
 - 新建、编辑等偶发表单收进弹窗，例如 `system/tag/modules/tag-form-dialog.vue`。
 
-### 2.7 主题、UnoCSS 与响应式
+### 2.7 主题、UnoCSS 与桌面布局
 
 主题令牌只有一份：`src/theme/settings.ts`（主色、圆角、布局尺寸）。
 `src/theme/vars.ts` 从它推导 UnoCSS 主题变量；`src/styles/css/global.css` 定义语义色 CSS 变量
@@ -273,11 +275,12 @@ UnoCSS 约定：
 - 常用骨架用 shortcut：`card`、`card-pad`、`field-label`。
 - 深色模式用 `dark:` 前缀或语义变量，不写 `.dark .xxx` 选择器。
 
-响应式是默认要求：
+桌面优先，不适配窄屏：
 
-- 桌面和窄屏都要能用，断点用 UnoCSS 的 `sm:` / `lt-sm:` / `lg:` / `lt-lg:`。
-- 窄屏（< 1024px）侧栏由底座收成抽屉（`app` store 的 `isMobile` 驱动），左右两栏改上下堆叠。
-- 页面不允许出现横向滚动条；顶栏在窄屏收掉搜索框、主色按钮、用户名等次要元素。
+- 本项目只有桌面 Web；平板、手机和 390px 窄屏不是设计、实现或验收目标。
+- 保留现有兜底：窗口缩窄时页面本身不出现横向滚动，宽表格只在表格容器内部横向滚动。
+- 不再新增窄屏专属交互，不为窄屏补断点样式、移动分页、侧栏抽屉定制或小屏弹窗布局。
+- 底座已有的响应式行为可以保留，但不作为验收项；新代码遇到冲突时按桌面体验取舍。
 
 ### 2.8 Vue 写法与自动导入
 
@@ -295,6 +298,12 @@ UnoCSS 约定：
 - `.ts` 文件（列定义、hook、service）必须显式 import。
 - 图标统一用 `<SvgIcon icon="mdi:xxx" />`；在 `.ts` 里使用图标要显式
   `import SvgIcon from '@/components/custom/svg-icon.vue'` 再用 `h()` 渲染。
+- 离线图标由 `frontend/scripts/generate-offline-icons.mjs` 在 dev/build 前生成：
+  图标名必须先在源码里以 `prefix:name` 字面量出现，再执行 `pnpm icons:offline`。
+  生成物包括 `public/iconify/*.json` 与 `src/constants/offline-icons.json`，两者随代码提交。
+- `pnpm icons:check` 在 CI 校验生成物是否最新；源码出现未知图标名时构建直接失败，不静默跳过。
+- 菜单图标来自后端配置，默认只允许离线包内图标；配置 `VITE_ICONIFY_URL` 时按远程图标源校验格式。
+  路由应用菜单图标前也会校验，旧数据中的未知图标会退回静态路由图标，不能让它渲染成空白。
 
 ### 2.9 模板与单根节点
 
@@ -311,26 +320,31 @@ UnoCSS 约定：
 
 以下是所有业务页面的默认验收线，新增或修改页面时直接按这里做：
 
-1. **页面骨架**：主页面用 `<PageHeader>`，标题可选；上下文放 `left`，操作按钮放 `actions`。
-   偶发表单收进弹窗，不摊在列表上方。
-2. **列表页容器**：一页一张大卡片，卡片 `flex-1` 撑满内容区；内部依次是工具条 / 查询条 /
-   表格 / 分页器。表格外层留 `px-16px`、细描边和圆角，分页器与表格之间留 `12px` 左右间距。
+1. **页面骨架**：主页面用 `<PageHeader>`，标题可选；上下文放 `left`，不在页面顶部放操作按钮。
+   列表页可以省略 `<PageHeader>`，把快捷视图、范围和计数放进卡片头部；操作按钮和查询条件同一行，
+   偶发表单收进弹窗。
+2. **列表页容器**：一页一张大卡片，卡片 `flex-1` 撑满内容区；内部依次是查询条（含操作按钮） /
+   表格 / 分页器。不单独放表格标题行；表格外层留 `px-16px`、细描边和圆角，
+   分页器与表格之间留 `12px` 左右间距。
 3. **表格**：有列分隔线、跨页连续序号；需要排序且接口支持的字段用表头点击排序；
-   表头和正文居中，标题列靠左；操作列固定在右侧；
-   窄屏只允许表格内部横向滚动，页面本身不能被撑出横向滚动。
-4. **查询条**：每个条件有清晰标签；下拉筛选有搜索、清空和正确的重置禁用态；
+   表头和正文的对齐用列上的 `align` / `titleAlign` 控制，标题列表头居中、正文左对齐，其他列默认居中；
+   操作列固定在右侧；
+   宽表格只在表格容器内部横向滚动，页面本身不能被撑出横向滚动。
+4. **查询条**：不显示字段标签，用 placeholder 说明每个条件，并补 `aria-label`；
+   操作按钮靠右放在同一行，条件多时自然换行；下拉筛选有搜索、清空和正确的重置禁用态；
+   筛选变化后自动查询，不额外放刷新按钮；
    排序只保留表头一种入口，不再额外摆排序下拉。
 5. **长内容**：时间线、日志、附件、汇总列表、详情正文等不能无限向下增长，
    设固定 `max-height` 并在内部滚动；滚动区域同时处理长单词和长链接换行。
 6. **弹窗**：默认单栏；宽度用 `min(目标宽度, calc(100vw - 32px))`，高度不超过视口；
-   内容区独立滚动，底部“取消 / 保存”固定可见。小屏下双栏字段改为单栏。
+   内容区独立滚动，底部“取消 / 保存”固定可见。字段布局按桌面设计，不为窄屏单独调整。
 7. **确认**：编辑保存、结束 / 重新打开记录、批量修改、删除、停用账号、文档确认入库等
    会改变业务数据的动作要先确认；查看、复制、切换筛选不弹确认。
    批量操作必须先在本地组合成草稿，由用户一次提交，不能在每个控件 change 时自动发请求。
 8. **入口**：数据表格只有明确入口（标题文字、详情按钮）进入详情，不能整行点击；
    危险操作和详情入口不能相互误触。
-9. **响应式**：桌面、平板、390px 窄屏都要检查。侧栏收抽屉，工具条换行，
-   弹窗不超出视口，所有页面无横向滚动。
+9. **桌面布局**：按常规桌面分辨率检查；页面不能被内容撑出横向滚动，宽表格只在表格内部滚动。
+   不要求平板或窄屏布局。
 
 ### 2.11 Naive UI
 
@@ -342,6 +356,13 @@ UnoCSS 约定：
 - 分页状态只有一份。表格的 `pagination.pageSize` 会被接口返回的 `pageSize` 回写，
   页面不要再维护第二份 page/pageSize，否则两边对不上会多打一次接口。
 - 调整每页条数用 `paginationProps: { pageSizes: [...] }`，不另存第二份。
+- 表格外观只用 `NDataTable` 的官方属性：`size`、`bordered`、`single-line`、`flex-height`、
+  `pagination`、`scroll-x`，以及列上的 `align`、`titleAlign`、`width`、`minWidth`、`fixed`、
+  `render`、`sorter` 等。不要在页面里写 `.n-data-table-th` / `.n-data-table-td` 这类内部结构 CSS。
+- 不在页面里重复定义 `tableThemeOverrides`。全局表格边框色统一在
+  `src/store/modules/theme/shared.ts` 的 `getNaiveTheme` 中通过 `DataTable.borderColor` 配置。
+- `scroll-x` 按列宽计算，不写死魔法数字：
+  `columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)`。
 
 ## 3. 后端规范
 
@@ -432,7 +453,7 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 4. **文案**：在 `locales/langs/zh-cn.ts` 与 `en-us.ts` 的 `route` 表补 `route.<路由名>`。
 5. **菜单元信息**：在 `build/plugins/router.ts` 的 `businessRouteMeta` 补 `icon` / `order`；
    详情页补 `hideInMenu` 和 `activeMenu`。
-6. **页面骨架**：用 `<PageHeader>` 开工具条，`#left` 放上下文、`#actions` 放按钮，默认不写 `title`；
+6. **页面骨架**：用 `<PageHeader>` 只放上下文，默认不写 `title`；列表操作按钮放表格上方工具栏，
    新建 / 编辑表单写成 `modules/xxx-form-dialog.vue` 弹窗。
 7. **权限**：页面加载和直接 URL 访问由 `meta.menuKey`（或 `menuKeys`）对应菜单授权控制；
    按钮显隐和接口校验使用菜单表权限码（如 `system:user:add`）。不把路由写死成 `roles: ['admin']`。
@@ -461,7 +482,7 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 | 动态 import 报语法错误 | 漏了调用括号 | 写 `await import('@/store/modules/auth')` |
 | Naive UI 组件设不上宽度 | 组件自带 `width: 100%` | 用 `class="w-148px"` 或 inline `style="width: 220px"` |
 | UnoCSS 间距 / 字号无效 | 用了 Tailwind 的 `mb-4` 语义 | 写全单位：`mb-16px` / `text-13px` |
-| 顶栏在窄屏被撑破 | 搜索框固定 260px | 窄屏隐藏次要元素，宽度用响应式类 |
+| 顶栏被固定宽度元素撑破 | 搜索框或按钮宽度写死 | 控制元素宽度，桌面布局下页面不出现整页横向滚动 |
 | vue-tsc 报 `implicitly has type 'any' because it is referenced in its own initializer` | 在创建表格的同一个表达式里用了它返回的 `pagination` | 给函数显式写返回类型，如 `api: (): Promise<Res> => ...` |
 | 子组件改 props 被 eslint 拦 | 传了 `filters` 这类对象并直接 `v-model` | 子组件只读 props，改动抛 patch 事件给页面 |
 | 模板里 `Api.Item.ListItem` 报 not defined | 类型注解写在模板表达式里，规则看不到全局命名空间 | 把带类型的逻辑挪进 `<script setup>`（如 `rowKey(row)`） |
@@ -499,13 +520,13 @@ E2E 默认通过 `page.route` mock `/proxy-default/**`，不依赖后端或数�
    每一跳都必须有内容；空白属于《模板与单根节点》的问题。
 2. 浏览器控制台 **0 error、0 warning**。
 3. 换一次主题色，切一次深色模式，确认语义色跟着变。
-4. 缩到 390px 宽，确认没有横向滚动、侧栏变抽屉。
+4. 用常规桌面宽度检查页面没有横向滚动；宽表格只在表格内部滚动。不再做 390px 窄屏专项检查。
 5. 一次操作只发一次接口（Network 面板确认没有重复请求）。
 6. 所有列表页的卡片撑满内容区，分页器与表格、卡片边缘都有间距。
 7. 所有表格都有列分隔线、连续序号、居中单元格、左对齐标题和右侧固定操作列；
    需要排序且接口支持时，表头可以点击排序。
 8. 时间线、附件、汇总、详情正文等长内容都在固定高度内滚动，不会把页面无限拉长。
-9. 所有编辑弹窗单栏、窄屏不溢出、内容超高时只滚表单区，底部按钮始终可见。
+9. 所有编辑弹窗按桌面布局检查，宽度不超过视口，内容超高时只滚表单区，底部按钮始终可见。
 10. 编辑保存、状态结束 / 重开、批量提交、删除、账号停用、文档入库都有二次确认。
 11. 搜索、下拉、重置、空态和加载态逐项操作一次，筛选结果与标签显示一致。
 12. 列表只有明确入口进入详情，点击行内其他位置不会误跳转。

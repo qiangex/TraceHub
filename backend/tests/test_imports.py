@@ -135,6 +135,14 @@ def test_commit_task_creates_records_and_fixes_source_version(
         "问题记录.md",
         project_id=project.id,
     )
+    listed = client.get(
+        DOCUMENTS_API,
+        params={"keyword": "问题记录", "pageSize": 200},
+        headers=auth_headers,
+    )
+    assert listed.status_code == 200, listed.text
+    assert next(item for item in listed.json()["items"] if item["id"] == document_id)["import_status"] == "ready"
+
     created = _create_tasks(
         client,
         auth_headers,
@@ -143,6 +151,12 @@ def test_commit_task_creates_records_and_fixes_source_version(
         create_worklogs=False,
     )
     task_id = created["tasks"][0]["id"]
+    listed = client.get(
+        DOCUMENTS_API,
+        params={"keyword": "问题记录", "pageSize": 200},
+        headers=auth_headers,
+    )
+    assert next(item for item in listed.json()["items"] if item["id"] == document_id)["import_status"] == "importing"
     detail = client.get(f"{IMPORTS_API}/{task_id}", headers=auth_headers).json()
     draft_entry = detail["draft"]["entries"][0]
 
@@ -182,6 +196,59 @@ def test_commit_task_creates_records_and_fixes_source_version(
     assert task["created_count"] == 1
     assert task["items"][0]["item_id"] == item_id
     assert task["items"][0]["item_code"] == result["items"][0]["code"]
+
+    listed = client.get(
+        DOCUMENTS_API,
+        params={"keyword": "问题记录", "pageSize": 200},
+        headers=auth_headers,
+    )
+    assert next(item for item in listed.json()["items"] if item["id"] == document_id)["import_status"] == "imported"
+
+
+def test_import_task_list_sorts_by_title_and_created_time(
+    client,
+    auth_headers,
+    project,
+):
+    _, alpha_version_id = _upload_document(
+        client,
+        auth_headers,
+        "# Alpha\n\n## 2026-10-30 周四\n\n- [ ] Alpha 任务（1天）\n",
+        "Alpha.md",
+        project_id=project.id,
+    )
+    _, zulu_version_id = _upload_document(
+        client,
+        auth_headers,
+        "# Zulu\n\n## 2026-10-30 周四\n\n- [ ] Zulu 任务（1天）\n",
+        "Zulu.md",
+        project_id=project.id,
+    )
+    created = _create_tasks(
+        client,
+        auth_headers,
+        [zulu_version_id, alpha_version_id],
+        project_id=project.id,
+        create_worklogs=False,
+    )
+    batch_id = created["batch_id"]
+
+    def listed(sort: str) -> list[dict]:
+        response = client.get(
+            IMPORTS_API,
+            params={"batch_id": batch_id, "sort": sort, "pageSize": 200},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["items"]
+
+    assert [task["document_title"] for task in listed("document_title")] == ["Alpha", "Zulu"]
+    assert [task["document_title"] for task in listed("-document_title")] == ["Zulu", "Alpha"]
+    by_time = listed("-created_at")
+    assert [(task["created_at"], task["id"]) for task in by_time] == sorted(
+        ((task["created_at"], task["id"]) for task in by_time),
+        reverse=True,
+    )
 
 
 def test_commit_task_rejects_non_half_day_precision(

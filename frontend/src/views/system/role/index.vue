@@ -1,21 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { watchDebounced } from '@vueuse/core';
-import {
-  deleteRole,
-  fetchDeptOptions,
-  fetchRoleMenuOptions,
-  fetchRoles,
-  updateRole
-} from '@/service/api';
 import { isProtectedAdminRole } from '@/constants/rbac';
+import { deleteRole, fetchDeptOptions, fetchRoleMenuOptions, fetchRoles, updateRole } from '@/service/api';
 import { useAuth } from '@/hooks/business/auth';
 import { useNaivePaginatedTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
-import { createRoleColumns } from './modules/table-columns';
 import RoleFormDialog from './modules/role-form-dialog.vue';
 import RolePermissionDialog from './modules/role-permission-dialog.vue';
 import RoleUsersDialog from './modules/role-users-dialog.vue';
+import { createRoleColumns } from './modules/table-columns';
 
 type RolePage = {
   data: Api.Role.Role[];
@@ -47,16 +41,13 @@ const canRemove = computed(() => hasAuth('system:role:remove'));
 const canAssign = computed(() => hasAuth('system:role:assign'));
 const canAssignUsers = computed(() => hasAuth('system:role:member'));
 
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
 const statusOptions = [
   { label: '全部状态', value: 'all' },
   { label: '正常', value: '0' },
   { label: '停用', value: '1' }
 ];
 
-const canReset = computed(
-  () => Boolean(keyword.value.trim()) || statusFilter.value !== 'all'
-);
+const canReset = computed(() => Boolean(keyword.value.trim()) || statusFilter.value !== 'all');
 
 const selectedRole = computed(() => {
   if (checkedRowKeys.value.length !== 1) return null;
@@ -69,35 +60,35 @@ const filteredRoles = computed(() => {
 
   return allRoles.value
     .filter(role => {
-      const nameMatched =
-        !nameQuery || role.role_name.toLocaleLowerCase('zh-CN').includes(nameQuery);
-      const statusMatched =
-        statusFilter.value === 'all' || role.status === statusFilter.value;
+      const nameMatched = !nameQuery || role.role_name.toLocaleLowerCase('zh-CN').includes(nameQuery);
+      const statusMatched = statusFilter.value === 'all' || role.status === statusFilter.value;
       return nameMatched && statusMatched;
     })
     .sort((left, right) => left.role_sort - right.role_sort);
 });
 
-const { columns, data, loading, pagination, mobilePagination, getData } =
-  useNaivePaginatedTable<RolePage, Api.Role.Role>({
-    api: async (): Promise<RolePage> => createRolePage(),
-    transform: response => response,
-    immediate: false,
-    columns: () =>
-      createRoleColumns({
-        canEdit: canEdit.value,
-        canRemove: canRemove.value,
-        canAssign: canAssign.value,
-        canAssignUsers: canAssignUsers.value,
-        hasSelection: canEdit.value || canRemove.value,
-        onEdit: openEdit,
-        onRemove: remove,
-        onToggleStatus: toggleStatus,
-        onAssignPermission: openPermission,
-        onAssignUsers: openUsers
-      }),
-    paginationProps: { pageSizes: [10, 20, 50] }
-  });
+const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
+  RolePage,
+  Api.Role.Role
+>({
+  api: async (): Promise<RolePage> => createRolePage(),
+  transform: response => response,
+  immediate: false,
+  columns: () =>
+    createRoleColumns({
+      canEdit: canEdit.value,
+      canRemove: canRemove.value,
+      canAssign: canAssign.value,
+      canAssignUsers: canAssignUsers.value,
+      hasSelection: canEdit.value || canRemove.value,
+      onEdit: openEdit,
+      onRemove: remove,
+      onToggleStatus: toggleStatus,
+      onAssignPermission: openPermission,
+      onAssignUsers: openUsers
+    }),
+  paginationProps: { pageSizes: [10, 20, 50] }
+});
 
 const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
@@ -145,8 +136,7 @@ async function loadReferences() {
     if (menuResult && !menuResult.error) {
       menuTree.value = menuResult.data ?? [];
     }
-    referencesReady.value =
-      !deptResult.error && (!canAssign.value || Boolean(menuResult && !menuResult.error));
+    referencesReady.value = !deptResult.error && (!canAssign.value || Boolean(menuResult && !menuResult.error));
   } finally {
     referencesLoading.value = false;
   }
@@ -216,9 +206,7 @@ function remove(role: Api.Role.Role) {
       const { error } = await deleteRole(role.id);
       if (error) return;
 
-      checkedRowKeys.value = checkedRowKeys.value.filter(
-        key => String(key) !== String(role.id)
-      );
+      checkedRowKeys.value = checkedRowKeys.value.filter(key => String(key) !== String(role.id));
       window.$message?.success('已删除');
       await loadRoles();
     }
@@ -295,26 +283,37 @@ onMounted(loadAll);
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
-        <div class="flex flex-wrap items-center justify-between gap-x-8px gap-y-8px">
-          <div class="min-w-0">
-            <h3 class="m-0 text-14px font-medium text-ink">角色列表</h3>
-            <p class="m-0 mt-2px text-12px text-muted">
-              共 {{ filteredRoles.length }} 条，支持菜单权限、数据权限与用户分配。
-            </p>
+      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
+        <div class="flex flex-wrap items-center gap-x-16px gap-y-10px">
+          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+            <NInput
+              v-model:value="keyword"
+              class="w-200px max-sm:min-w-0 max-sm:flex-1"
+              size="small"
+              clearable
+              placeholder="请输入角色名称"
+              aria-label="角色名称"
+            />
           </div>
-          <div class="flex flex-wrap items-center gap-6px">
+          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+            <NSelect
+              v-model:value="statusFilter"
+              class="w-120px max-sm:min-w-0 max-sm:flex-1"
+              size="small"
+              :options="statusOptions"
+              aria-label="状态"
+            />
+          </div>
+          <NButton class="max-sm:w-full" size="small" secondary :disabled="!canReset" @click="handleReset">
+            <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
+            重置筛选
+          </NButton>
+          <div class="ml-auto flex flex-wrap items-center gap-6px">
             <NButton v-if="canAdd" type="primary" size="small" @click="openCreate">
               <template #icon><SvgIcon icon="mdi:plus" /></template>
               新增
             </NButton>
-            <NButton
-              v-if="canEdit"
-              secondary
-              size="small"
-              :disabled="!selectedRole"
-              @click="editSelected"
-            >
+            <NButton v-if="canEdit" secondary size="small" :disabled="!selectedRole" @click="editSelected">
               <template #icon><SvgIcon icon="mdi:pencil-outline" /></template>
               修改
             </NButton>
@@ -330,40 +329,6 @@ onMounted(loadAll);
               批量删除{{ checkedRowKeys.length ? ` (${checkedRowKeys.length})` : '' }}
             </NButton>
           </div>
-        </div>
-      </div>
-
-      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
-        <div class="flex flex-wrap items-center gap-x-16px gap-y-10px">
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
-            <span class="shrink-0 text-12px text-muted whitespace-nowrap">角色名称</span>
-            <NInput
-              v-model:value="keyword"
-              class="w-200px max-sm:min-w-0 max-sm:flex-1"
-              size="small"
-              clearable
-              placeholder="请输入角色名称"
-            />
-          </div>
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
-            <span class="shrink-0 text-12px text-muted whitespace-nowrap">状态</span>
-            <NSelect
-              v-model:value="statusFilter"
-              class="w-120px max-sm:min-w-0 max-sm:flex-1"
-              size="small"
-              :options="statusOptions"
-            />
-          </div>
-          <NButton
-            class="max-sm:w-full"
-            size="small"
-            secondary
-            :disabled="!canReset"
-            @click="handleReset"
-          >
-            <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
-            重置筛选
-          </NButton>
         </div>
       </div>
 
@@ -383,7 +348,6 @@ onMounted(loadAll);
             :row-key="rowKey"
             :scroll-x="scrollX"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
           >
             <template #empty>
               <p class="m-0 py-16px text-center text-12px text-muted">没有匹配的角色</p>
@@ -410,11 +374,6 @@ onMounted(loadAll);
       :dept-options="deptOptions"
       @saved="loadAll"
     />
-    <RoleUsersDialog
-      v-if="canAssignUsers"
-      v-model:visible="usersVisible"
-      :role="usersTarget"
-      @saved="loadAll"
-    />
+    <RoleUsersDialog v-if="canAssignUsers" v-model:visible="usersVisible" :role="usersTarget" @saved="loadAll" />
   </div>
 </template>

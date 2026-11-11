@@ -108,7 +108,9 @@ onBeforeUnmount(() => clearTimeout(refreshTimer));
 
       <div class="flex min-h-full flex-col gap-12px">
         <NAlert type="info" :bordered="false">
-          转换、OCR、索引和相似版本判断都在后台进行。只有中置信度候选和完全重复文件需要人工确认。
+          <span class="block text-12px leading-relaxed">
+            转换、OCR、索引和相似版本判断都在后台进行。只有中置信度候选和完全重复文件需要人工确认。
+          </span>
         </NAlert>
 
         <div v-if="loading" class="grid min-h-180px place-items-center">
@@ -117,7 +119,7 @@ onBeforeUnmount(() => clearTimeout(refreshTimer));
 
         <div v-else-if="!uploads.length" class="grid min-h-220px place-items-center text-center">
           <div class="flex flex-col items-center gap-8px">
-            <SvgIcon icon="mdi:inbox-check-outline" class="text-30px text-muted" />
+            <SvgIcon icon="mdi:inbox-outline" class="text-30px text-muted" />
             <p class="m-0 text-13px font-550 text-ink">处理队列已清空</p>
             <span class="text-11px text-muted">新上传的资料会自动出现在这里。</span>
           </div>

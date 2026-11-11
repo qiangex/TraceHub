@@ -2,8 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import type { DataTableSortState } from 'naive-ui';
 import { deleteTag, fetchTags } from '@/service/api';
-import { useNaivePaginatedTable } from '@/hooks/common/table';
 import { useMetaStore } from '@/store/modules/meta';
+import { useNaivePaginatedTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { createTagColumns } from './modules/table-columns';
 import TagFormDialog from './modules/tag-form-dialog.vue';
@@ -32,23 +32,23 @@ const sortState = ref<{ key: TagSortKey; order: 'ascend' | 'descend' } | null>(n
 const formVisible = ref(false);
 const editing = ref<Api.Tag.ListItem | null>(null);
 
-const tableThemeOverrides = { borderColor: 'var(--th-line)' };
-
-const { columns, data, loading, pagination, mobilePagination, columnChecks, getData } =
-  useNaivePaginatedTable<TagPage, Api.Tag.ListItem>({
-    api: async (): Promise<TagPage> => createTagPage(),
-    transform: response => response,
-    immediate: false,
-    columns: () =>
-      createTagColumns({
-        rowNumberOf,
-        sortOrderOf,
-        onEdit: openEdit,
-        onRemove: remove
-      }),
-    showTotal: false,
-    paginationProps: { pageSizes: [10, 20, 50] }
-  });
+const { columns, data, loading, pagination, mobilePagination, columnChecks, getData } = useNaivePaginatedTable<
+  TagPage,
+  Api.Tag.ListItem
+>({
+  api: async (): Promise<TagPage> => createTagPage(),
+  transform: response => response,
+  immediate: false,
+  columns: () =>
+    createTagColumns({
+      rowNumberOf,
+      sortOrderOf,
+      onEdit: openEdit,
+      onRemove: remove
+    }),
+  showTotal: false,
+  paginationProps: { pageSizes: [10, 20, 50] }
+});
 
 const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
@@ -189,13 +189,13 @@ onMounted(() => {
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
         <div class="flex w-full min-w-0 items-center gap-8px sm:w-auto">
-          <span class="shrink-0 text-12px text-muted">搜索</span>
           <NInput
             v-model:value="keyword"
             class="w-full sm:w-260px"
             size="small"
             placeholder="标签名称或颜色"
             clearable
+            aria-label="搜索标签"
           >
             <template #prefix><SvgIcon icon="mdi:magnify" /></template>
           </NInput>
@@ -225,7 +225,6 @@ onMounted(() => {
             :row-key="rowKey"
             :scroll-x="scrollX"
             :pagination="false"
-            :theme-overrides="tableThemeOverrides"
             @update:sorter="handleSorter"
           >
             <template #empty>

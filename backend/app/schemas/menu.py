@@ -20,7 +20,7 @@ class MenuBase(BaseModel):
     visible: str = Field(default="0", pattern="^[01]$")
     status: str = Field(default="0", pattern="^[01]$")
     perms: str | None = Field(default=None, max_length=100)
-    icon: str | None = Field(default=None, max_length=100)
+    icon: str | None = Field(default=None, max_length=100, pattern=r"^[a-z0-9-]+:[a-z0-9-]+$")
     active_menu: str | None = Field(default=None, max_length=255)
     remark: str | None = Field(default=None, max_length=500)
 
@@ -44,7 +44,7 @@ class MenuUpdate(BaseModel):
     visible: str | None = Field(default=None, pattern="^[01]$")
     status: str | None = Field(default=None, pattern="^[01]$")
     perms: str | None = Field(default=None, max_length=100)
-    icon: str | None = Field(default=None, max_length=100)
+    icon: str | None = Field(default=None, max_length=100, pattern=r"^[a-z0-9-]+:[a-z0-9-]+$")
     active_menu: str | None = Field(default=None, max_length=255)
     remark: str | None = Field(default=None, max_length=500)
 

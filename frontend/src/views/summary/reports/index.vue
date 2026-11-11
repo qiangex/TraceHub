@@ -52,6 +52,7 @@ const { loading, startLoading, endLoading } = useLoading();
 const days = ref(7);
 const projectId = ref<number | null>(null);
 const report = ref<Api.Ai.WeeklyReport | null>(null);
+const loadError = ref(false);
 
 const startDate = computed(() =>
   dayjs()
@@ -66,6 +67,8 @@ const projectLabel = computed(
 );
 const reportModeLabel = computed(() => (report.value?.source === 'llm' ? '大模型润色' : '规则汇总'));
 const dataSourcesLabel = computed(() => {
+  if (!report.value) return '尚未生成';
+
   const sources = report.value?.sources?.length ? report.value.sources.join(' + ') : '台账';
 
   return `${reportModeLabel.value} · ${sources}`;
@@ -81,26 +84,26 @@ const stats = computed(() => [
   {
     key: 'created',
     label: '新增记录',
-    note: '本周期进入',
-    value: report.value?.stats.created ?? 0
+    note: report.value ? '本周期进入' : '生成后统计',
+    value: report.value?.stats.created ?? null
   },
   {
     key: 'completed',
     label: '完成记录',
-    note: '本周期关闭',
-    value: report.value?.stats.completed ?? 0
+    note: report.value ? '本周期关闭' : '生成后统计',
+    value: report.value?.stats.completed ?? null
   },
   {
     key: 'open',
     label: '未闭环',
-    note: '当前仍打开',
-    value: report.value?.stats.open ?? 0
+    note: report.value ? '当前仍打开' : '生成后统计',
+    value: report.value?.stats.open ?? null
   },
   {
     key: 'overdue',
     label: '超期项',
-    note: `占未闭环 ${overdueShare.value}%`,
-    value: report.value?.stats.overdue ?? 0
+    note: report.value ? `占未闭环 ${overdueShare.value}%` : '生成后统计',
+    value: report.value?.stats.overdue ?? null
   }
 ]);
 
@@ -125,14 +128,20 @@ const sectionViews = computed(() =>
 );
 
 function formatNumber(value?: number | null) {
-  return Number(value ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+  if (value == null) return '—';
+
+  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
 }
 
 async function load() {
   startLoading();
+  loadError.value = false;
   try {
     const { data, error } = await fetchWeeklyReport(days.value, projectId.value);
-    if (error) return;
+    if (error) {
+      loadError.value = true;
+      return;
+    }
 
     report.value = data ?? null;
   } finally {
@@ -153,6 +162,7 @@ async function copyReport() {
 
 watch([days, projectId], () => {
   report.value = null;
+  loadError.value = false;
 });
 
 onMounted(() => {
@@ -214,7 +224,6 @@ onMounted(() => {
 
         <div class="report-controlbar">
           <div class="report-control">
-            <span class="report-control__label">报告周期</span>
             <div class="report-ranges" role="tablist" aria-label="选择报告周期">
               <button
                 v-for="range in RANGES"
@@ -235,7 +244,6 @@ onMounted(() => {
           </div>
 
           <div class="report-control report-control--project">
-            <label class="report-control__label" for="report-project">项目范围</label>
             <NSelect
               id="report-project"
               v-model:value="projectId"
@@ -243,6 +251,7 @@ onMounted(() => {
               size="small"
               :options="metaStore.projectOptions"
               placeholder="全部项目"
+              aria-label="项目范围"
               :disabled="loading"
               clearable
             />
@@ -269,14 +278,21 @@ onMounted(() => {
               <MarkdownBlock :source="report.text" />
             </div>
             <div v-else class="report-empty">
-              <span>{{ loading ? '正在整理本期简报' : '本期简报尚未生成' }}</span>
+              <span>
+                {{ loading ? '正在整理本期简报' : loadError ? '本期简报生成失败' : '本期简报尚未生成' }}
+              </span>
               <p>
                 {{
                   loading
                     ? '正在汇总台账和工时，请稍候。'
-                    : '选择报告周期和项目范围后，点击“生成周报”开始汇总。'
+                    : loadError
+                      ? '没有拿到汇总数据，请检查后端服务后重试。'
+                      : '选择报告周期和项目范围后，点击“生成周报”开始汇总。'
                 }}
               </p>
+              <NButton v-if="loadError" class="mt-12px" size="small" secondary @click="load">
+                重新生成
+              </NButton>
             </div>
 
             <footer class="report-lead__note">

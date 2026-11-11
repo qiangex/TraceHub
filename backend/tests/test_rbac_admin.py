@@ -958,6 +958,23 @@ def test_menu_page_cannot_bind_a_directory_route(client, auth_headers):
     assert response.json()["detail"] == "页面菜单必须关联已注册页面"
 
 
+def test_menu_icon_must_use_iconify_name_format(client, auth_headers):
+    invalid = client.post(
+        "/api/v1/menus",
+        json={"menu_name": "图标格式错误", "menu_type": "M", "icon": "mdi menu", "status": "0"},
+        headers=auth_headers,
+    )
+    assert invalid.status_code == 422
+
+    valid = client.post(
+        "/api/v1/menus",
+        json={"menu_name": "离线图标菜单", "menu_type": "M", "icon": "mdi:menu", "status": "0"},
+        headers=auth_headers,
+    )
+    assert valid.status_code == 201, valid.text
+    assert valid.json()["icon"] == "mdi:menu"
+
+
 def test_system_management_routes_use_system_namespace(client, auth_headers):
     response = client.get("/api/v1/menus/routes", headers=auth_headers)
     assert response.status_code == 200

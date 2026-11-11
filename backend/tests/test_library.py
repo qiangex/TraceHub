@@ -222,6 +222,37 @@ def test_archived_project_cannot_accept_new_library_uploads(
     assert response.json()["detail"] == "项目不存在"
 
 
+def test_document_question_extracts_terms_from_natural_sentence(
+    client,
+    auth_headers,
+    project,
+):
+    """「找接口规范里的权限校验要求」应拆出有效检索词，而不是整句去匹配原文。"""
+    draft = _upload(
+        client,
+        auth_headers,
+        "# 接口规范\n\n## 权限校验\n\n接口调用失败时保留原始错误码。\n".encode(),
+        "接口规范.md",
+        project_id=project.id,
+        category="requirement",
+        content_type="text/markdown",
+    )
+    _draft(client, auth_headers, draft["id"])
+
+    ask = client.post(
+        "/api/v1/ai/ask",
+        json={"question": "找接口规范里的权限校验要求", "use_llm": False},
+        headers=auth_headers,
+    )
+
+    assert ask.status_code == 200, ask.text
+    body = ask.json()
+    assert body["document_total"] == 1
+    assert body["documents"][0]["document"]["title"] == "接口规范"
+    assert "具体片段见下方原文线索" in body["answer"]
+    assert "接口调用失败时保留原始错误码" not in body["answer"]
+
+
 def test_archived_project_cannot_accept_new_version_for_existing_document(
     client,
     auth_headers,
@@ -1195,6 +1226,55 @@ def test_semantic_search_drops_unrelated_nearest_vectors(
     assert ask.status_code == 200, ask.text
     assert ask.json()["document_total"] == 0
     assert ask.json()["documents"] == []
+
+
+def test_search_merges_duplicate_files_by_sha256(db_session, admin_user, project):
+    """同一文件被重复上传成两份资料时，只能作为一条证据返回。"""
+    shared_digest = "c" * 64
+    documents = []
+    for index in range(2):
+        document = LibraryDocument(
+            title=f"接口规范副本 {index + 1}",
+            project_id=project.id,
+            dept_id=admin_user.dept_id,
+            category="requirement",
+            status="active",
+            uploader_id=admin_user.id,
+        )
+        db_session.add(document)
+        db_session.flush()
+        version = LibraryVersion(
+            document_id=document.id,
+            version_no=1,
+            original_filename="接口规范.md",
+            storage_key=document_original_key(document.id, 1, ".md"),
+            extension=".md",
+            size=20,
+            sha256=shared_digest,
+            status="ready",
+            preview_status="ready",
+            ocr_status="not_needed",
+            index_status="lexical",
+        )
+        db_session.add(version)
+        db_session.flush()
+        db_session.add(
+            LibraryChunk(
+                version_id=version.id,
+                seq=0,
+                content="# 权限校验\n\n接口调用失败时保留原始错误码。",
+            )
+        )
+        document.current_version_id = version.id
+        documents.append(document)
+    db_session.commit()
+
+    hits = library_search.search_documents(db_session, "权限校验", limit=5)
+
+    assert len(hits) == 1
+    assert hits[0].document.id in {document.id for document in documents}
+    assert hits[0].duplicate_count == 1
+    assert hits[0].match_type == "keyword"
 
 
 def test_pdf_ocr_marks_only_low_text_pages(db_session, monkeypatch):

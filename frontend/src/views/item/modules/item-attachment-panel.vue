@@ -59,7 +59,7 @@ function sizeInKb(size: number) {
           <SvgIcon icon="mdi:paperclip" />
         </span>
         <div class="flex items-baseline gap-7px">
-          <h3 class="m-0 text-14px font-650 text-ink">附件</h3>
+          <h3 class="m-0 text-13px font-600 text-ink">附件</h3>
           <span class="text-11px tabular-nums text-muted">{{ attachments.length }} 个</span>
         </div>
       </div>
