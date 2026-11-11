@@ -87,14 +87,7 @@ onUnmounted(() => itemChangedBus.off(refresh));
         @retry="reload"
       />
       <template v-else>
-        <WorkbenchBrief
-          v-if="reminders"
-          :active-kind="activeKind"
-          :date="todayParts"
-          :summary="reminders.summary"
-          :scope-label="scopeLabel"
-          @select-kind="changeKind"
-        />
+        <WorkbenchBrief v-if="reminders" :date="todayParts" :summary="reminders.summary" :scope-label="scopeLabel" />
         <div v-else class="card p-20px"><NSkeleton height="76px" /></div>
       </template>
 

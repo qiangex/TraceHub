@@ -1,12 +1,11 @@
 import { h } from 'vue';
-import { NButton, NTag } from 'naive-ui';
+import { NButton, NTag, NTooltip } from 'naive-ui';
 import SvgIcon from '@/components/custom/svg-icon.vue';
 import { formatCostAmount, formatDateTime, formatLatencySeconds } from '@/utils/common';
 
 const PROVIDER_TYPE_LABELS: Record<Api.Ai.Provider['provider_type'], string> = {
   external: '外部模型',
-  local: '本地模型',
-  magpie: 'Magpie'
+  local: '本地模型'
 };
 
 const SCENE_LABELS: Record<string, string> = {
@@ -298,12 +297,26 @@ export function createCallLogColumns(actions: CallLogActions): NaiveUI.TableColu
       width: 90,
       align: 'center',
       titleAlign: 'center',
-      render: row =>
-        h(
+      render: row => {
+        const tag = h(
           NTag,
-          { size: 'small', bordered: false, type: row.success ? 'success' : 'error' },
+          {
+            size: 'small',
+            bordered: false,
+            class: row.success ? '' : 'cursor-help',
+            type: row.success ? 'success' : 'error'
+          },
           { default: () => (row.success ? '成功' : '失败') }
-        )
+        );
+
+        if (row.success || !row.error_message) return tag;
+
+        return h(
+          NTooltip,
+          { placement: 'top', style: { maxWidth: '360px' } },
+          { trigger: () => tag, default: () => row.error_message }
+        );
+      }
     },
     {
       title: '耗时',

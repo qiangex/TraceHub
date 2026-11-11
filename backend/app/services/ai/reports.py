@@ -1,7 +1,7 @@
 """摘要与周期报表生成。"""
 
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
@@ -17,7 +17,7 @@ SUMMARY_SYSTEM_PROMPT = """你是项目台账助手。
 用不超过 150 字总结这条记录的当前结论、待办事项和风险，直接给结论，不要客套。"""
 
 REPORT_SYSTEM_PROMPT = """你是项目台账助手。
-基于给定数据写一份简短周报：先给一段总体结论，再分"本周进展""工时投入""需要关注"三部分，
+基于给定数据写一份简短周报：先给一段总体结论，再分"本期进展""工时投入""需要关注"三部分，
 突出超期项和风险。只使用给定数据，不要编造。"""
 
 
@@ -90,6 +90,44 @@ def _describe(items: list[Item], limit: int = 20) -> list[str]:
     ]
 
 
+def _fallback_report_text(
+    *,
+    days: int,
+    created: int,
+    completed: int,
+    open_items: int,
+    overdue: int,
+    worklog_days: float,
+) -> str:
+    """没有模型时也生成可直接发送的三段式周报正文。"""
+    if overdue:
+        attention = (
+            f"当前有 {overdue} 条记录超期，占未闭环记录 {round(overdue / open_items * 100)}%，请优先跟进。"
+        )
+    elif open_items:
+        attention = f"当前没有超期记录；{open_items} 条未闭环记录仍在推进。"
+    else:
+        attention = "当前没有超期或未闭环记录。"
+
+    average_worklog = (Decimal(str(worklog_days)) / Decimal(days)).quantize(
+        Decimal("0.1"), rounding=ROUND_HALF_UP
+    )
+
+    return "\n".join(
+        [
+            "### 本期进展",
+            f"- 近 {days} 天新增 {created} 条记录，完成 {completed} 条记录。",
+            f"- 当前仍有 {open_items} 条记录未闭环。",
+            "",
+            "### 工时投入",
+            f"- 本周期报工 {worklog_days:g} 人天，日均 {average_worklog} 人天。",
+            "",
+            "### 需要关注",
+            f"- {attention}",
+        ]
+    )
+
+
 def weekly_report(
     db: Session,
     days: int = 7,
@@ -151,10 +189,13 @@ def weekly_report(
         "overdue": len(overdue),
         "worklog_days": worklog_days,
     }
-    fallback_text = (
-        f"近 {days} 天：新增 {len(created)} 条，完成 {len(completed)} 条，"
-        f"当前未闭环 {len(open_items)} 条，其中超期 {len(overdue)} 条；"
-        f"报工 {worklog_days:g} 人天。"
+    fallback_text = _fallback_report_text(
+        days=days,
+        created=len(created),
+        completed=len(completed),
+        open_items=len(open_items),
+        overdue=len(overdue),
+        worklog_days=worklog_days,
     )
     sources = ["台账"]
     if worklog_days:

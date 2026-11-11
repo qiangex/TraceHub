@@ -25,6 +25,7 @@ test('分类查询覆盖前 50 条之外的提醒，分页后打开抽屉保留�
   await appPage.goto('/inbox');
   const queue = appPage.locator('#workbench-queue');
   await expect(queue).toContainText('展示 1–20 / 共 52 条');
+  queries.length = 0;
   await queue.getByRole('button', { name: '今日到期', exact: true }).click();
   await expect(queue).toContainText('行动记录 52');
   await expect(queue).toContainText('展示 1–1 / 共 1 条');
@@ -38,7 +39,7 @@ test('分类查询覆盖前 50 条之外的提醒，分页后打开抽屉保留�
   await appPage.keyboard.press('Escape');
   await expect(appPage.locator('.record-drawer')).toBeHidden();
   await expect(queue).toContainText('展示 21–40 / 共 52 条');
-  expect(queries).toHaveLength(4);
+  expect(queries).toHaveLength(3);
 });
 
 test('空态明确提醒口径，个人范围传递到台账，桌面无横向溢出', async ({ appPage }) => {
@@ -79,7 +80,7 @@ test('范围切换失败时不展示旧范围数据，重试恢复', async ({ ap
   });
   await appPage.goto('/inbox');
   await expect(appPage.locator('#workbench-queue')).toContainText('个人范围记录');
-  await appPage.getByRole('radio', { name: '全部可见', exact: true }).check();
+  await appPage.getByText('全部可见', { exact: true }).click();
   await expect(appPage.getByRole('heading', { name: '今日行动加载失败' })).toBeVisible();
   await expect(appPage.getByText('个人范围记录', { exact: true })).toHaveCount(0);
   failAll = false;
@@ -120,9 +121,9 @@ test('快速切换范围后，较晚返回的旧请求不能覆盖当前范围',
   });
   await appPage.goto('/inbox');
   await expect(appPage.locator('#workbench-queue')).toContainText('当前个人记录');
-  await appPage.getByRole('radio', { name: '全部可见', exact: true }).check();
+  await appPage.getByText('全部可见', { exact: true }).click();
   await started;
-  await appPage.getByRole('radio', { name: '我负责的', exact: true }).check();
+  await appPage.getByText('我负责的', { exact: true }).click();
   await expect(appPage.locator('#workbench-queue')).toContainText('当前个人记录');
   const response = appPage.waitForResponse(url => url.url().includes('scope=all'));
   releaseAll();

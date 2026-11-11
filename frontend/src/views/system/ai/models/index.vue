@@ -47,10 +47,18 @@ const { columns, data, loading, getData } = useNaiveTable<
 const defaultProvider = computed(() => data.value.find(provider => provider.role === 'default') ?? null);
 const fallbackProvider = computed(() => data.value.find(provider => provider.role === 'fallback') ?? null);
 const activeCount = computed(() => data.value.filter(provider => provider.is_active).length);
+const defaultHint = computed(() => providerHint(defaultProvider.value, '默认为'));
+const fallbackHint = computed(() => providerHint(fallbackProvider.value, '备用为'));
 
 const scrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
 );
+
+function providerHint(provider: Api.Ai.Provider | null, prefix: string) {
+  if (!provider) return `${prefix} -`;
+
+  return `${prefix} ${provider.current_model || '未选择模型'}${provider.is_active ? '' : ' · 服务已停用'}`;
+}
 
 async function refresh() {
   refreshing.value = true;
@@ -117,7 +125,7 @@ onMounted(refresh);
           </span>
           <div class="min-w-0">
             <strong class="block truncate text-13px font-600 text-ink">{{ defaultProvider?.name ?? '未设置' }}</strong>
-            <span class="block truncate text-11px text-muted">默认为 {{ defaultProvider?.current_model || '-' }}</span>
+            <span class="block truncate text-11px text-muted">{{ defaultHint }}</span>
           </div>
         </div>
         <div class="flex min-w-0 items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
@@ -126,7 +134,7 @@ onMounted(refresh);
           </span>
           <div class="min-w-0">
             <strong class="block truncate text-13px font-600 text-ink">{{ fallbackProvider?.name ?? '未设置' }}</strong>
-            <span class="block truncate text-11px text-muted">备用为 {{ fallbackProvider?.current_model || '-' }}</span>
+            <span class="block truncate text-11px text-muted">{{ fallbackHint }}</span>
           </div>
         </div>
       </div>
@@ -164,6 +172,9 @@ onMounted(refresh);
               <div class="flex flex-col items-center gap-10px py-24px">
                 <SvgIcon icon="mdi:head-cog-outline" class="text-28px text-muted" />
                 <p class="m-0 text-13px text-muted">还没有模型配置</p>
+                <p class="m-0 max-w-340px text-center text-11px leading-5 text-muted">
+                  先新增模型服务并设置默认模型；备用模型用于调用失败时自动降级。
+                </p>
                 <NButton v-if="canAdd" size="small" type="primary" @click="openCreate">新增配置</NButton>
               </div>
             </template>

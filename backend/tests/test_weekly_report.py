@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from app import weekly_report as cli
 from app.models import Item
 from app.models.enums import ItemStatus
-from app.services.ai.reports import render_markdown
+from app.services.ai.reports import _fallback_report_text, render_markdown
 
 
 def _factory(engine):
@@ -24,6 +24,18 @@ def test_render_markdown_lists_every_section():
     assert text.startswith("近 7 天：新增 0 条。")
     assert "## 新增\n- 无" in text
     assert "## 已完成\n- [TH-1] 修好了" in text
+
+
+def test_fallback_report_rounds_average_worklog():
+    text = _fallback_report_text(
+        days=14,
+        created=0,
+        completed=0,
+        open_items=1,
+        overdue=0,
+        worklog_days=3.5,
+    )
+    assert "日均 0.3 人天" in text
 
 
 def test_cli_prints_markdown(engine, admin_user, monkeypatch, capsys):

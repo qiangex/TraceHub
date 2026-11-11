@@ -174,7 +174,7 @@
 .report-issue__label {
   color: var(--report-masthead-muted);
   font-family: 'Avenir Next Condensed', 'DIN Condensed', 'Bahnschrift', sans-serif;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.18em;
 }
@@ -192,7 +192,7 @@
 .report-issue > span:last-child {
   margin-top: 7px;
   color: var(--report-masthead-muted);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.08em;
 }
 
@@ -306,14 +306,14 @@
 
 .report-stat__copy strong {
   color: var(--report-masthead-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
 }
 
 .report-stat__copy span {
   color: var(--report-masthead-muted);
-  font-size: 9px;
+  font-size: 10px;
   white-space: nowrap;
 }
 
@@ -386,7 +386,7 @@
 }
 
 .report-range span {
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .report-range--active,
@@ -402,7 +402,7 @@
 
 .report-range-hint {
   color: var(--report-muted);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -422,7 +422,7 @@
   gap: 6px;
   margin-left: auto;
   color: var(--report-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .report-source svg {
@@ -464,7 +464,7 @@
   border-radius: 50%;
   color: var(--report-accent);
   font-family: 'DIN Alternate', 'Avenir Next Condensed', 'Bahnschrift', sans-serif;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 650;
 }
 
@@ -482,7 +482,7 @@
 .report-ledger__heading p {
   margin: 3px 0 0;
   color: var(--report-muted);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 
@@ -580,7 +580,7 @@
   flex: 0 0 auto;
   color: var(--report-accent);
   font-family: 'Avenir Next Condensed', 'DIN Condensed', 'Bahnschrift', sans-serif;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 650;
   letter-spacing: 0.16em;
 }
@@ -588,7 +588,7 @@
 .report-lead__note p {
   margin: 0;
   color: var(--report-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.6;
 }
 
@@ -626,7 +626,7 @@
 
 .report-pulse__total > span {
   color: var(--report-muted);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.06em;
 }
 
@@ -655,7 +655,7 @@
 .report-pulse__total p {
   margin: 7px 0 0;
   color: var(--report-ink-soft);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.55;
 }
 
@@ -682,7 +682,7 @@
 
 .report-pulse__facts dt {
   color: var(--report-muted);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .report-pulse__facts dd {
@@ -698,7 +698,7 @@
 .report-pulse__facts dd small {
   color: var(--report-muted);
   font-family: inherit;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 400;
 }
 
@@ -738,13 +738,13 @@
   margin-left: auto;
   color: var(--report-muted);
   font-family: 'DIN Alternate', 'Avenir Next Condensed', 'Bahnschrift', sans-serif;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
 }
 
 .report-ledger__grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
   margin-top: 20px;
   border-top: 1px solid var(--report-line-strong);
   border-left: 1px solid var(--report-line);
@@ -773,7 +773,7 @@
 .report-ledger__index {
   color: var(--report-muted);
   font-family: 'DIN Alternate', 'Avenir Next Condensed', 'Bahnschrift', sans-serif;
-  font-size: 9px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -806,7 +806,7 @@
 .report-ledger__section header p {
   margin: 2px 0 0;
   color: var(--report-muted);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .report-ledger__section > header > strong {
@@ -854,14 +854,14 @@
   padding-top: 2px;
   color: var(--report-line-strong);
   font-family: 'DIN Alternate', 'Avenir Next Condensed', 'Bahnschrift', sans-serif;
-  font-size: 8px;
+  font-size: 9px;
   font-variant-numeric: tabular-nums;
 }
 
 .report-ledger__section li > p {
   margin: 0;
   color: var(--report-ink-soft);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -869,7 +869,7 @@
 .report-ledger__empty {
   margin: 38px 0 0;
   color: var(--report-muted);
-  font-size: 10px;
+  font-size: 11px;
   text-align: center;
 }
 
@@ -879,7 +879,7 @@
   gap: 4px;
   margin-top: 12px;
   color: var(--report-accent);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 550;
   text-decoration: none;
 }
@@ -899,7 +899,7 @@
   background: var(--report-paper-deep);
   color: var(--report-muted);
   font-family: 'Avenir Next Condensed', 'DIN Condensed', 'Bahnschrift', sans-serif;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 550;
   letter-spacing: 0.12em;
 }
@@ -935,9 +935,6 @@
     margin-top: 18px;
   }
 
-  .report-ledger__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 899px) {

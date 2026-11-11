@@ -40,9 +40,27 @@ const successOptions = [
   { label: '成功', value: 'success' },
   { label: '失败', value: 'failure' }
 ];
+const callsLabel = computed(() => (summary.value ? String(summary.value.calls) : '—'));
+const successRateLabel = computed(() =>
+  summary.value?.calls ? `${summary.value.success_rate}%` : '—'
+);
+const tokenTotalLabel = computed(() =>
+  summary.value ? summary.value.total_tokens.toLocaleString('zh-CN') : '—'
+);
+const avgLatencyLabel = computed(() =>
+  summary.value?.calls ? formatLatencySeconds(summary.value.avg_latency_ms) : '—'
+);
+const failureLabel = computed(() =>
+  summary.value ? `${summary.value.failures} / ${summary.value.fallback_switches}` : '— / —'
+);
 const canReset = computed(
   () => filters.provider_id != null || filters.model != null || filters.success !== 'all' || dateRange.value != null
 );
+const emptyDescription = computed(() => {
+  if (canReset.value) return '没有匹配的调用记录，试试调整日期、服务或结果范围。';
+  if (!options.value.providers.length) return '先在模型配置中添加并启用模型服务，业务调用会在这里留下记录。';
+  return '模型调用产生后，这里会记录耗时、Token 和失败原因。';
+});
 const queryKey = computed(() =>
   JSON.stringify({
     provider_id: filters.provider_id,
@@ -112,7 +130,11 @@ function buildQuery(includePaging = true): Api.Ai.CallLogFilters {
 
 async function loadSummary() {
   const sequence = ++summaryRequestSequence;
-  const { data: summaryData } = await fetchAiCallLogSummary(buildQuery(false));
+  const { data: summaryData } = await fetchAiCallLogSummary({
+    ...buildQuery(false),
+    // 成功率是结果筛选的依据，不随“成功/失败”筛选一起收敛，否则会恒为 0% 或 100%。
+    success: null
+  });
 
   if (sequence !== summaryRequestSequence) return;
 
@@ -163,8 +185,8 @@ onMounted(async () => {
             <SvgIcon icon="mdi:counter" />
           </span>
           <div class="min-w-0">
-            <strong class="block text-20px font-650 tabular-nums text-ink">{{ summary?.calls ?? 0 }}</strong>
-            <span class="block text-11px text-muted">调用次数</span>
+            <strong class="block text-20px font-650 tabular-nums text-ink">{{ callsLabel }}</strong>
+            <span class="block text-11px text-muted">业务调用次数</span>
           </div>
         </div>
         <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
@@ -172,7 +194,7 @@ onMounted(async () => {
             <SvgIcon icon="mdi:check-decagram-outline" />
           </span>
           <div class="min-w-0">
-            <strong class="block text-20px font-650 tabular-nums text-ok">{{ summary?.success_rate ?? 0 }}%</strong>
+            <strong class="block text-20px font-650 tabular-nums text-ok">{{ successRateLabel }}</strong>
             <span class="block text-11px text-muted">成功率</span>
           </div>
         </div>
@@ -182,7 +204,7 @@ onMounted(async () => {
           </span>
           <div class="min-w-0">
             <strong class="block text-20px font-650 tabular-nums text-ink">
-              {{ (summary?.total_tokens ?? 0).toLocaleString('zh-CN') }}
+              {{ tokenTotalLabel }}
             </strong>
             <span class="block text-11px text-muted">Token 总量</span>
           </div>
@@ -192,9 +214,7 @@ onMounted(async () => {
             <SvgIcon icon="mdi:timer-outline" />
           </span>
           <div class="min-w-0">
-            <strong class="block text-20px font-650 tabular-nums text-ink">
-              {{ formatLatencySeconds(summary?.avg_latency_ms) }}
-            </strong>
+            <strong class="block text-20px font-650 tabular-nums text-ink">{{ avgLatencyLabel }}</strong>
             <span class="block text-11px text-muted">平均耗时</span>
           </div>
         </div>
@@ -203,9 +223,7 @@ onMounted(async () => {
             <SvgIcon icon="mdi:alert-circle-outline" />
           </span>
           <div class="min-w-0">
-            <strong class="block text-20px font-650 tabular-nums text-ink">
-              {{ summary?.failures ?? 0 }} / {{ summary?.fallback_switches ?? 0 }}
-            </strong>
+            <strong class="block text-20px font-650 tabular-nums text-ink">{{ failureLabel }}</strong>
             <span class="block text-11px text-muted">失败 / 备用切换</span>
           </div>
         </div>
@@ -272,8 +290,8 @@ onMounted(async () => {
             :pagination="false"
           >
             <template #empty>
-              <p class="m-0 py-16px text-center text-12px text-muted">
-                {{ canReset ? '没有匹配的调用记录' : '还没有模型调用' }}
+              <p class="m-0 max-w-360px py-16px text-center text-12px leading-6 text-muted">
+                {{ emptyDescription }}
               </p>
             </template>
           </NDataTable>

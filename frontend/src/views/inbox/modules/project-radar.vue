@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { OPEN_STATUSES } from '@/constants/business';
-import { attentionProjects, completionPercent, openCount } from './workbench-meta';
+import { STALE_DAYS, attentionProjects, completionPercent, openCount } from './workbench-meta';
 
 defineOptions({
   name: 'ProjectRadar'
@@ -96,7 +96,7 @@ function ledgerLink(summary: Api.Project.Summary) {
       <span><SvgIcon icon="mdi:shield-check-outline" /></span>
       <div>
         <strong>没有风险项目</strong>
-        <p>当前项目没有超期或长期停滞的记录。</p>
+        <p>当前项目没有超期或 {{ STALE_DAYS }} 天未更新的记录。</p>
       </div>
     </div>
   </section>

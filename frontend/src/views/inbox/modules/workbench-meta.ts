@@ -2,6 +2,9 @@
 
 export type QueueKind = 'all' | Api.Reminder.Kind;
 
+/** 与后端 reminder_service.STALE_DAYS_DEFAULT 保持一致。 */
+export const STALE_DAYS = 14;
+
 export interface QueueFilter {
   key: QueueKind;
   label: string;
@@ -13,7 +16,7 @@ export const QUEUE_FILTERS: QueueFilter[] = [
   { key: 'overdue', label: '超期', icon: 'mdi:alert-circle-outline' },
   { key: 'due_today', label: '今日到期', icon: 'mdi:calendar-today-outline' },
   { key: 'due_soon', label: '未来 3 天', icon: 'mdi:calendar-arrow-right' },
-  { key: 'stale', label: '停滞', icon: 'mdi:clock-alert-outline' }
+  { key: 'stale', label: '14 天未更新', icon: 'mdi:clock-alert-outline' }
 ];
 
 export const KIND_META: Record<Api.Reminder.Kind, { label: string; icon: string }> = {

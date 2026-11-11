@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { QUEUE_FILTERS } from './workbench-meta';
-import type { QueueFilter, QueueKind } from './workbench-meta';
+import { QUEUE_FILTERS, STALE_DAYS } from './workbench-meta';
+import type { QueueFilter } from './workbench-meta';
 
 defineOptions({
   name: 'WorkbenchBrief'
@@ -15,11 +15,6 @@ const props = defineProps<{
     day: string;
     weekday: string;
   };
-  activeKind: QueueKind;
-}>();
-
-const emit = defineEmits<{
-  selectKind: [kind: Api.Reminder.Kind];
 }>();
 
 const signals = computed(() =>
@@ -30,7 +25,7 @@ const headline = computed(() =>
 );
 const description = computed(() =>
   props.summary.total
-    ? '优先处理超期与今日到期，再查看未来 3 天到期和长期停滞事项。'
+    ? `优先处理超期与今日到期，再查看未来 3 天到期和 ${STALE_DAYS} 天未更新事项。`
     : '提醒不等于全部待办，可以继续推进未闭环记录。'
 );
 
@@ -58,22 +53,13 @@ function countOf(kind: Api.Reminder.Kind): number {
     </div>
 
     <div v-if="summary.total" class="daily-brief__signals" aria-label="今日关注统计">
-      <button
-        v-for="signal in signals"
-        :key="signal.key"
-        type="button"
-        :aria-pressed="activeKind === signal.key"
-        :class="{ 'is-active': activeKind === signal.key }"
-        :data-kind="signal.key"
-        :disabled="countOf(signal.key) === 0"
-        @click="emit('selectKind', signal.key)"
-      >
+      <div v-for="signal in signals" :key="signal.key" class="daily-brief__signal" :data-kind="signal.key">
         <span>
           <i />
           {{ signal.label }}
         </span>
         <strong>{{ countOf(signal.key) }}</strong>
-      </button>
+      </div>
     </div>
   </section>
 </template>
@@ -216,7 +202,7 @@ function countOf(kind: Api.Reminder.Kind): number {
   gap: 8px;
 }
 
-.daily-brief__signals button {
+.daily-brief__signal {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -228,31 +214,6 @@ function countOf(kind: Api.Reminder.Kind): number {
   color: var(--th-wb-muted);
   background: color-mix(in srgb, var(--th-panel) 58%, transparent);
   text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease,
-    box-shadow 0.16s ease;
-}
-
-.daily-brief__signals button:hover,
-.daily-brief__signals button.is-active {
-  border-color: color-mix(in srgb, rgb(var(--primary-color)) 30%, var(--th-wb-accent-line));
-  background: color-mix(in srgb, rgb(var(--primary-color)) 6%, var(--th-panel));
-}
-
-.daily-brief__signals button:disabled {
-  cursor: default;
-  opacity: 0.72;
-}
-
-.daily-brief__signals button:disabled:hover {
-  border-color: var(--th-wb-accent-line);
-  background: color-mix(in srgb, var(--th-panel) 58%, transparent);
-}
-
-.daily-brief__signals button.is-active {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, rgb(var(--primary-color)) 12%, transparent);
 }
 
 .daily-brief__signals span {
@@ -274,15 +235,15 @@ function countOf(kind: Api.Reminder.Kind): number {
   background: var(--th-wb-muted);
 }
 
-.daily-brief__signals button[data-kind='overdue'] i {
+.daily-brief__signal[data-kind='overdue'] i {
   background: var(--th-danger);
 }
 
-.daily-brief__signals button[data-kind='due_today'] i {
+.daily-brief__signal[data-kind='due_today'] i {
   background: var(--th-warn);
 }
 
-.daily-brief__signals button[data-kind='due_soon'] i {
+.daily-brief__signal[data-kind='due_soon'] i {
   background: rgb(var(--primary-color));
 }
 

@@ -139,6 +139,7 @@ async function load() {
   try {
     const { data, error } = await fetchWeeklyReport(days.value, projectId.value);
     if (error) {
+      report.value = null;
       loadError.value = true;
       return;
     }

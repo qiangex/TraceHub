@@ -49,14 +49,12 @@ const canPullModels = computed(
 
 const typeOptions = [
   { label: '外部模型', value: 'external' },
-  { label: '本地模型', value: 'local' },
-  { label: 'Magpie', value: 'magpie' }
+  { label: '本地 / 内网模型', value: 'local' }
 ];
 
 const templates = [
   { label: 'Ollama', value: 'http://127.0.0.1:11434/v1' },
-  { label: 'vLLM', value: 'http://127.0.0.1:8000/v1' },
-  { label: 'Magpie', value: 'http://127.0.0.1:3425/v1' }
+  { label: 'vLLM', value: 'http://127.0.0.1:8000/v1' }
 ];
 
 const modelOptions = computed(() => availableModels.value.map(model => ({ label: model, value: model })));

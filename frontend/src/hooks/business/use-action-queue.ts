@@ -1,12 +1,12 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useLoading } from '@sa/hooks';
-import { fetchReminders } from '@/service/api';
+import { REMINDER_PAGE_SIZE, fetchReminders } from '@/service/api';
 
 export function useActionQueue() {
   const scope = ref<Api.Reminder.Scope>('mine');
   const activeKind = ref<'all' | Api.Reminder.Kind>('all');
   const page = ref(1);
-  const pageSize = 20;
+  const pageSize = REMINDER_PAGE_SIZE;
   const reminders = ref<Api.Reminder.List | null>(null);
   const failed = ref(false);
   const { loading, startLoading, endLoading } = useLoading();

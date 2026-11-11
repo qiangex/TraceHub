@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { OPEN_STATUSES } from '@/constants/business';
 import { LedgerView } from '@/enum';
 import ActionQueueItem from './action-queue-item.vue';
-import { QUEUE_FILTERS } from './workbench-meta';
+import { QUEUE_FILTERS, STALE_DAYS } from './workbench-meta';
 import type { QueueKind } from './workbench-meta';
 
 defineOptions({
@@ -27,7 +27,7 @@ const emit = defineEmits<{
 }>();
 
 const queueHint = computed(() => {
-  if (!props.total) return '只提醒超期、到期与长期停滞事项';
+  if (!props.total) return `只提醒超期、到期与 ${STALE_DAYS} 天未更新事项`;
   const start = (page.value - 1) * props.pageSize + 1;
   return `展示 ${start}–${start + props.items.length - 1} / 共 ${props.total} 条 · 按风险排序`;
 });
@@ -35,7 +35,7 @@ const emptyTitle = computed(() => (props.summary.total ? '这个分类下暂时�
 const emptyHint = computed(() =>
   props.summary.total
     ? '换个分类看看，或打开台账自行检索。'
-    : '没有超期、今日到期、未来 3 天到期或长期停滞的事项，仍可查看正在推进的记录。'
+    : `没有超期、今日到期、未来 3 天到期或 ${STALE_DAYS} 天未更新的事项，仍可查看正在推进的记录。`
 );
 const allRecordsLink = computed(() => ({
   name: 'records_ledger',
@@ -54,7 +54,7 @@ const ledgerLabel = computed(() => (props.scope === 'mine' ? '查看我的未闭
           <p>{{ queueHint }}</p>
         </div>
       </div>
-      <RouterLink class="action-queue__ledger" :to="allRecordsLink">
+      <RouterLink v-if="summary.total" class="action-queue__ledger" :to="allRecordsLink">
         {{ ledgerLabel }}
         <SvgIcon icon="mdi:arrow-top-right" />
       </RouterLink>

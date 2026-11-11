@@ -11,7 +11,7 @@ from app.db.base import Base, TimestampMixin
 
 
 class AiProvider(Base, TimestampMixin):
-    """一个外部、本地或 Magpie 管理的 OpenAI 兼容服务。"""
+    """一个外部或本地的 OpenAI 兼容模型服务。"""
 
     __tablename__ = "ai_providers"
     __table_args__ = (

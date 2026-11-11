@@ -61,7 +61,7 @@ declare namespace Api {
     interface Provider {
       id: number;
       name: string;
-      provider_type: 'external' | 'local' | 'magpie';
+      provider_type: 'external' | 'local';
       base_url: string;
       has_api_key: boolean;
       api_key_masked?: string | null;
@@ -77,7 +77,7 @@ declare namespace Api {
 
     interface ProviderPayload {
       name: string;
-      provider_type: 'external' | 'local' | 'magpie';
+      provider_type: 'external' | 'local';
       base_url: string;
       api_key?: string | null;
       clear_api_key?: boolean;

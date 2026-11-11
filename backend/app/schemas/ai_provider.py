@@ -7,14 +7,14 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-ProviderType = Literal["external", "local", "magpie"]
+ProviderType = Literal["external", "local"]
 ProviderRole = Literal["default", "fallback"]
 CallType = Literal["business", "test", "model_refresh"]
 
 
 class ProviderCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128, description="配置名称")
-    provider_type: ProviderType = Field(default="external", description="外部、本地或 Magpie")
+    provider_type: ProviderType = Field(default="external", description="外部或本地模型服务")
     base_url: str = Field(min_length=1, max_length=512, description="OpenAI 兼容接口基础地址")
     api_key: str | None = Field(default=None, max_length=4096, repr=False, description="访问密钥，可留空")
     current_model: str | None = Field(default=None, max_length=200, description="当前使用的模型")

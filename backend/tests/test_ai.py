@@ -136,4 +136,6 @@ def test_weekly_report_counts(client, auth_headers):
     report = client.get("/api/v1/ai/weekly-report?days=7", headers=auth_headers).json()
     assert report["stats"]["created"] == 1
     assert report["source"] == "fallback"
-    assert report["text"]
+    assert "### 本期进展" in report["text"]
+    assert "### 工时投入" in report["text"]
+    assert "### 需要关注" in report["text"]
