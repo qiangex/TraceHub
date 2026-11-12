@@ -48,9 +48,10 @@ function filterAuthRouteByMenuAccess(route: ElegantConstRoute, menuKeySet: Set<s
  */
 export function applyMenuRouteMeta(
   routes: ElegantConstRoute[],
-  menuRoutes: Api.Auth.MenuRouteMeta[]
+  menuRoutes: Api.Auth.MenuRouteMeta[] = []
 ): ElegantConstRoute[] {
-  const menuMap = new Map(menuRoutes.map(menu => [menu.route_key, menu]));
+  const effectiveMenuRoutes = menuRoutes ?? [];
+  const menuMap = new Map(effectiveMenuRoutes.map(menu => [menu.route_key, menu]));
 
   return routes.map<ElegantConstRoute>(route => {
     const menu = menuMap.get(route.name);
@@ -92,7 +93,7 @@ export function applyMenuRouteMeta(
       return {
         ...route,
         meta,
-        children: applyMenuRouteMeta(route.children, menuRoutes)
+        children: applyMenuRouteMeta(route.children, effectiveMenuRoutes)
       };
     }
 

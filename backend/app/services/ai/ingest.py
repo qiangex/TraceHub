@@ -8,19 +8,20 @@ from sqlalchemy.orm import Session
 
 from app.core.data_scope import DataScope, apply_project_scope, can_access_user
 from app.models import Item, Project, Tag, User
-from app.schemas.ai import ParseResultOut, SimilarHit
-from app.schemas.item import ItemBrief, ItemCreate
-from app.services import item_service, tag_service
-from app.services.ai.parser import ParseResult, build_draft
-from app.services.ai.reports import summarize_item, weekly_report
-from app.services.search_service import similar_items
+from app.schemas.ai.ingest import AiParseResultOut, AiSimilarHit
+from app.schemas.ledger.item import ItemBrief, ItemCreate
+from app.services.ai.parser import ParseResult, build_item_draft
+from app.services.ai.reports import build_weekly_report, summarize_item
+from app.services.ledger import item as item_service
+from app.services.ledger import tag as tag_service
+from app.services.ledger.similarity import similar_items
 
 __all__ = [
     "build_context",
     "ingest_text",
-    "parse_to_draft",
+    "parse_item_draft",
     "summarize_item",
-    "weekly_report",
+    "build_weekly_report",
 ]
 
 
@@ -73,7 +74,7 @@ def _resolve_user(db: Session, name: str | None, data_scope: DataScope | None) -
     return user if user and can_access_user(user, data_scope) else None
 
 
-def parse_to_draft(
+def parse_item_draft(
     db: Session,
     text: str,
     *,
@@ -82,10 +83,10 @@ def parse_to_draft(
     with_similar: bool = True,
     data_scope: DataScope | None = None,
     user_id: int | None = None,
-) -> ParseResultOut:
+) -> AiParseResultOut:
     """解析文本为草稿，并把名称解析成 ID，附带可能的重复项。"""
     context = build_context(db, project_id, data_scope)
-    result: ParseResult = build_draft(
+    result: ParseResult = build_item_draft(
         text,
         context,
         use_llm=use_llm,
@@ -111,7 +112,7 @@ def parse_to_draft(
         if tag:
             tags.append(tag)
 
-    similar: list[SimilarHit] = []
+    similar: list[AiSimilarHit] = []
     if with_similar:
         hits = similar_items(
             db,
@@ -121,9 +122,12 @@ def parse_to_draft(
             threshold=0.5,
             data_scope=data_scope,
         )
-        similar = [SimilarHit(item=ItemBrief.model_validate(hit["item"]), score=hit["score"]) for hit in hits]
+        similar = [
+            AiSimilarHit(item=ItemBrief.model_validate(hit["item"]), score=hit["score"])
+            for hit in hits
+        ]
 
-    return ParseResultOut(
+    return AiParseResultOut(
         type=result.type,
         title=result.title,
         description=result.description,
@@ -153,9 +157,9 @@ def ingest_text(
     source: str | None = None,
     auto_create: bool = True,
     data_scope: DataScope | None = None,
-) -> tuple[ParseResultOut, Item | None]:
+) -> tuple[AiParseResultOut, Item | None]:
     """解析文本并（可选）直接落库。返回草稿与创建出的记录。"""
-    draft = parse_to_draft(
+    draft = parse_item_draft(
         db,
         text,
         project_id=project_id,

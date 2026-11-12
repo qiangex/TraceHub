@@ -22,15 +22,16 @@ declare module "@elegant-router/types" {
     "500": "/500";
     "iframe-page": "/iframe-page/:url";
     "inbox": "/inbox";
-    "item": "/item/:id";
-    "library": "/library/:id";
+    "ledger": "/ledger";
+    "ledger_board": "/ledger/board";
+    "ledger_item": "/ledger/items/:id";
+    "ledger_items": "/ledger/items";
+    "ledger_projects": "/ledger/projects";
+    "library": "/library";
+    "library_document": "/library/documents/:id";
+    "library_documents": "/library/documents";
+    "library_imports": "/library/imports";
     "login": "/login/:module(pwd-login)?";
-    "records": "/records";
-    "records_board": "/records/board";
-    "records_imports": "/records/imports";
-    "records_ledger": "/records/ledger";
-    "records_library": "/records/library";
-    "records_projects": "/records/projects";
     "search": "/search";
     "summary": "/summary";
     "summary_reports": "/summary/reports";
@@ -80,10 +81,9 @@ declare module "@elegant-router/types" {
     | "500"
     | "iframe-page"
     | "inbox"
-    | "item"
+    | "ledger"
     | "library"
     | "login"
-    | "records"
     | "search"
     | "summary"
     | "sys"
@@ -109,13 +109,13 @@ declare module "@elegant-router/types" {
     | "iframe-page"
     | "login"
     | "inbox"
-    | "item"
-    | "library"
-    | "records_board"
-    | "records_imports"
-    | "records_ledger"
-    | "records_library"
-    | "records_projects"
+    | "ledger_board"
+    | "ledger_item"
+    | "ledger_items"
+    | "ledger_projects"
+    | "library_document"
+    | "library_documents"
+    | "library_imports"
     | "search"
     | "summary_reports"
     | "summary_worklogs"

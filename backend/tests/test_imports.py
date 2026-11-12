@@ -11,9 +11,11 @@ from app.core import library_policy
 from app.core.config import settings
 from app.db.base import utcnow
 from app.models import Item, LibraryDocument, LibraryImportItem, LibraryImportTask, LibraryJob
-from app.services import library_embeddings, library_jobs, library_service
+from app.services.library import document_import as document_import_service
+from app.services.library import embeddings as library_embeddings
+from app.services.library import jobs as library_jobs
 
-IMPORTS_API = "/api/v1/imports"
+IMPORTS_API = "/api/v1/library/import-tasks"
 UPLOADS_API = "/api/v1/library/uploads"
 DOCUMENTS_API = "/api/v1/library/documents"
 
@@ -22,7 +24,7 @@ DOCUMENTS_API = "/api/v1/library/documents"
 def _import_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
     monkeypatch.setattr(settings, "library_inline_processing", True)
-    monkeypatch.setattr(library_embeddings, "available", lambda: False)
+    monkeypatch.setattr(library_embeddings, "is_available", lambda: False)
     monkeypatch.setattr(library_embeddings, "embed_query", lambda _text: None)
 
 
@@ -45,10 +47,12 @@ def _upload_document(
     )
     assert response.status_code == 202, response.text
     draft_id = response.json()["draft"]["id"]
-    draft = client.get(f"{UPLOADS_API}/{draft_id}", headers=headers)
-    assert draft.status_code == 200, draft.text
-    assert draft.json()["status"] == "resolved", draft.json()["error"]
-    document_id = draft.json()["resolved_document_id"]
+    drafts = client.get(UPLOADS_API, headers=headers)
+    assert drafts.status_code == 200, drafts.text
+    draft = next((item for item in drafts.json() if item["id"] == draft_id), None)
+    assert draft is not None, f"上传暂存 {draft_id} 不存在"
+    assert draft["status"] == "resolved", draft["error"]
+    document_id = draft["resolved_document_id"]
     document = client.get(f"{DOCUMENTS_API}/{document_id}", headers=headers)
     assert document.status_code == 200, document.text
     return document_id, document.json()["current_version"]["id"]
@@ -370,7 +374,7 @@ def test_one_parse_failure_does_not_block_other_tasks_and_retry_recovers(
         "失败重试.md",
         project_id=project.id,
     )
-    original = library_service.parse_import
+    original = document_import_service.parse_import
     should_fail = True
 
     def flaky_parse(db, document: LibraryDocument, **kwargs):
@@ -380,7 +384,7 @@ def test_one_parse_failure_does_not_block_other_tasks_and_retry_recovers(
             raise RuntimeError("模拟解析进程异常")
         return original(db, document, **kwargs)
 
-    monkeypatch.setattr(library_service, "parse_import", flaky_parse)
+    monkeypatch.setattr(document_import_service, "parse_import", flaky_parse)
     created = _create_tasks(
         client,
         auth_headers,

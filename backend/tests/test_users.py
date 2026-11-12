@@ -1,27 +1,9 @@
 """成员管理：新增、改名、停用。"""
 
-API = "/api/v1/users"
+from factories import create_user as _create
+from factories import login as _login
 
-
-def _create(client, headers, username: str, role_ids: list[int] | None = None) -> dict:
-    response = client.post(
-        API,
-        json={
-            "username": username,
-            "display_name": username,
-            "password": "pass1234",
-            "role_ids": role_ids or [],
-        },
-        headers=headers,
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
-def _login(client, username: str, password: str) -> dict[str, str]:
-    response = client.post("/api/v1/auth/login", json={"username": username, "password": password})
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+API = "/api/v1/system/users"
 
 
 def test_create_then_disable_other_member(client, auth_headers):
@@ -47,14 +29,14 @@ def test_disabled_user_cannot_login(client, auth_headers):
     other = _create(client, auth_headers, "lisi")
     client.patch(f"{API}/{other['id']}", json={"is_active": False}, headers=auth_headers)
 
-    response = client.post("/api/v1/auth/login", json={"username": "lisi", "password": "pass1234"})
+    response = client.post("/api/v1/system/auth/login", json={"username": "lisi", "password": "pass1234"})
 
     assert response.status_code == 403
     assert response.json()["detail"] == "账号已停用"
 
 
 def test_member_cannot_touch_other_users(client, auth_headers):
-    admin_id = client.get("/api/v1/auth/me", headers=auth_headers).json()["id"]
+    admin_id = client.get("/api/v1/system/auth/me", headers=auth_headers).json()["id"]
     member = _create(client, auth_headers, "wangwu")
     member_headers = _login(client, "wangwu", "pass1234")
 
@@ -73,7 +55,7 @@ def test_member_cannot_touch_other_users(client, auth_headers):
 
 
 def test_member_cannot_read_other_user_with_empty_patch(client, auth_headers):
-    admin_id = client.get("/api/v1/auth/me", headers=auth_headers).json()["id"]
+    admin_id = client.get("/api/v1/system/auth/me", headers=auth_headers).json()["id"]
     _create(client, auth_headers, "empty-patch-user")
     member_headers = _login(client, "empty-patch-user", "pass1234")
 
@@ -88,9 +70,9 @@ def test_user_options_can_include_inactive_members(client, auth_headers):
     disabled = client.patch(f"{API}/{user['id']}", json={"is_active": False}, headers=auth_headers)
     assert disabled.status_code == 200
 
-    active_options = client.get("/api/v1/users/options", headers=auth_headers).json()
+    active_options = client.get("/api/v1/system/users/options", headers=auth_headers).json()
     all_options = client.get(
-        "/api/v1/users/options",
+        "/api/v1/system/users/options",
         params={"include_inactive": True},
         headers=auth_headers,
     ).json()

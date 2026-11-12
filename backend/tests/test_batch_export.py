@@ -13,19 +13,19 @@ from app.models import Attachment, Item
 def create_item(client, headers, **overrides):
     payload = {"title": "记录", "type": "requirement"}
     payload.update(overrides)
-    response = client.post("/api/v1/items", json=payload, headers=headers)
+    response = client.post("/api/v1/ledger/items", json=payload, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
 
 def make_tag(client, headers, name="性能", color="#2563eb"):
-    response = client.post("/api/v1/tags", json={"name": name, "color": color}, headers=headers)
+    response = client.post("/api/v1/ledger/tags", json={"name": name, "color": color}, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
 
 def make_project(client, headers, name="批量项目"):
-    response = client.post("/api/v1/projects", json={"name": name}, headers=headers)
+    response = client.post("/api/v1/ledger/projects", json={"name": name}, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -36,7 +36,7 @@ class TestBatchUpdate:
         second = create_item(client, auth_headers, title="B")
 
         response = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [first["id"], second["id"]], "status": "in_progress"},
             headers=auth_headers,
         )
@@ -44,7 +44,7 @@ class TestBatchUpdate:
         assert response.json() == {"updated": 2, "missing": []}
 
         for item_id in (first["id"], second["id"]):
-            detail = client.get(f"/api/v1/items/{item_id}", headers=auth_headers).json()
+            detail = client.get(f"/api/v1/ledger/items/{item_id}", headers=auth_headers).json()
             assert detail["status"] == "in_progress"
             assert detail["logs"][0]["kind"] == "field_change"
             assert detail["logs"][0]["meta"]["batch"] is True
@@ -64,7 +64,7 @@ class TestBatchUpdate:
         ids = [first["id"], second["id"]]
 
         assigned = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": ids, "assignee_id": admin_user.id},
             headers=auth_headers,
         )
@@ -72,12 +72,12 @@ class TestBatchUpdate:
         assert assigned.json()["updated"] == 2
 
         cleared = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": ids, "clear_assignee": True},
             headers=auth_headers,
         )
         assert cleared.status_code == 200
-        detail = client.get(f"/api/v1/items/{first['id']}", headers=auth_headers).json()
+        detail = client.get(f"/api/v1/ledger/items/{first['id']}", headers=auth_headers).json()
         assert detail["assignee"] is None
         clear_change = next(
             entry for entry in detail["logs"][0]["meta"]["changes"] if entry["field"] == "assignee_id"
@@ -91,7 +91,7 @@ class TestBatchUpdate:
         project = make_project(client, auth_headers)
 
         response = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [first["id"], second["id"]], "project_id": project["id"]},
             headers=auth_headers,
         )
@@ -99,7 +99,7 @@ class TestBatchUpdate:
         assert response.json() == {"updated": 2, "missing": []}
 
         for item_id in (first["id"], second["id"]):
-            detail = client.get(f"/api/v1/items/{item_id}", headers=auth_headers).json()
+            detail = client.get(f"/api/v1/ledger/items/{item_id}", headers=auth_headers).json()
             assert detail["project_id"] == project["id"]
             assert detail["dept_id"] == project["dept_id"]
             assert "project_id" in detail["logs"][0]["meta"]["fields"]
@@ -112,7 +112,7 @@ class TestBatchUpdate:
     def test_batch_rejects_unknown_project(self, client, auth_headers):
         item = create_item(client, auth_headers)
         response = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [item["id"]], "project_id": 9999},
             headers=auth_headers,
         )
@@ -123,21 +123,21 @@ class TestBatchUpdate:
         tag = make_tag(client, auth_headers)
 
         added = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [item["id"]], "add_tag_ids": [tag["id"]]},
             headers=auth_headers,
         )
         assert added.status_code == 200
-        detail = client.get(f"/api/v1/items/{item['id']}", headers=auth_headers).json()
+        detail = client.get(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).json()
         assert [entry["id"] for entry in detail["tags"]] == [tag["id"]]
 
         removed = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [item["id"]], "remove_tag_ids": [tag["id"]]},
             headers=auth_headers,
         )
         assert removed.status_code == 200
-        detail = client.get(f"/api/v1/items/{item['id']}", headers=auth_headers).json()
+        detail = client.get(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).json()
         assert detail["tags"] == []
         tag_change = detail["logs"][0]["meta"]["changes"][0]
         assert tag_change["field"] == "tags"
@@ -147,7 +147,7 @@ class TestBatchUpdate:
     def test_batch_reports_missing_ids(self, client, auth_headers):
         item = create_item(client, auth_headers)
         response = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [item["id"], 9999], "status": "done"},
             headers=auth_headers,
         )
@@ -157,24 +157,24 @@ class TestBatchUpdate:
     def test_batch_skips_noop_without_touching_activity(self, client, auth_headers):
         item = create_item(client, auth_headers, status="in_progress")
         response = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [item["id"]], "status": "in_progress"},
             headers=auth_headers,
         )
         assert response.status_code == 200
         assert response.json()["updated"] == 0
-        detail = client.get(f"/api/v1/items/{item['id']}", headers=auth_headers).json()
+        detail = client.get(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).json()
         assert len(detail["logs"]) == 1  # 只剩创建时那条
 
     def test_batch_rejects_empty_change_set(self, client, auth_headers):
         item = create_item(client, auth_headers)
-        response = client.post("/api/v1/items/batch", json={"ids": [item["id"]]}, headers=auth_headers)
+        response = client.post("/api/v1/ledger/items/batch", json={"ids": [item["id"]]}, headers=auth_headers)
         assert response.status_code == 422
 
     def test_batch_rejects_conflicting_assignee(self, client, auth_headers, admin_user):
         item = create_item(client, auth_headers)
         response = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [item["id"]], "assignee_id": admin_user.id, "clear_assignee": True},
             headers=auth_headers,
         )
@@ -183,7 +183,7 @@ class TestBatchUpdate:
     def test_batch_rejects_unknown_tag(self, client, auth_headers):
         item = create_item(client, auth_headers)
         response = client.post(
-            "/api/v1/items/batch",
+            "/api/v1/ledger/items/batch",
             json={"ids": [item["id"]], "add_tag_ids": [999]},
             headers=auth_headers,
         )
@@ -196,24 +196,24 @@ class TestBatchDelete:
         second = create_item(client, auth_headers, title="批量删除 B")
 
         response = client.post(
-            "/api/v1/items/batch-delete",
+            "/api/v1/ledger/items/batch-delete",
             json={"ids": [first["id"], second["id"]]},
             headers=auth_headers,
         )
         assert response.status_code == 200, response.text
         assert response.json() == {"deleted": 2, "missing": []}
 
-        ledger = client.get("/api/v1/items", headers=auth_headers).json()
+        ledger = client.get("/api/v1/ledger/items", headers=auth_headers).json()
         assert ledger["total"] == 0
 
-        trash = client.get("/api/v1/items?deleted=true", headers=auth_headers).json()
+        trash = client.get("/api/v1/ledger/items?deleted=true", headers=auth_headers).json()
         assert {item["id"] for item in trash["items"]} == {first["id"], second["id"]}
 
     def test_batch_delete_reports_missing_ids(self, client, auth_headers):
         item = create_item(client, auth_headers, title="只删除这一条")
 
         response = client.post(
-            "/api/v1/items/batch-delete",
+            "/api/v1/ledger/items/batch-delete",
             json={"ids": [item["id"], 9999]},
             headers=auth_headers,
         )
@@ -227,17 +227,17 @@ class TestPurge:
         second = create_item(client, auth_headers, title="保留在回收站 B")
         third = create_item(client, auth_headers, title="保留在回收站 C")
         for item_id in (first["id"], second["id"], third["id"]):
-            assert client.delete(f"/api/v1/items/{item_id}", headers=auth_headers).status_code == 204
+            assert client.delete(f"/api/v1/ledger/items/{item_id}", headers=auth_headers).status_code == 204
 
         response = client.post(
-            "/api/v1/items/purge",
+            "/api/v1/ledger/items/purge",
             json={"ids": [first["id"]]},
             headers=auth_headers,
         )
         assert response.status_code == 200, response.text
         assert response.json() == {"purged": 1, "missing": []}
 
-        trash = client.get("/api/v1/items?deleted=true", headers=auth_headers).json()
+        trash = client.get("/api/v1/ledger/items?deleted=true", headers=auth_headers).json()
         assert {item["id"] for item in trash["items"]} == {second["id"], third["id"]}
 
     def test_purge_all_only_clears_trash(self, client, auth_headers):
@@ -245,46 +245,46 @@ class TestPurge:
         first = create_item(client, auth_headers, title="回收站 A")
         second = create_item(client, auth_headers, title="回收站 B")
         for item_id in (first["id"], second["id"]):
-            assert client.delete(f"/api/v1/items/{item_id}", headers=auth_headers).status_code == 204
+            assert client.delete(f"/api/v1/ledger/items/{item_id}", headers=auth_headers).status_code == 204
 
         response = client.post(
-            "/api/v1/items/purge",
+            "/api/v1/ledger/items/purge",
             json={"ids": [], "purge_all": True},
             headers=auth_headers,
         )
         assert response.status_code == 200, response.text
         assert response.json() == {"purged": 2, "missing": []}
-        assert client.get("/api/v1/items?deleted=true", headers=auth_headers).json()["total"] == 0
+        assert client.get("/api/v1/ledger/items?deleted=true", headers=auth_headers).json()["total"] == 0
 
-        ledger = client.get("/api/v1/items", headers=auth_headers).json()
+        ledger = client.get("/api/v1/ledger/items", headers=auth_headers).json()
         assert [item["id"] for item in ledger["items"]] == [kept["id"]]
 
     def test_purge_requires_an_explicit_scope(self, client, auth_headers):
         item = create_item(client, auth_headers, title="不能被空请求误删")
-        assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
+        assert client.delete(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 204
 
-        empty = client.post("/api/v1/items/purge", json={}, headers=auth_headers)
+        empty = client.post("/api/v1/ledger/items/purge", json={}, headers=auth_headers)
         assert empty.status_code == 422
 
         conflicting = client.post(
-            "/api/v1/items/purge",
+            "/api/v1/ledger/items/purge",
             json={"ids": [item["id"]], "purge_all": True},
             headers=auth_headers,
         )
         assert conflicting.status_code == 422
-        assert client.get("/api/v1/items?deleted=true", headers=auth_headers).json()["total"] == 1
+        assert client.get("/api/v1/ledger/items?deleted=true", headers=auth_headers).json()["total"] == 1
 
     def test_purge_treats_live_or_unknown_ids_as_missing(self, client, auth_headers):
         live = create_item(client, auth_headers, title="在库记录不能硬删")
 
         response = client.post(
-            "/api/v1/items/purge",
+            "/api/v1/ledger/items/purge",
             json={"ids": [live["id"], 9999]},
             headers=auth_headers,
         )
         assert response.status_code == 200, response.text
         assert response.json() == {"purged": 0, "missing": [live["id"], 9999]}
-        assert client.get(f"/api/v1/items/{live['id']}", headers=auth_headers).status_code == 200
+        assert client.get(f"/api/v1/ledger/items/{live['id']}", headers=auth_headers).status_code == 200
 
     def test_purge_removes_attachment_rows_and_files(
         self,
@@ -299,7 +299,7 @@ class TestPurge:
         monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
         item = create_item(client, auth_headers, title="带附件的回收站记录")
         uploaded = client.post(
-            f"/api/v1/items/{item['id']}/attachments",
+            f"/api/v1/ledger/items/{item['id']}/attachments",
             files={"file": ("evidence.txt", b"keep evidence", "text/plain")},
             headers=auth_headers,
         )
@@ -309,10 +309,10 @@ class TestPurge:
         attachment_path = tmp_path / "uploads" / attachment.storage_key
         assert attachment_path.is_file()
         assert attachment.storage_key.startswith("ledger/attachments/")
-        assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
+        assert client.delete(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 204
 
         response = client.post(
-            "/api/v1/items/purge",
+            "/api/v1/ledger/items/purge",
             json={"ids": [item["id"]]},
             headers=auth_headers,
         )
@@ -327,7 +327,7 @@ class TestPurge:
 class TestExport:
     def test_export_returns_xlsx_workbook(self, client, auth_headers, project):
         create_item(client, auth_headers, title="导出测试", project_id=project.id, due_date="2025-03-25")
-        response = client.get("/api/v1/items/export", headers=auth_headers)
+        response = client.get("/api/v1/ledger/items/export", headers=auth_headers)
         assert response.status_code == 200, response.text
         assert response.headers["content-type"].startswith(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -352,7 +352,7 @@ class TestExport:
         create_item(client, auth_headers, title="要导出的", type="issue")
         create_item(client, auth_headers, title="不该出现的", type="requirement")
 
-        response = client.get("/api/v1/items/export?type=issue", headers=auth_headers)
+        response = client.get("/api/v1/ledger/items/export?type=issue", headers=auth_headers)
         assert response.status_code == 200
         workbook = load_workbook(BytesIO(response.content))
         titles = [row[2] for row in workbook.active.iter_rows(min_row=2, values_only=True)]
@@ -361,8 +361,8 @@ class TestExport:
 
     def test_export_excludes_deleted(self, client, auth_headers):
         item = create_item(client, auth_headers, title="将被删除")
-        client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers)
-        response = client.get("/api/v1/items/export", headers=auth_headers)
+        client.delete(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers)
+        response = client.get("/api/v1/ledger/items/export", headers=auth_headers)
         workbook = load_workbook(BytesIO(response.content))
         titles = [row[2] for row in workbook.active.iter_rows(min_row=2, values_only=True)]
         assert "将被删除" not in titles
@@ -370,14 +370,14 @@ class TestExport:
 
     def test_export_keeps_commas_in_cells(self, client, auth_headers):
         create_item(client, auth_headers, title="标题里有,逗号")
-        response = client.get("/api/v1/items/export", headers=auth_headers)
+        response = client.get("/api/v1/ledger/items/export", headers=auth_headers)
         workbook = load_workbook(BytesIO(response.content))
         assert workbook.active.cell(row=2, column=3).value == "标题里有,逗号"
         workbook.close()
 
     def test_export_escapes_formula_like_text(self, client, auth_headers):
         create_item(client, auth_headers, title="=1+1", description="@SUM(A1:A2)")
-        response = client.get("/api/v1/items/export", headers=auth_headers)
+        response = client.get("/api/v1/ledger/items/export", headers=auth_headers)
         workbook = load_workbook(BytesIO(response.content))
         assert workbook.active.cell(row=2, column=3).value == "'=1+1"
         assert workbook.active.cell(row=2, column=4).value == "'@SUM(A1:A2)"
@@ -386,10 +386,10 @@ class TestExport:
     def test_export_reports_truncation(self, client, auth_headers, monkeypatch):
         create_item(client, auth_headers, title="只导出一条")
 
-        from app.services import export_service
+        from app.services.ledger import export as export_service
 
         monkeypatch.setattr(export_service, "count_items", lambda *args, **kwargs: 9)
-        response = client.get("/api/v1/items/export", headers=auth_headers)
+        response = client.get("/api/v1/ledger/items/export", headers=auth_headers)
 
         assert response.status_code == 200
         assert response.headers["X-Total-Count"] == "9"
@@ -403,7 +403,7 @@ class TestCreatedRangeFilter:
         create_item(client, auth_headers, title="今天建的")
         today = date.today().isoformat()
         response = client.get(
-            f"/api/v1/items?created_after={today}&created_before={today}",
+            f"/api/v1/ledger/items?created_after={today}&created_before={today}",
             headers=auth_headers,
         )
         assert response.status_code == 200
@@ -413,13 +413,13 @@ class TestCreatedRangeFilter:
         create_item(client, auth_headers, title="今天建的")
         tomorrow = (date.today() + timedelta(days=1)).isoformat()
         response = client.get(
-            f"/api/v1/items?created_after={tomorrow}",
+            f"/api/v1/ledger/items?created_after={tomorrow}",
             headers=auth_headers,
         )
         assert response.json()["total"] == 0
 
     def test_rejects_malformed_date(self, client, auth_headers):
-        response = client.get("/api/v1/items?created_after=not-a-date", headers=auth_headers)
+        response = client.get("/api/v1/ledger/items?created_after=not-a-date", headers=auth_headers)
         assert response.status_code == 422
 
 
@@ -429,12 +429,12 @@ class TestCompletedRangeFilter:
     def test_completed_today_is_in_range(self, client, auth_headers):
         item = create_item(client, auth_headers, title="今天完成的")
         assert client.post(
-            f"/api/v1/items/{item['id']}/status", json={"to": "done"}, headers=auth_headers
+            f"/api/v1/ledger/items/{item['id']}/status", json={"to": "done"}, headers=auth_headers
         ).status_code == 200
 
         today = date.today().isoformat()
         response = client.get(
-            f"/api/v1/items?completed_after={today}&completed_before={today}",
+            f"/api/v1/ledger/items?completed_after={today}&completed_before={today}",
             headers=auth_headers,
         )
         assert response.status_code == 200
@@ -444,7 +444,7 @@ class TestCompletedRangeFilter:
         create_item(client, auth_headers, title="还没完成")
         today = date.today().isoformat()
         response = client.get(
-            f"/api/v1/items?completed_after={today}&completed_before={today}",
+            f"/api/v1/ledger/items?completed_after={today}&completed_before={today}",
             headers=auth_headers,
         )
         assert response.json()["total"] == 0
@@ -452,4 +452,4 @@ class TestCompletedRangeFilter:
 
 @pytest.mark.parametrize("method", ["export"])
 def test_export_requires_auth(client, method):
-    assert client.get(f"/api/v1/items/{method}").status_code == 401
+    assert client.get(f"/api/v1/ledger/items/{method}").status_code == 401

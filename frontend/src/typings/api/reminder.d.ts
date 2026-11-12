@@ -17,7 +17,7 @@ declare namespace Api {
 
     type Level = 'danger' | 'warning' | 'info';
 
-    interface Item {
+    interface Entry {
       kind: Kind;
       level: Level;
       title: string;
@@ -35,7 +35,7 @@ declare namespace Api {
 
     interface List {
       summary: Summary;
-      items: Item[];
+      items: Entry[];
     }
   }
 }

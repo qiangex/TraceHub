@@ -75,7 +75,7 @@ declare namespace Api {
       updated_at: string;
     }
 
-    interface ProviderPayload {
+    interface ProviderCreatePayload {
       name: string;
       provider_type: 'external' | 'local';
       base_url: string;
@@ -87,13 +87,15 @@ declare namespace Api {
       is_active: boolean;
     }
 
+    type ProviderUpdatePayload = Partial<ProviderCreatePayload>;
+
     interface Settings {
       total_timeout_seconds: number;
       log_capture_bodies: boolean;
       log_body_max_chars: number;
     }
 
-    interface SettingsPayload {
+    interface SettingsUpdatePayload {
       total_timeout_seconds: number;
       log_capture_bodies: boolean;
       log_body_max_chars: number;

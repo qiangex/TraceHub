@@ -2,7 +2,7 @@ import { toQueryParams } from '../request/shared';
 import { request } from '../request';
 
 /** 解析成草稿，不落库 */
-export function parseWithAi(text: string, projectId?: number | null) {
+export function parseItemDraft(text: string, projectId?: number | null) {
   return request<Api.Ai.ParseDraft>({
     url: '/ai/parse',
     method: 'post',
@@ -11,7 +11,7 @@ export function parseWithAi(text: string, projectId?: number | null) {
 }
 
 /** 一句话直接入库 */
-export function quickAddWithAi(text: string, projectId?: number | null) {
+export function quickCreateItem(text: string, projectId?: number | null) {
   return request<Api.Item.Detail>({
     url: '/ai/quick-add',
     method: 'post',
@@ -43,7 +43,7 @@ export function fetchWeeklyReport(days = 7, projectId?: number | null) {
 }
 
 /** 问答式检索 */
-export function askAi(question: string, limit = 10, includeHistory = false) {
+export function askQuestion(question: string, limit = 10, includeHistory = false) {
   return request<Api.Ai.AskAnswer>({
     url: '/ai/ask',
     method: 'post',
@@ -57,12 +57,12 @@ export function fetchAiProviders() {
 }
 
 /** 新增模型配置 */
-export function createAiProvider(payload: Api.Ai.ProviderPayload) {
+export function createAiProvider(payload: Api.Ai.ProviderCreatePayload) {
   return request<Api.Ai.Provider>({ url: '/ai/providers', method: 'post', data: payload });
 }
 
 /** 更新模型配置；api_key 留空表示不修改 */
-export function updateAiProvider(id: number, payload: Partial<Api.Ai.ProviderPayload>) {
+export function updateAiProvider(id: number, payload: Api.Ai.ProviderUpdatePayload) {
   return request<Api.Ai.Provider>({ url: `/ai/providers/${id}`, method: 'patch', data: payload });
 }
 
@@ -71,8 +71,8 @@ export function deleteAiProvider(id: number) {
   return request<void>({ url: `/ai/providers/${id}`, method: 'delete' });
 }
 
-/** 拉取模型服务支持的模型列表 */
-export function fetchAiProviderModels(id: number) {
+/** 从模型服务刷新可用模型列表 */
+export function refreshAiProviderModels(id: number) {
   return request<Api.Ai.ProviderModels>({ url: `/ai/providers/${id}/models`, method: 'get' });
 }
 
@@ -92,7 +92,7 @@ export function fetchAiSettings() {
 }
 
 /** 更新 AI 全局调用设置 */
-export function updateAiSettings(payload: Api.Ai.SettingsPayload) {
+export function updateAiSettings(payload: Api.Ai.SettingsUpdatePayload) {
   return request<Api.Ai.Settings>({ url: '/ai/settings', method: 'patch', data: payload });
 }
 

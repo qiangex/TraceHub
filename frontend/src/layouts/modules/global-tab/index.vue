@@ -8,7 +8,7 @@ import { isPC } from '@/utils/agent';
 import { useAppStore } from '@/store/modules/app';
 import { useTabStore } from '@/store/modules/tab';
 import { useThemeStore } from '@/store/modules/theme';
-import BetterScroll from '@/components/custom/better-scroll.vue';
+import BetterScroll from '@/components/common/better-scroll.vue';
 import ContextMenu from './context-menu.vue';
 
 defineOptions({

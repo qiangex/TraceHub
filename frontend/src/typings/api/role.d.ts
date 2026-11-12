@@ -1,6 +1,6 @@
 declare namespace Api {
   namespace Role {
-    interface Role {
+    interface ListItem {
       id: number;
       role_name: string;
       role_key: string;
@@ -15,7 +15,7 @@ declare namespace Api {
       updated_at: string;
     }
 
-    interface Detail extends Role {
+    interface Detail extends ListItem {
       menu_ids: number[];
       dept_ids: number[];
     }
@@ -49,7 +49,7 @@ declare namespace Api {
       dept_ids: number[];
     }
 
-    interface UserUpdatePayload {
+    interface UsersUpdatePayload {
       user_ids: number[];
     }
   }

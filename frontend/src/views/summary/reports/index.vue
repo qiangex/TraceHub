@@ -389,7 +389,7 @@ onMounted(() => {
               <RouterLink
                 v-if="section.lines.length && section.linkable"
                 class="report-ledger__link"
-                :to="{ name: 'records_ledger', query: section.query }"
+                :to="{ name: 'ledger_items', query: section.query }"
               >
                 在台账中核对
                 <SvgIcon icon="mdi:arrow-top-right" />
@@ -409,4 +409,4 @@ onMounted(() => {
   </div>
 </template>
 
-<style src="./modules/report-theme.css"></style>
+<style src="@/styles/pages/summary/reports.css"></style>

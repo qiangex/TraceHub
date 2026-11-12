@@ -79,7 +79,7 @@ declare namespace Api {
       reason: Record<string, unknown>;
     }
 
-    interface Upload {
+    interface UploadDraft {
       id: number;
       batch_id: string;
       project_id?: number | null;
@@ -105,7 +105,7 @@ declare namespace Api {
     }
 
     interface UploadResult {
-      draft: Upload;
+      draft: UploadDraft;
     }
 
     interface DocumentHit {
@@ -127,13 +127,25 @@ declare namespace Api {
       title?: string;
       batchId?: string;
       versionNote?: string;
-      targetDocumentId?: number | null;
+    }
+
+    interface VersionUploadOptions {
+      file: File;
+      batchId?: string;
+      versionNote?: string;
     }
 
     interface ResolvePayload {
       action: 'merge' | 'new_document' | 'ignore';
       document_id?: number | null;
       title?: string | null;
+    }
+
+    interface UpdatePayload {
+      title?: string;
+      project_id?: number | null;
+      category?: string;
+      description?: string | null;
     }
 
     interface Filters {
@@ -187,7 +199,7 @@ declare namespace Api {
       created_at: string;
     }
 
-    interface LinkPayload {
+    interface LinkCreatePayload {
       item_id: number;
       version_id?: number | null;
       relation_type?: RelationType;

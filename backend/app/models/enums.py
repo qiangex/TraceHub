@@ -24,7 +24,7 @@ class ItemStatus(StrEnum):
     WONT_DO = "wont_do"  # 不做
 
 
-class Priority(StrEnum):
+class ItemPriority(StrEnum):
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"
@@ -38,7 +38,7 @@ class MenuType(StrEnum):
     BUTTON = "F"
 
 
-class DataScope(StrEnum):
+class RoleDataScope(StrEnum):
     """角色可访问的数据范围，使用 1–6 编号。"""
 
     ALL = "1"
@@ -49,7 +49,7 @@ class DataScope(StrEnum):
     DEPARTMENT_AND_CHILDREN_OR_SELF = "6"
 
 
-class LogKind(StrEnum):
+class UpdateLogKind(StrEnum):
     """跟进记录的类别。"""
 
     COMMENT = "comment"  # 人工留言
@@ -84,7 +84,7 @@ ITEM_STATUS_LABELS = {
     ItemStatus.WONT_DO: "不做",
 }
 
-PRIORITY_LABELS = {Priority.HIGH: "高", Priority.MEDIUM: "中", Priority.LOW: "低"}
+ITEM_PRIORITY_LABELS = {ItemPriority.HIGH: "高", ItemPriority.MEDIUM: "中", ItemPriority.LOW: "低"}
 
 WORKLOG_KIND_LABELS = {
     WorklogKind.ACTUAL: "实际报工",
@@ -92,4 +92,4 @@ WORKLOG_KIND_LABELS = {
 }
 
 # 视为"已结束"的状态
-CLOSED_STATUSES = {ItemStatus.DONE, ItemStatus.WONT_DO}
+ITEM_CLOSED_STATUSES = {ItemStatus.DONE, ItemStatus.WONT_DO}

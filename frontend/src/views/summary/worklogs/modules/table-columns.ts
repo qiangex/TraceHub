@@ -2,19 +2,19 @@ import { h } from 'vue';
 import { RouterLink } from 'vue-router';
 import { NButton, NTag } from 'naive-ui';
 import { formatDateTimeSeconds, formatWorklogTime } from '@/utils/common';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 
 export type WorklogSortField = 'title' | 'work_date' | 'kind' | 'user_name' | 'project_name' | 'dept_name' | 'days';
 
 interface ColumnActions {
   rowNumberOf: (rowIndex: number) => number;
   sortOrderOf: (field: WorklogSortField) => 'ascend' | 'descend' | false;
-  onEdit: (row: Api.Worklog.Item) => void;
-  onRemove: (row: Api.Worklog.Item) => void;
+  onEdit: (row: Api.Worklog.ListItem) => void;
+  onRemove: (row: Api.Worklog.ListItem) => void;
 }
 
 /** 工时明细列定义；标题和工作内容合并，避免横向列数过多。 */
-export function createWorklogColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Worklog.Item>[] {
+export function createWorklogColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Worklog.ListItem>[] {
   return [
     {
       type: 'selection',
@@ -58,7 +58,7 @@ export function createWorklogColumns(actions: ColumnActions): NaiveUI.TableColum
           ? h(
               RouterLink,
               {
-                to: { name: 'item', params: { id: row.item_id } },
+                to: { name: 'ledger_item', params: { id: row.item_id } },
                 class: 'worklog-item__title worklog-item__title--link'
               },
               () => row.title

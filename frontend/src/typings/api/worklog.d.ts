@@ -10,7 +10,7 @@ declare namespace Api {
     type Kind = 'actual' | 'adjust';
 
     /** 一条报工明细。 */
-    interface Item {
+    interface ListItem {
       id: number;
       item_id?: number | null;
       /** 记录编号 TH-128 */
@@ -32,7 +32,7 @@ declare namespace Api {
       created_at: string;
     }
 
-    interface Payload {
+    interface CreatePayload {
       item_id?: number | null;
       title?: string | null;
       content?: string | null;
@@ -117,7 +117,7 @@ declare namespace Api {
       worklog_count: number;
       last_work_date: string;
       /** 该工作项下的逐笔报工，用于汇总表展开查看 */
-      worklogs: Item[];
+      worklogs: ListItem[];
     }
 
     interface ReportGroup {

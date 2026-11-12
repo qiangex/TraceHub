@@ -1,0 +1,143 @@
+import { expect, test } from './fixtures';
+
+test('资料详情支持编辑信息并切换当前版本', async ({ appPage, apiMock }) => {
+  await appPage.goto('/library/documents/1');
+
+  await expect(appPage.getByRole('heading', { name: '接口规范', level: 1 })).toBeVisible();
+  await expect(appPage.getByText('客户验收问题', { exact: true })).toBeVisible();
+  await expect(appPage.locator('.version-row')).toHaveCount(2);
+
+  await appPage.getByRole('button', { name: '编辑信息' }).click();
+  const editDialog = appPage.getByRole('dialog').filter({ hasText: '编辑资料信息' });
+  await editDialog.getByRole('textbox').first().fill('接口规范（修订）');
+  await editDialog.getByRole('button', { name: '保存', exact: true }).click();
+
+  await expect(appPage.getByText('保存资料信息', { exact: true })).toBeVisible();
+  const saveDialog = appPage.getByRole('dialog').filter({ hasText: '保存资料信息' });
+  await saveDialog.getByRole('button', { name: '保存', exact: true }).click();
+
+  await expect(appPage.getByRole('heading', { name: '接口规范（修订）', level: 1 })).toBeVisible();
+  await expect.poll(() => apiMock.libraryUpdates.length).toBe(1);
+  expect(apiMock.libraryUpdates[0]?.payload.title).toBe('接口规范（修订）');
+
+  const versionRow = appPage.locator('.version-row').filter({ hasText: 'V2' });
+  await versionRow.getByRole('button', { name: '更多' }).click();
+  await appPage.getByText('设为当前版本', { exact: true }).click();
+
+  await expect(appPage.getByText('切换当前版本', { exact: true })).toBeVisible();
+  const currentDialog = appPage.getByRole('dialog').filter({ hasText: '切换当前版本' });
+  await currentDialog.getByRole('button', { name: '设为当前' }).click();
+
+  await expect(versionRow.getByText('当前版本', { exact: true })).toBeVisible();
+  expect(apiMock.libraryActions).toContain('set-current:1:11');
+});
+
+test('资料详情可以把误归并版本拆成独立资料', async ({ appPage, apiMock }) => {
+  await appPage.goto('/library/documents/1');
+
+  const versionRow = appPage.locator('.version-row').filter({ hasText: 'V2' });
+  await versionRow.getByRole('button', { name: '更多' }).click();
+  await appPage.getByText('拆分为独立资料', { exact: true }).click();
+
+  const splitDialog = appPage.getByRole('dialog').filter({ hasText: '拆分为独立资料' });
+  await expect(splitDialog).toContainText('已有台账引用会改指向拆出的版本');
+  await splitDialog.getByRole('button', { name: '拆分版本' }).click();
+
+  await expect(appPage).toHaveURL(/\/library\/documents\/99$/);
+  await expect(appPage.getByRole('heading', { name: '接口规范（拆分）', level: 1 })).toBeVisible();
+  expect(apiMock.libraryActions).toContain('split:1:11');
+});
+
+test('资料详情可以把整份资料并入目标资料', async ({ appPage, apiMock }) => {
+  await appPage.goto('/library/documents/1');
+
+  await appPage.locator('.library-hero').getByRole('button', { name: '更多' }).click();
+  await appPage.getByText('版本归并', { exact: true }).click();
+
+  const mergeDialog = appPage.getByRole('dialog').filter({ hasText: '版本关系检测' });
+  await expect(mergeDialog.getByText('借阅需求', { exact: true })).toBeVisible();
+  await mergeDialog.getByRole('button', { name: '并入为版本' }).click();
+
+  const confirmDialog = appPage.getByRole('dialog').filter({ hasText: '并入为历史版本' });
+  await confirmDialog.getByRole('button', { name: '确认并入' }).click();
+
+  await expect(appPage).toHaveURL(/\/library\/documents\/2$/);
+  await expect(appPage.getByRole('heading', { name: '借阅需求', level: 1 })).toBeVisible();
+  expect(apiMock.libraryActions).toContain('merge:1->2');
+});
+
+test('资料移入回收站后可以恢复', async ({ appPage, apiMock }) => {
+  await appPage.goto('/library/documents/1');
+
+  await appPage.locator('.library-hero').getByRole('button', { name: '更多' }).click();
+  await appPage.getByText('移入回收站', { exact: true }).click();
+  const recycleDialog = appPage.getByRole('dialog').filter({ hasText: '移入回收站' });
+  await recycleDialog.getByRole('button', { name: '移入回收站' }).click();
+
+  await expect(appPage).toHaveURL(/\/library\/documents$/);
+  expect(apiMock.libraryActions).toContain('recycle:1');
+
+  await appPage.goto('/library/documents/1');
+  await expect(appPage.locator('.library-eyebrow').getByText('回收站', { exact: true })).toBeVisible();
+  await appPage.getByRole('button', { name: '恢复资料' }).click();
+
+  const restoreDialog = appPage.getByRole('dialog').filter({ hasText: '恢复资料' });
+  await restoreDialog.getByRole('button', { name: '恢复资料' }).click();
+
+  await expect(appPage.locator('.library-eyebrow').getByText('回收站', { exact: true })).toHaveCount(0);
+  expect(apiMock.libraryActions).toContain('restore:1');
+});
+
+test('资料当前版本可以创建台账导入任务', async ({ appPage, apiMock }) => {
+  await appPage.goto('/library/documents/1');
+
+  await appPage.getByRole('button', { name: '导入到记录台账' }).click();
+  const importDialog = appPage.getByRole('dialog').filter({ hasText: '导入到记录台账' });
+  await expect(importDialog).toContainText('解析会进入后台队列');
+  await importDialog.getByRole('button', { name: '继续导入' }).click();
+
+  await expect(appPage).toHaveURL(/\/library\/imports\?.*batch_id=batch-e2e.*task_id=31/);
+  expect(apiMock.libraryImportPayloads).toEqual([
+    {
+      version_ids: [1],
+      mode: 'auto',
+      project_id: 1,
+      create_worklogs: true
+    }
+  ]);
+});
+
+test('导入任务支持批量选择、核对草稿并生成记录', async ({ appPage, apiMock }) => {
+  await appPage.goto('/library/imports');
+
+  await expect(appPage.getByText('还没有导入任务', { exact: true })).toBeVisible();
+  await appPage.getByRole('button', { name: '批量导入' }).click();
+
+  const createDialog = appPage.getByRole('dialog').filter({ hasText: '批量导入资料' });
+  await expect(createDialog.getByText('大模型已就绪')).toBeVisible();
+  await expect(createDialog.getByText('自动（规则线索 + 大模型）')).toBeVisible();
+
+  const documentRow = createDialog.locator('.n-data-table-tr').filter({ hasText: '接口规范' }).first();
+  await documentRow.locator('.n-checkbox').click();
+  await expect(createDialog.getByText('已选 1 份')).toBeVisible();
+
+  await createDialog.getByRole('button', { name: /导入 1 份资料/ }).click();
+  const createConfirm = appPage.getByRole('dialog').filter({ hasText: '创建导入任务' });
+  await createConfirm.getByRole('button', { name: '开始导入' }).click();
+
+  const taskDrawer = appPage.locator('.n-drawer').filter({ hasText: '接口规范.md' });
+  await expect(taskDrawer.getByText('共 2 条')).toBeVisible();
+  await expect(taskDrawer.getByText('确认错误码处理范围', { exact: true })).toBeVisible();
+  await expect(taskDrawer.getByText('1 条待核对', { exact: true })).toBeVisible();
+
+  await taskDrawer.getByRole('button', { name: '生成 2 条记录' }).click();
+  const commitConfirm = appPage.getByRole('dialog').filter({ hasText: '确认生成记录' });
+  await expect(commitConfirm).toContainText('其中 1 条带有解析提示');
+  await commitConfirm.getByRole('button', { name: '确认生成' }).click();
+
+  await expect(taskDrawer.getByText('生成记录', { exact: true })).toBeVisible();
+  await expect(taskDrawer.getByText('TH-1', { exact: true })).toBeVisible();
+  expect(apiMock.libraryImportPayloads[0]?.mode).toBe('auto');
+  expect(apiMock.libraryImportCommits).toHaveLength(1);
+  expect(apiMock.libraryImportCommits[0]?.payload.entries).toHaveLength(2);
+});

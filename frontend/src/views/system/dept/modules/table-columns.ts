@@ -1,7 +1,7 @@
 import { h } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import { formatDateTime } from '@/utils/common';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 
 interface ColumnActions {
   canAdd: boolean;

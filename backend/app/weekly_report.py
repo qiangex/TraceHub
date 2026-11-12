@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from app.db.session import SessionLocal
-from app.services.ai.reports import render_markdown, weekly_report
+from app.services.ai.reports import build_weekly_report, render_markdown
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,7 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     with SessionLocal() as db:
-        report = weekly_report(db, days=args.days, project_id=args.project)
+        report = build_weekly_report(db, days=args.days, project_id=args.project)
 
     output = json.dumps(report, ensure_ascii=False, indent=2) if args.json else render_markdown(report)
     if args.out:

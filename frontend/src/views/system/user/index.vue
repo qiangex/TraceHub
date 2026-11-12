@@ -4,17 +4,23 @@ import { watchDebounced } from '@vueuse/core';
 import type { TreeOption } from 'naive-ui';
 import { isProtectedAdminUser } from '@/constants/rbac';
 import { deleteUser, fetchDeptOptions, fetchRoleOptions, fetchUsers, updateUser } from '@/service/api';
+import {
+  PERM_SYSTEM_ROLE_MEMBER,
+  PERM_SYSTEM_USER_ADD,
+  PERM_SYSTEM_USER_EDIT,
+  PERM_SYSTEM_USER_REMOVE
+} from '@/constants/permissions';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
-import { useAuth } from '@/hooks/business/auth';
+import { useAuth } from '@/hooks/business/use-auth';
 import { useNaivePaginatedTable } from '@/hooks/common/table';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 import { createUserColumns } from './modules/table-columns';
-import UserAuthRoleDialog from './modules/user-auth-role-dialog.vue';
-import UserFormDialog from './modules/user-form-dialog.vue';
+import UserFormDialog from './components/user-form-dialog.vue';
+import UserRoleDialog from './components/user-role-dialog.vue';
 
 type UserPage = {
-  data: Api.User.User[];
+  data: Api.User.Detail[];
   pageNum: number;
   pageSize: number;
   total: number;
@@ -36,7 +42,7 @@ const MIN_SIDEBAR_WIDTH = 180;
 const MAX_SIDEBAR_WIDTH = 360;
 const SIDEBAR_KEYBOARD_STEP = 16;
 
-const allUsers = ref<Api.User.User[]>([]);
+const allUsers = ref<Api.User.Detail[]>([]);
 const roleOptions = ref<Api.Role.Brief[]>([]);
 const deptOptions = ref<Api.Dept.Brief[]>([]);
 const keyword = ref('');
@@ -47,17 +53,17 @@ const treeExpandedKeys = ref<Array<string | number>>([]);
 const checkedRowKeys = ref<Array<string | number>>([]);
 const refreshing = ref(false);
 const formVisible = ref(false);
-const editing = ref<Api.User.User | null>(null);
-const authRoleVisible = ref(false);
-const authRoleTarget = ref<Api.User.User | null>(null);
+const editing = ref<Api.User.Detail | null>(null);
+const roleDialogVisible = ref(false);
+const roleDialogTarget = ref<Api.User.Detail | null>(null);
 const sidebarWidth = ref(DEFAULT_SIDEBAR_WIDTH);
 const resizingSidebar = ref(false);
 const { hasAuth } = useAuth();
 
-const canAdd = computed(() => hasAuth('system:user:add'));
-const canEdit = computed(() => hasAuth('system:user:edit'));
-const canRemove = computed(() => hasAuth('system:user:remove'));
-const canAssignRoles = computed(() => hasAuth('system:role:member'));
+const canAdd = computed(() => hasAuth(PERM_SYSTEM_USER_ADD));
+const canEdit = computed(() => hasAuth(PERM_SYSTEM_USER_EDIT));
+const canRemove = computed(() => hasAuth(PERM_SYSTEM_USER_REMOVE));
+const canAssignRoles = computed(() => hasAuth(PERM_SYSTEM_ROLE_MEMBER));
 
 const statusOptions = [
   { label: '全部状态', value: 'all' },
@@ -79,7 +85,7 @@ const selectedDeptIds = computed(() =>
 
 const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
   UserPage,
-  Api.User.User
+  Api.User.Detail
 >({
   api: async (): Promise<UserPage> => createUserPage(),
   transform: response => response,
@@ -95,7 +101,7 @@ const { columns, data, loading, pagination, mobilePagination, getData } = useNai
       onEdit: openEdit,
       onRemove: remove,
       onToggleActive: toggleActive,
-      onAssignRole: openAuthRole
+      onAssignRole: openRoleDialog
     }),
   paginationProps: { pageSizes: [10, 20, 50] }
 });
@@ -212,11 +218,11 @@ async function refreshAll() {
   await Promise.all([loadReferences(), loadUsers()]);
 }
 
-function rowKey(row: Api.User.User) {
+function rowKey(row: Api.User.Detail) {
   return row.id;
 }
 
-function isSelf(row: Api.User.User) {
+function isSelf(row: Api.User.Detail) {
   return String(row.id) === authStore.userInfo.userId;
 }
 
@@ -225,17 +231,17 @@ function openCreate() {
   formVisible.value = true;
 }
 
-function openEdit(user: Api.User.User) {
+function openEdit(user: Api.User.Detail) {
   editing.value = user;
   formVisible.value = true;
 }
 
-function openAuthRole(user: Api.User.User) {
-  authRoleTarget.value = user;
-  authRoleVisible.value = true;
+function openRoleDialog(user: Api.User.Detail) {
+  roleDialogTarget.value = user;
+  roleDialogVisible.value = true;
 }
 
-function toggleActive(user: Api.User.User) {
+function toggleActive(user: Api.User.Detail) {
   if (isProtectedAdminUser(user)) {
     window.$message?.warning('系统管理员账号不能停用');
     return;
@@ -258,7 +264,7 @@ function toggleActive(user: Api.User.User) {
   });
 }
 
-function remove(user: Api.User.User) {
+function remove(user: Api.User.Detail) {
   if (isProtectedAdminUser(user)) {
     window.$message?.warning('系统管理员账号不能删除');
     return;
@@ -525,9 +531,9 @@ onBeforeUnmount(stopSidebarResize);
       :can-assign-roles="canAssignRoles"
       @saved="refreshAll"
     />
-    <UserAuthRoleDialog
-      v-model:visible="authRoleVisible"
-      :user="authRoleTarget"
+    <UserRoleDialog
+      v-model:visible="roleDialogVisible"
+      :user="roleDialogTarget"
       :role-options="roleOptions"
       @saved="refreshAll"
     />

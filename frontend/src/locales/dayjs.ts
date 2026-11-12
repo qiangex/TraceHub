@@ -14,7 +14,7 @@ export function setDayjsLocale(lang: App.I18n.LangType = 'zh-CN') {
     'en-US': 'en'
   } satisfies Record<App.I18n.LangType, string>;
 
-  const l = lang || localStg.get('lang') || 'zh-CN';
+  const resolvedLanguage = lang || localStg.get('lang') || 'zh-CN';
 
-  locale(localMap[l]);
+  locale(localMap[resolvedLanguage]);
 }

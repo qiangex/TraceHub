@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 test('项目页默认卡片，可切换紧凑表格并分页', async ({ appPage }) => {
-  await appPage.goto('/records/projects');
+  await appPage.goto('/ledger/projects');
 
   await expect(appPage.locator('.project-card')).toHaveCount(12);
 
@@ -28,7 +28,7 @@ test('项目页默认卡片，可切换紧凑表格并分页', async ({ appPage 
 
 test('1280 宽桌面下紧凑表格仍显示风险与操作列', async ({ appPage }) => {
   await appPage.setViewportSize({ width: 1280, height: 800 });
-  await appPage.goto('/records/projects');
+  await appPage.goto('/ledger/projects');
   await appPage.locator('.project-view-switch .n-radio-button').filter({ hasText: '紧凑' }).click();
 
   const metrics = await appPage.locator('.n-data-table-base-table').evaluate(element => ({
@@ -43,7 +43,7 @@ test('1280 宽桌面下紧凑表格仍显示风险与操作列', async ({ appPag
 
 test('无项目写权限时只读，不显示新建、编辑和删除入口', async ({ appPage, apiMock }) => {
   apiMock.permissions.splice(0, apiMock.permissions.length);
-  await appPage.goto('/records/projects');
+  await appPage.goto('/ledger/projects');
 
   await expect(appPage.locator('.project-card')).toHaveCount(12);
   await expect(appPage.getByRole('button', { name: /新建项目/ })).toHaveCount(0);
@@ -78,20 +78,20 @@ test('未归类入口只打开未归类记录', async ({ appPage, apiMock }) => 
     stale: 0
   });
 
-  await appPage.goto('/records/projects');
+  await appPage.goto('/ledger/projects');
   await appPage
     .locator('.project-card')
     .filter({ hasText: '未归类' })
     .getByRole('link', { name: '未归类' })
     .click();
 
-  await expect(appPage).toHaveURL(/records\/ledger\?.*project_id=0/);
+  await expect(appPage).toHaveURL(/ledger\/items\?.*project_id=0/);
   await expect(appPage.locator('.n-data-table-tbody').getByText('未归类记录')).toBeVisible();
   await expect(appPage.locator('.n-data-table-tbody .n-data-table-tr')).toHaveCount(1);
 });
 
 test('刷新项目汇总失败时保留旧数据并提示重试', async ({ appPage, apiMock }) => {
-  await appPage.goto('/records/projects');
+  await appPage.goto('/ledger/projects');
   await expect(appPage.locator('.project-card')).toHaveCount(12);
 
   apiMock.projectSummaryError = 500;

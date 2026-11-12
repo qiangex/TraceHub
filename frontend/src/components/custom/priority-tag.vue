@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { PRIORITIES, colorOf, labelOf } from '@/constants/business';
+import { ITEM_PRIORITIES } from '@/constants/item';
+import { colorOf, labelOf } from '@/utils/option';
 
 defineOptions({
   name: 'PriorityTag'
@@ -8,8 +9,8 @@ defineOptions({
 
 const props = defineProps<{ priority: Api.Item.Priority }>();
 
-const label = computed(() => labelOf(PRIORITIES, props.priority));
-const color = computed(() => colorOf(PRIORITIES, props.priority));
+const label = computed(() => labelOf(ITEM_PRIORITIES, props.priority));
+const color = computed(() => colorOf(ITEM_PRIORITIES, props.priority));
 </script>
 
 <template>

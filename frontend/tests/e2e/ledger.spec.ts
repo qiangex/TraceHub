@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 test('台账支持筛选、重置和分页', async ({ appPage }) => {
-  await appPage.goto('/records/ledger');
+  await appPage.goto('/ledger/items');
 
   const rows = appPage.locator('.n-data-table-tbody .n-data-table-tr');
   await expect(rows).toHaveCount(10);
@@ -19,7 +19,7 @@ test('台账支持筛选、重置和分页', async ({ appPage }) => {
 });
 
 test('可以从台账新建记录并刷新列表', async ({ appPage, apiMock }) => {
-  await appPage.goto('/records/ledger');
+  await appPage.goto('/ledger/items');
   await appPage.getByRole('button', { name: /新建记录/ }).click();
 
   const dialog = appPage.getByRole('dialog');
@@ -32,7 +32,7 @@ test('可以从台账新建记录并刷新列表', async ({ appPage, apiMock }) 
 });
 
 test('编辑记录需要确认后再保存', async ({ appPage, apiMock }) => {
-  await appPage.goto('/records/ledger');
+  await appPage.goto('/ledger/items');
   await appPage.locator('.n-data-table-tbody button[title="编辑"]').first().click();
 
   const titleInput = appPage.getByPlaceholder('一句话说清问题、需求或要跟进的事项');

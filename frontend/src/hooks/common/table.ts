@@ -106,13 +106,13 @@ export function useNaivePaginatedTable<ResponseData, ApiData>(
 
   // this is for mobile, if the system does not support mobile, you can use `pagination` directly
   const mobilePagination = computed(() => {
-    const p: PaginationProps = {
+    const paginationProps: PaginationProps = {
       ...pagination,
       pageSlot: isMobile.value ? 3 : 9,
       prefix: !isMobile.value && showTotal.value ? pagination.prefix : undefined
     };
 
-    return p;
+    return paginationProps;
   });
 
   const paginationParams = computed(() => {

@@ -8,19 +8,19 @@ import { downloadBlob } from '@/utils/common';
 import { exportWorklogs, fetchWorklogs, fetchWorklogReport, fetchWorklogSummary } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
-import { useWorklogMutations } from '@/hooks/business/worklog';
+import { useWorklogMutations } from '@/hooks/business/use-worklog-mutations';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
-import WorklogFilterBar from './modules/filter-bar.vue';
+import WorklogFilterBar from './components/worklog-filter-bar.vue';
 import { createWorklogGroupColumns } from './modules/group-columns';
 import type { WorklogGroupRow } from './modules/group-columns';
 import type { WorklogPeriodMode } from './modules/period-options';
 import { createWorklogColumns } from './modules/table-columns';
 import type { WorklogSortField } from './modules/table-columns';
-import WorklogFormDialog from './modules/worklog-form-dialog.vue';
-import WorklogOverview from './modules/worklog-overview.vue';
-import WorklogReportDialog from './modules/worklog-report-dialog.vue';
+import WorklogFormDialog from './components/worklog-form-dialog.vue';
+import WorklogOverview from './components/worklog-overview.vue';
+import WorklogReportDialog from './components/worklog-report-dialog.vue';
 
-type WorklogListResponse = FlatResponseData<unknown, Api.Common.PageResult<Api.Worklog.Item>>;
+type WorklogListResponse = FlatResponseData<unknown, Api.Common.PageResult<Api.Worklog.ListItem>>;
 
 const metaStore = useMetaStore();
 const { bool: formVisible, setTrue: openForm } = useBoolean();
@@ -41,7 +41,7 @@ const sortState = ref<{ field: WorklogSortField; order: 'ascend' | 'descend' } |
 const checkedIds = ref<number[]>([]);
 const overviewDimension = ref<'project' | 'user'>('project');
 const summary = ref<Api.Worklog.Summary | null>(null);
-const editing = ref<Api.Worklog.Item | null>(null);
+const editing = ref<Api.Worklog.ListItem | null>(null);
 const reportFilters = ref<Api.Worklog.ReportFilters>({});
 const groupRows = ref<WorklogGroupRow[]>([]);
 const groupLoading = ref(false);
@@ -141,7 +141,7 @@ const totalDaysLabel = computed(() =>
 );
 const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
   WorklogListResponse,
-  Api.Worklog.Item
+  Api.Worklog.ListItem
 >({
   api: (): Promise<WorklogListResponse> =>
     fetchWorklogs({
@@ -295,12 +295,12 @@ function openCreate() {
   openForm();
 }
 
-function openEdit(row: Api.Worklog.Item) {
+function openEdit(row: Api.Worklog.ListItem) {
   editing.value = row;
   openForm();
 }
 
-function remove(row: Api.Worklog.Item) {
+function remove(row: Api.Worklog.ListItem) {
   window.$dialog?.warning({
     title: '删除报工',
     content: `确认删除 ${row.work_date} 的 ${row.days} 人天？`,
@@ -532,4 +532,4 @@ onMounted(() => {
   </div>
 </template>
 
-<style src="./modules/worklog-theme.css"></style>
+<style src="@/styles/pages/summary/worklogs.css"></style>

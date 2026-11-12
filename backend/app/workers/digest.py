@@ -12,7 +12,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.db.session import SessionLocal
-from app.services.ai import weekly_report
+from app.services.ai import build_weekly_report
 
 REPORT_DIR = Path("data/reports")
 
@@ -23,7 +23,7 @@ def generate(
 ) -> Path:
     days = days or 7
     with SessionLocal() as db:
-        report = weekly_report(db, days=days, project_id=project_id)
+        report = build_weekly_report(db, days=days, project_id=project_id)
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")

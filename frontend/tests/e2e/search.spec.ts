@@ -11,7 +11,7 @@ test('结构化查询只展示记录，不混入资料线索', async ({ appPage 
 
   await expect(appPage.getByRole('heading', { name: '支撑记录' })).toBeVisible();
   await expect(appPage.getByRole('heading', { name: '原文线索' })).toHaveCount(0);
-  await expect(appPage.locator('.qa-result__deck')).toContainText('0 份资料');
+  await expect(appPage.locator('.search-result__deck')).toContainText('0 份资料');
   await expect(appPage.getByRole('button', { name: '去资料库核对' })).toHaveCount(0);
 });
 
@@ -32,7 +32,7 @@ test('零命中去台账时会去掉时间条件并保留其余筛选', async ({
 
   await appPage.getByRole('button', { name: '放宽时间，去台账' }).click();
 
-  await expect(appPage).toHaveURL(/\/records\/ledger/);
+  await expect(appPage).toHaveURL(/\/ledger\/items/);
   await expect(appPage).toHaveURL(/overdue_only=1/);
   await expect(appPage).not.toHaveURL(/due_after/);
   await expect(appPage).not.toHaveURL(/due_before/);
@@ -45,13 +45,13 @@ test('资料命中抽屉优先展示片段，并支持翻页和原文定位', as
   await expect(appPage.getByRole('heading', { name: '原文线索' })).toBeVisible();
   await expect(appPage.getByText('另有 1 份相同文件')).toBeVisible();
 
-  await appPage.locator('.qa-document-item').first().click();
-  const drawer = appPage.locator('.qa-document-drawer');
+  await appPage.locator('.search-document-item').first().click();
+  const drawer = appPage.locator('.search-document-drawer');
   const drawerPanel = appPage.locator('.n-drawer');
   await expect(drawer).toBeVisible();
   await expect(drawerPanel.getByText('第 1 / 2 份')).toBeVisible();
   await expect(drawer.getByRole('button', { name: '在原文中定位' })).toBeVisible();
-  await expect(drawer.locator('.qa-document-drawer__quote mark').first()).toBeVisible();
+  await expect(drawer.locator('.search-document-snippet__quote mark').first()).toBeVisible();
   await expect(drawer.getByText('另有 1 份相同文件已合并')).toBeVisible();
   await expect(drawer.getByText('版本数量')).toBeVisible();
 

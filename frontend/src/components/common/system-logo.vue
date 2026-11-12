@@ -1,3 +1,9 @@
+<script setup lang="ts">
+defineOptions({
+  name: 'SystemLogo'
+});
+</script>
+
 <template>
   <div class="app-logo">
     <svg

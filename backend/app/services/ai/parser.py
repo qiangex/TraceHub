@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from app.core.time import local_today
-from app.models.enums import ItemType, Priority
+from app.models.enums import ItemPriority, ItemType
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ class ParseResult:
     title: str
     description: str | None = None
     due_date: date | None = None
-    priority: str = Priority.MEDIUM
+    priority: str = ItemPriority.MEDIUM
     assignee_name: str | None = None
     project_name: str | None = None
     tag_names: list[str] = field(default_factory=list)
@@ -196,10 +196,10 @@ def _detect_type(text: str) -> tuple[str, bool]:
 
 def _detect_priority(text: str) -> tuple[str, bool]:
     if any(keyword in text for keyword in HIGH_PRIORITY_KEYWORDS):
-        return Priority.HIGH, True
+        return ItemPriority.HIGH, True
     if any(keyword in text for keyword in LOW_PRIORITY_KEYWORDS):
-        return Priority.LOW, True
-    return Priority.MEDIUM, False
+        return ItemPriority.LOW, True
+    return ItemPriority.MEDIUM, False
 
 
 def _match_longest(text: str, names: list[str]) -> str | None:
@@ -316,8 +316,8 @@ def parse_with_llm(
     scene: str = "ai.parse",
 ) -> ParseResult | None:
     """调用大模型解析；失败返回 None，由调用方回退规则解析。"""
+    from app.services.ai.chat import chat_json
     from app.services.ai.prompt import join_names, truncate
-    from app.services.ai.provider import chat_json
 
     user_prompt = (
         f"今天的日期是 {local_today().isoformat()}。\n"
@@ -350,7 +350,7 @@ def parse_with_llm(
         title=(data.get("title") or _make_title(text))[:255],
         description=data.get("description") or None,
         due_date=due,
-        priority=_pick(data.get("priority"), [str(item) for item in Priority], Priority.MEDIUM),
+        priority=_pick(data.get("priority"), [str(item) for item in ItemPriority], ItemPriority.MEDIUM),
         assignee_name=data.get("assignee_name") or None,
         project_name=data.get("project_name") or None,
         tag_names=[str(item) for item in (data.get("tags") or [])],
@@ -360,7 +360,7 @@ def parse_with_llm(
     )
 
 
-def build_draft(
+def build_item_draft(
     text: str,
     context: dict,
     use_llm: bool = True,
@@ -370,10 +370,10 @@ def build_draft(
     scene: str = "ai.parse",
 ) -> ParseResult:
     """优先大模型，失败回退规则解析。"""
-    from app.services.ai.provider import llm_available
+    from app.services.ai.chat import is_llm_available
 
     llm_failed = False
-    if use_llm and llm_available(db):
+    if use_llm and is_llm_available(db):
         try:
             if result := parse_with_llm(text, context, db=db, user_id=user_id, scene=scene):
                 return result

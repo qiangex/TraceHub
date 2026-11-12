@@ -6,6 +6,6 @@ export function isProtectedAdminRole(roleKey: string | null | undefined) {
   return roleKey === PROTECTED_ADMIN_ROLE_KEY;
 }
 
-export function isProtectedAdminUser(user: Pick<Api.User.User, 'username'>) {
+export function isProtectedAdminUser(user: Pick<Api.User.Detail, 'username'>) {
   return user.username === PROTECTED_ADMIN_USERNAME;
 }

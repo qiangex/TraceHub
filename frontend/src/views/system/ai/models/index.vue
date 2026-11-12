@@ -2,13 +2,19 @@
 import { computed, onMounted, ref } from 'vue';
 import type { FlatResponseData } from '@sa/axios';
 import { deleteAiProvider, fetchAiProviders } from '@/service/api';
+import {
+  PERM_AI_PROVIDER_ADD,
+  PERM_AI_PROVIDER_EDIT,
+  PERM_AI_PROVIDER_REMOVE,
+  PERM_AI_PROVIDER_TEST
+} from '@/constants/permissions';
 import { useAppStore } from '@/store/modules/app';
-import { useAuth } from '@/hooks/business/auth';
+import { useAuth } from '@/hooks/business/use-auth';
 import { useNaiveTable } from '@/hooks/common/table';
-import SvgIcon from '@/components/custom/svg-icon.vue';
-import AiSettingsDialog from '../modules/ai-settings-dialog.vue';
-import ProviderFormDialog from '../modules/provider-form-dialog.vue';
-import { createProviderColumns } from '../modules/table-columns';
+import SvgIcon from '@/components/common/svg-icon.vue';
+import AiSettingsDialog from './components/ai-settings-dialog.vue';
+import ProviderFormDialog from './components/provider-form-dialog.vue';
+import { createProviderColumns } from './modules/provider-columns';
 
 /**
  * AI 能力 → 模型配置。
@@ -21,10 +27,10 @@ const refreshing = ref(false);
 const formVisible = ref(false);
 const settingsVisible = ref(false);
 const editing = ref<Api.Ai.Provider | null>(null);
-const canAdd = computed(() => hasAuth('ai:provider:add'));
-const canEdit = computed(() => hasAuth('ai:provider:edit'));
-const canRemove = computed(() => hasAuth('ai:provider:remove'));
-const canPullModels = computed(() => hasAuth('ai:provider:test'));
+const canAdd = computed(() => hasAuth(PERM_AI_PROVIDER_ADD));
+const canEdit = computed(() => hasAuth(PERM_AI_PROVIDER_EDIT));
+const canRemove = computed(() => hasAuth(PERM_AI_PROVIDER_REMOVE));
+const canPullModels = computed(() => hasAuth(PERM_AI_PROVIDER_TEST));
 
 const { columns, data, loading, getData } = useNaiveTable<
   FlatResponseData<unknown, Api.Ai.Provider[]>,
@@ -192,5 +198,3 @@ onMounted(refresh);
     <AiSettingsDialog v-model:visible="settingsVisible" />
   </div>
 </template>
-
-<style scoped></style>

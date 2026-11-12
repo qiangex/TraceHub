@@ -22,7 +22,7 @@ const { bool: open } = useBoolean();
 const loading = ref(false);
 const onlyMine = ref(true);
 const summary = ref<Api.Reminder.Summary>({ total: 0, overdue: 0, due_today: 0, due_soon: 0, stale: 0 });
-const items = ref<Api.Reminder.Item[]>([]);
+const items = ref<Api.Reminder.Entry[]>([]);
 const documentVisibility = useDocumentVisibility();
 
 /** 后台刷新不需要每次都请求：聚焦、切回标签页、轮询共用同一个节流窗口。 */
@@ -67,9 +67,9 @@ async function toggleScope(value: boolean) {
   await load();
 }
 
-function openItem(reminder: Api.Reminder.Item) {
+function openItem(reminder: Api.Reminder.Entry) {
   open.value = false;
-  router.push({ name: 'item', params: { id: reminder.item.id } });
+  router.push({ name: 'ledger_item', params: { id: reminder.item.id } });
 }
 
 onMounted(async () => {

@@ -1,0 +1,17 @@
+"""AI 调用设置接口模型。"""
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AiSettingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    total_timeout_seconds: float
+    log_capture_bodies: bool
+    log_body_max_chars: int
+
+
+class AiSettingUpdate(BaseModel):
+    total_timeout_seconds: float | None = Field(default=None, ge=1, le=300)
+    log_capture_bodies: bool | None = None
+    log_body_max_chars: int | None = Field(default=None, ge=0, le=10_000_000)

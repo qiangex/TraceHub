@@ -12,10 +12,18 @@ from app.core.data_scope import resolve_data_scope
 from app.db.session import get_db
 from app.main import app as fastapi_app
 from app.models import AiProvider, User
-from app.schemas.document import DocumentCommitRequest, DocumentCommitResult, ParsedEntry
-from app.services.documents import commit_entries, parse_document
+from app.schemas.library.import_parse import (
+    LibraryImportCommitRequest,
+)
+from app.schemas.library.import_parse import (
+    LibraryImportCommitResult as DocumentCommitResult,
+)
+from app.schemas.library.import_parse import (
+    LibraryImportEntry as ParsedEntry,
+)
+from app.services.library.parsing import commit_entries, parse_document
 
-OPTIONS_API = "/api/v1/imports/options"
+OPTIONS_API = "/api/v1/library/import-tasks/options"
 TINY_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Wl6sAAAAASUVORK5CYII="
 )
@@ -99,7 +107,7 @@ def _commit(client, headers, payload: dict):
     try:
         result = commit_entries(
             db,
-            DocumentCommitRequest.model_validate(payload),
+            LibraryImportCommitRequest.model_validate(payload),
             actor,
             data_scope=resolve_data_scope(db, actor),
         )
@@ -227,14 +235,14 @@ def test_description_drops_clauses_already_summarized_by_title(client, auth_head
 
 
 def test_description_omits_number_when_only_title_remains():
-    from app.services.documents.md import make_description
+    from app.services.library.parsing.md import make_description
 
     title = "产品结构树归档，6004影响结构树存在相同节点时xml的接收"
     assert make_description(f"1.{title}（1天）", title) is None
 
 
 def test_description_does_not_start_with_leftover_punctuation():
-    from app.services.documents.md import make_description
+    from app.services.library.parsing.md import make_description
 
     title = "档案数据模块信息包上传时要调用四性检测，失败的跳过并记录原因"
     raw = "5.档案数据模块信息包上传时要调用四性检测，成功的方可进行接收，失败的跳过并记录原因。"
@@ -338,9 +346,12 @@ def test_docx_images_are_committed_as_attachments(client, auth_headers, tmp_path
     assert commit.status_code == 200, commit.text
     assert commit.json()["attachments"] == 1
 
-    item = client.get(f"/api/v1/items/{commit.json()['items'][0]['id']}", headers=auth_headers).json()
+    item = client.get(f"/api/v1/ledger/items/{commit.json()['items'][0]['id']}", headers=auth_headers).json()
     assert item["attachments"][0]["filename"].endswith(".png")
-    download = client.get(item["attachments"][0]["url"], headers=auth_headers)
+    download = client.get(
+        f"/api/v1/ledger/attachments/{item['attachments'][0]['id']}/download",
+        headers=auth_headers,
+    )
     assert download.status_code == 200
     assert download.content == TINY_PNG
     from app.core.storage import get_storage, import_batch_prefix
@@ -353,7 +364,7 @@ def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_pa
     from docx.shared import Inches
 
     from app.core.config import settings
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
     _enable_llm(client)
@@ -422,7 +433,7 @@ def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
     from docx import Document
 
     from app.core.config import settings
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
     _enable_llm(client)
@@ -470,7 +481,7 @@ def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
 
 
 def test_document_chunks_split_an_oversized_single_paragraph():
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     text = "长" * (llm.CHUNK_SIZE * 2 + 10)
     chunks = llm._chunks(text)
@@ -481,7 +492,7 @@ def test_document_chunks_split_an_oversized_single_paragraph():
 
 
 def test_fallback_chunks_stay_within_single_minute_request_budget():
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     text = "\n\n".join(f"第 {index} 条：{'内容' * 240}" for index in range(13))
     chunks = llm._fallback_chunks(text)
@@ -491,9 +502,9 @@ def test_fallback_chunks_stay_within_single_minute_request_budget():
 
 
 def test_normal_document_uses_one_model_request(monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
-    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    monkeypatch.setattr(llm, "is_available", lambda db=None: True)
     calls: list[dict] = []
 
     def fake_chat_json(system, user, **kwargs):
@@ -522,9 +533,9 @@ def test_normal_document_uses_one_model_request(monkeypatch):
 
 
 def test_single_request_failure_retries_with_large_chunks(monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
-    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    monkeypatch.setattr(llm, "is_available", lambda db=None: True)
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
@@ -554,9 +565,9 @@ def test_single_request_failure_retries_with_large_chunks(monkeypatch):
 
 
 def test_many_expected_entries_skip_single_request(monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
-    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    monkeypatch.setattr(llm, "is_available", lambda db=None: True)
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
@@ -576,9 +587,9 @@ def test_many_expected_entries_skip_single_request(monkeypatch):
 
 
 def test_chunk_failures_are_not_exposed_as_user_warnings(monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
-    monkeypatch.setattr(llm, "available", lambda db=None: True)
+    monkeypatch.setattr(llm, "is_available", lambda db=None: True)
     monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: None)
 
     entries, warnings = llm.structure_text("第一段\n\n第二段")
@@ -592,7 +603,7 @@ def test_full_model_failure_falls_back_to_rules_without_technical_warning(
     auth_headers,
     monkeypatch,
 ):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     _enable_llm(client)
     monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: None)
@@ -613,7 +624,7 @@ def test_partial_model_failure_falls_back_to_rules_without_user_warning(
     auth_headers,
     monkeypatch,
 ):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     _enable_llm(client)
 
@@ -802,7 +813,7 @@ def test_commit_creates_items_and_worklogs(client, auth_headers, project):
     assert body["worklogs"] == 1
 
     first = body["items"][0]
-    detail = client.get(f"/api/v1/items/{first['id']}", headers=auth_headers).json()
+    detail = client.get(f"/api/v1/ledger/items/{first['id']}", headers=auth_headers).json()
     assert detail["estimated_days"] == 2.0
     assert detail["actual_days"] == 2.0
     assert detail["project_id"] == project.id
@@ -810,7 +821,7 @@ def test_commit_creates_items_and_worklogs(client, auth_headers, project):
     assert detail["created_at"].startswith("2025-03-25")
     assert detail["completed_at"].startswith("2025-03-26")
 
-    ledger = client.get("/api/v1/items", params={"q": "回收站加清空按钮"}, headers=auth_headers).json()
+    ledger = client.get("/api/v1/ledger/items", params={"keyword": "回收站加清空按钮"}, headers=auth_headers).json()
     assert ledger["total"] == 1
 
 
@@ -832,7 +843,7 @@ def test_commit_keeps_content_and_raw_text_separate(client, auth_headers):
     assert response.status_code == 200, response.text
 
     item_id = response.json()["items"][0]["id"]
-    detail = client.get(f"/api/v1/items/{item_id}", headers=auth_headers).json()
+    detail = client.get(f"/api/v1/ledger/items/{item_id}", headers=auth_headers).json()
     assert detail["description"] == "日志输出问题"
     assert detail["raw_text"] == raw_text
 
@@ -865,7 +876,7 @@ MESSY_TEXT = """这周的会开完了，几个事记一下。
 
 
 def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     _enable_llm(client)
     monkeypatch.setattr(
@@ -916,7 +927,7 @@ def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
 
 
 def test_llm_description_is_not_rewritten_by_rule_cleanup(client, auth_headers, monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     description = "归档时间，改在和归档人一块写。字段显示在归档人姓名旁边，保存后同步更新时间。"
     _enable_llm(client)
@@ -941,7 +952,7 @@ def test_llm_description_is_not_rewritten_by_rule_cleanup(client, auth_headers, 
 
 
 def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     _enable_llm(client)
 
@@ -957,7 +968,7 @@ def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
 
 
 def test_auto_structured_markdown_uses_the_model_when_available(client, auth_headers, monkeypatch):
-    from app.services.documents import llm
+    from app.services.library.parsing import llm
 
     prompts: list[str] = []
 

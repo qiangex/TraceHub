@@ -2,39 +2,13 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import (
-    ai,
-    attachments,
-    auth,
-    depts,
-    imports,
-    items,
-    library,
-    menus,
-    projects,
-    reminders,
-    roles,
-    search,
-    stats,
-    tags,
-    users,
-    worklogs,
-)
+from app.api.v1.ai import router as ai
+from app.api.v1.ledger import router as ledger
+from app.api.v1.library import router as library
+from app.api.v1.system import router as system
 
 api_router = APIRouter()
-api_router.include_router(auth.router)
-api_router.include_router(users.router)
-api_router.include_router(depts.router)
-api_router.include_router(roles.router)
-api_router.include_router(menus.router)
-api_router.include_router(projects.router)
-api_router.include_router(tags.router)
-api_router.include_router(items.router)
-api_router.include_router(search.router)
-api_router.include_router(stats.router)
-api_router.include_router(reminders.router)
-api_router.include_router(attachments.router)
-api_router.include_router(ai.router)
-api_router.include_router(worklogs.router)
-api_router.include_router(imports.router)
+api_router.include_router(system.router)
+api_router.include_router(ledger.router)
 api_router.include_router(library.router)
+api_router.include_router(ai.router)

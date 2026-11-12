@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LOG_KINDS } from '@/constants/business';
+import { ITEM_LOG_KINDS } from '@/constants/item';
 import { formatDateTime } from '@/utils/common';
 
 defineOptions({
@@ -40,7 +40,7 @@ function fieldChanges(log: Api.Item.Log) {
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-baseline gap-8px text-11px">
           <strong class="text-ink">{{ log.author?.display_name ?? '系统' }}</strong>
-          <span class="text-muted">{{ LOG_KINDS[log.kind] ?? log.kind }}</span>
+          <span class="text-muted">{{ ITEM_LOG_KINDS[log.kind] ?? log.kind }}</span>
           <span class="tabular text-muted">{{ formatDateTime(log.occurred_at) }}</span>
         </div>
         <p class="mt-4px text-12.5px leading-relaxed break-words whitespace-pre-wrap">{{ log.body }}</p>

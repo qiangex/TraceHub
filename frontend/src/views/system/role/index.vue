@@ -3,22 +3,29 @@ import { computed, onMounted, ref } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import { isProtectedAdminRole } from '@/constants/rbac';
 import { deleteRole, fetchDeptOptions, fetchRoleMenuOptions, fetchRoles, updateRole } from '@/service/api';
-import { useAuth } from '@/hooks/business/auth';
+import {
+  PERM_SYSTEM_ROLE_ADD,
+  PERM_SYSTEM_ROLE_ASSIGN,
+  PERM_SYSTEM_ROLE_EDIT,
+  PERM_SYSTEM_ROLE_MEMBER,
+  PERM_SYSTEM_ROLE_REMOVE
+} from '@/constants/permissions';
+import { useAuth } from '@/hooks/business/use-auth';
 import { useNaivePaginatedTable } from '@/hooks/common/table';
-import SvgIcon from '@/components/custom/svg-icon.vue';
-import RoleFormDialog from './modules/role-form-dialog.vue';
-import RolePermissionDialog from './modules/role-permission-dialog.vue';
-import RoleUsersDialog from './modules/role-users-dialog.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
+import RoleFormDialog from './components/role-form-dialog.vue';
+import RolePermissionDialog from './components/role-permission-dialog.vue';
+import RoleUsersDialog from './components/role-users-dialog.vue';
 import { createRoleColumns } from './modules/table-columns';
 
 type RolePage = {
-  data: Api.Role.Role[];
+  data: Api.Role.ListItem[];
   pageNum: number;
   pageSize: number;
   total: number;
 };
 
-const allRoles = ref<Api.Role.Role[]>([]);
+const allRoles = ref<Api.Role.ListItem[]>([]);
 const menuTree = ref<Api.Menu.Node[]>([]);
 const deptOptions = ref<Api.Dept.Brief[]>([]);
 const keyword = ref('');
@@ -28,18 +35,18 @@ const referencesLoading = ref(false);
 const referencesReady = ref(false);
 const checkedRowKeys = ref<Array<string | number>>([]);
 const formVisible = ref(false);
-const editing = ref<Api.Role.Role | null>(null);
+const editing = ref<Api.Role.ListItem | null>(null);
 const permissionVisible = ref(false);
-const permissionTarget = ref<Api.Role.Role | null>(null);
+const permissionTarget = ref<Api.Role.ListItem | null>(null);
 const usersVisible = ref(false);
-const usersTarget = ref<Api.Role.Role | null>(null);
+const usersTarget = ref<Api.Role.ListItem | null>(null);
 const { hasAuth } = useAuth();
 
-const canAdd = computed(() => hasAuth('system:role:add'));
-const canEdit = computed(() => hasAuth('system:role:edit'));
-const canRemove = computed(() => hasAuth('system:role:remove'));
-const canAssign = computed(() => hasAuth('system:role:assign'));
-const canAssignUsers = computed(() => hasAuth('system:role:member'));
+const canAdd = computed(() => hasAuth(PERM_SYSTEM_ROLE_ADD));
+const canEdit = computed(() => hasAuth(PERM_SYSTEM_ROLE_EDIT));
+const canRemove = computed(() => hasAuth(PERM_SYSTEM_ROLE_REMOVE));
+const canAssign = computed(() => hasAuth(PERM_SYSTEM_ROLE_ASSIGN));
+const canAssignUsers = computed(() => hasAuth(PERM_SYSTEM_ROLE_MEMBER));
 
 const statusOptions = [
   { label: '全部状态', value: 'all' },
@@ -69,7 +76,7 @@ const filteredRoles = computed(() => {
 
 const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
   RolePage,
-  Api.Role.Role
+  Api.Role.ListItem
 >({
   api: async (): Promise<RolePage> => createRolePage(),
   transform: response => response,
@@ -158,7 +165,7 @@ watchDebounced(
   { debounce: 300, maxWait: 1000 }
 );
 
-function rowKey(row: Api.Role.Role) {
+function rowKey(row: Api.Role.ListItem) {
   return row.id;
 }
 
@@ -167,7 +174,7 @@ function openCreate() {
   formVisible.value = true;
 }
 
-function openEdit(role: Api.Role.Role) {
+function openEdit(role: Api.Role.ListItem) {
   editing.value = role;
   formVisible.value = true;
 }
@@ -176,7 +183,7 @@ function editSelected() {
   if (selectedRole.value) openEdit(selectedRole.value);
 }
 
-function openPermission(role: Api.Role.Role) {
+function openPermission(role: Api.Role.ListItem) {
   if (!referencesReady.value) {
     window.$message?.warning(
       referencesLoading.value ? '权限数据加载中，请稍后重试' : '权限数据加载失败，请刷新页面后重试'
@@ -187,12 +194,12 @@ function openPermission(role: Api.Role.Role) {
   permissionVisible.value = true;
 }
 
-function openUsers(role: Api.Role.Role) {
+function openUsers(role: Api.Role.ListItem) {
   usersTarget.value = role;
   usersVisible.value = true;
 }
 
-function remove(role: Api.Role.Role) {
+function remove(role: Api.Role.ListItem) {
   if (isProtectedAdminRole(role.role_key)) {
     window.$message?.warning('系统管理员角色不能删除');
     return;
@@ -213,7 +220,7 @@ function remove(role: Api.Role.Role) {
   });
 }
 
-function toggleStatus(role: Api.Role.Role) {
+function toggleStatus(role: Api.Role.ListItem) {
   if (isProtectedAdminRole(role.role_key)) {
     window.$message?.warning('系统管理员角色不能停用');
     return;

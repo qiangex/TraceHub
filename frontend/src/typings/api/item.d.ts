@@ -77,24 +77,30 @@ declare namespace Api {
       attachments: Api.Attachment.ListItem[];
     }
 
-    interface Payload {
+    interface CreatePayload {
       title: string;
       type: Type;
       description?: string | null;
       project_id?: number | null;
       dept_id?: number | null;
       source?: string | null;
+      raw_text?: string | null;
+      reporter_id?: number | null;
       assignee_id?: number | null;
       status?: Status;
       priority?: Priority;
       due_date?: string | null;
       estimated_days?: number | null;
       tag_ids?: number[];
+      ai_meta?: Record<string, unknown> | null;
     }
+
+    /** 更新接口不接受 code 与 ai_meta；这两个字段只在新建时由后端写入。 */
+    type UpdatePayload = Partial<Omit<CreatePayload, 'ai_meta'>>;
 
     /** 台账筛选条件，和后端查询参数一一对应。 */
     interface Filters {
-      q?: string;
+      keyword?: string;
       /** 0 表示未归类 */
       project_id?: number | null;
       type?: Type[];
@@ -119,7 +125,7 @@ declare namespace Api {
       pageSize?: number;
     }
 
-    interface BatchPayload {
+    interface BatchUpdatePayload {
       ids: number[];
       status?: Status;
       project_id?: number;

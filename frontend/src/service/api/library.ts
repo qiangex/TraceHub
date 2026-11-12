@@ -11,7 +11,7 @@ export function fetchLibraryDocuments(filters: Api.Library.Filters = {}) {
 }
 
 /** 资料详情 */
-export function fetchLibraryDocument(id: number, includeDeleted = false) {
+export function fetchLibraryDocumentDetail(id: number, includeDeleted = false) {
   return request<Api.Library.Detail>({
     url: `/library/documents/${id}`,
     method: 'get',
@@ -29,7 +29,6 @@ export function uploadLibraryFile(options: Api.Library.UploadOptions) {
   if (options.title) form.append('title', options.title);
   if (options.batchId) form.append('batch_id', options.batchId);
   if (options.versionNote) form.append('version_note', options.versionNote);
-  if (options.targetDocumentId) form.append('target_document_id', String(options.targetDocumentId));
 
   return request<Api.Library.UploadResult>({
     url: '/library/uploads',
@@ -42,7 +41,7 @@ export function uploadLibraryFile(options: Api.Library.UploadOptions) {
 
 /** 查询批量上传的暂存状态 */
 export function fetchLibraryUploads(batchId: string) {
-  return request<Api.Library.Upload[]>({
+  return request<Api.Library.UploadDraft[]>({
     url: '/library/uploads',
     method: 'get',
     params: { batch_id: batchId }
@@ -51,7 +50,7 @@ export function fetchLibraryUploads(batchId: string) {
 
 /** 查询当前数据范围内仍在处理或等待确认的上传 */
 export function fetchPendingLibraryUploads() {
-  return request<Api.Library.Upload[]>({
+  return request<Api.Library.UploadDraft[]>({
     url: '/library/uploads',
     method: 'get',
     params: { pending_only: true }
@@ -68,7 +67,7 @@ export function resolveLibraryUpload(id: number, payload: Api.Library.ResolvePay
 }
 
 /** 更新资料元数据 */
-export function updateLibraryDocument(id: number, payload: Partial<Api.Library.Document>) {
+export function updateLibraryDocument(id: number, payload: Api.Library.UpdatePayload) {
   return request<Api.Library.Detail>({
     url: `/library/documents/${id}`,
     method: 'patch',
@@ -77,7 +76,7 @@ export function updateLibraryDocument(id: number, payload: Partial<Api.Library.D
 }
 
 /** 资料移入回收站 */
-export function recycleLibraryDocument(id: number) {
+export function deleteLibraryDocument(id: number) {
   return request<{ detail: string }>({ url: `/library/documents/${id}`, method: 'delete' });
 }
 
@@ -87,8 +86,20 @@ export function restoreLibraryDocument(id: number) {
 }
 
 /** 上传指定资料的新版本 */
-export function uploadLibraryVersion(documentId: number, options: Api.Library.UploadOptions) {
-  return uploadLibraryFile({ ...options, targetDocumentId: documentId });
+export function uploadLibraryVersion(documentId: number, options: Api.Library.VersionUploadOptions) {
+  const form = new FormData();
+  form.append('file', options.file);
+
+  if (options.batchId) form.append('batch_id', options.batchId);
+  if (options.versionNote) form.append('version_note', options.versionNote);
+
+  return request<Api.Library.UploadResult>({
+    url: `/library/documents/${documentId}/versions`,
+    method: 'post',
+    data: form,
+    timeout: 120000,
+    headers: { 'Content-Type': 'multipart/form-data' }
+  });
 }
 
 /** 资料版本历史 */
@@ -195,7 +206,7 @@ export function fetchLibraryDocumentLinks(documentId: number, includeDeleted = f
 }
 
 /** 给记录关联一份资料版本 */
-export function createLibraryLink(documentId: number, payload: Api.Library.LinkPayload) {
+export function createLibraryLink(documentId: number, payload: Api.Library.LinkCreatePayload) {
   return request<Api.Library.Link>({
     url: `/library/documents/${documentId}/links`,
     method: 'post',

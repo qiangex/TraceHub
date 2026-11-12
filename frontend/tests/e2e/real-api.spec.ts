@@ -13,7 +13,7 @@ test.describe('真实后端冒烟', () => {
     await page.getByRole('button', { name: '确认' }).click();
 
     await expect(page).toHaveURL(/\/inbox/, { timeout: 20_000 });
-    await page.goto('/records/ledger');
+    await page.goto('/ledger/items');
     await expect(page.getByRole('button', { name: /新建记录/ })).toBeVisible();
   });
 });

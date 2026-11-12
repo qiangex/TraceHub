@@ -2,11 +2,16 @@
 import { computed, h, onMounted, ref, watch } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import { deleteMenu, fetchMenuRoutes, fetchMenuTree, updateMenu } from '@/service/api';
-import { useAuth } from '@/hooks/business/auth';
+import {
+  PERM_SYSTEM_MENU_ADD,
+  PERM_SYSTEM_MENU_EDIT,
+  PERM_SYSTEM_MENU_REMOVE
+} from '@/constants/permissions';
+import { useAuth } from '@/hooks/business/use-auth';
 import { useNaiveTable } from '@/hooks/common/table';
-import SvgIcon from '@/components/custom/svg-icon.vue';
-import MenuCascadeDeleteDialog from './modules/menu-cascade-delete-dialog.vue';
-import MenuFormDialog from './modules/menu-form-dialog.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
+import MenuCascadeDeleteDialog from './components/menu-cascade-delete-dialog.vue';
+import MenuFormDialog from './components/menu-form-dialog.vue';
 import { createMenuColumns } from './modules/table-columns';
 
 const keyword = ref('');
@@ -25,9 +30,9 @@ const isExpandAll = ref(false);
 const hasLoaded = ref(false);
 const { hasAuth } = useAuth();
 
-const canAdd = computed(() => hasAuth('system:menu:add'));
-const canEdit = computed(() => hasAuth('system:menu:edit'));
-const canRemove = computed(() => hasAuth('system:menu:remove'));
+const canAdd = computed(() => hasAuth(PERM_SYSTEM_MENU_ADD));
+const canEdit = computed(() => hasAuth(PERM_SYSTEM_MENU_EDIT));
+const canRemove = computed(() => hasAuth(PERM_SYSTEM_MENU_REMOVE));
 
 const statusOptions = [
   { label: '全部状态', value: 'all' },

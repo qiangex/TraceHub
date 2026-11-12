@@ -11,9 +11,11 @@ declare namespace Api {
       color: string;
     }
 
-    interface Payload {
-      name?: string;
+    interface CreatePayload {
+      name: string;
       color?: string;
     }
+
+    type UpdatePayload = Partial<CreatePayload>;
   }
 }

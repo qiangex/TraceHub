@@ -1,22 +1,22 @@
 import { h } from 'vue';
 import { NButton, NSwitch, NTag } from 'naive-ui';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 
 interface ColumnActions {
   canEdit: boolean;
   canRemove: boolean;
   canAssignRole: boolean;
   hasSelection: boolean;
-  isSelf: (row: Api.User.User) => boolean;
-  isProtectedAdmin: (row: Api.User.User) => boolean;
-  onEdit: (row: Api.User.User) => void;
-  onRemove: (row: Api.User.User) => void;
-  onToggleActive: (row: Api.User.User) => void;
-  onAssignRole: (row: Api.User.User) => void;
+  isSelf: (row: Api.User.Detail) => boolean;
+  isProtectedAdmin: (row: Api.User.Detail) => boolean;
+  onEdit: (row: Api.User.Detail) => void;
+  onRemove: (row: Api.User.Detail) => void;
+  onToggleActive: (row: Api.User.Detail) => void;
+  onAssignRole: (row: Api.User.Detail) => void;
 }
 
 /** 用户列表列定义：账号信息、部门、角色和启停状态集中展示，操作统一使用图标。 */
-export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.User.User>[] {
+export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.User.Detail>[] {
   const hasActions = actions.canEdit || actions.canRemove || actions.canAssignRole;
 
   return [
@@ -27,7 +27,7 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
             width: 44,
             align: 'center' as const,
             fixed: 'left' as const,
-            disabled: (row: Api.User.User) => actions.isSelf(row) || actions.isProtectedAdmin(row)
+            disabled: (row: Api.User.Detail) => actions.isSelf(row) || actions.isProtectedAdmin(row)
           }
         ]
       : []),
@@ -145,7 +145,7 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
             align: 'center' as const,
             titleAlign: 'center' as const,
             fixed: 'right' as const,
-            render: (row: Api.User.User) =>
+            render: (row: Api.User.Detail) =>
               h('div', { class: 'flex justify-center gap-2px' }, [
                 actions.canAssignRole
                   ? h(

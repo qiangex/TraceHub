@@ -21,7 +21,7 @@
 make db                          # 起数据库并等到 healthy
 make api                         # 起后端 127.0.0.1:18080
 make web                         # 起前端 localhost:9527
-make test && make lint           # 后端 pytest + ruff
+make test && make lint           # 后端 pytest + 结构检查 + ruff
 
 # 不用 make 时的等价命令
 cd backend && uv run uvicorn app.main:app --reload --port 18080

@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 from app.core.data_scope import DataScope, apply_item_scope, apply_worklog_scope
 from app.core.time import local_day_bounds, local_today
 from app.models import Item, UpdateLog, Worklog
-from app.models.enums import CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS
+from app.models.enums import ITEM_CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS
+from app.services.ai.chat import chat, is_llm_available
 from app.services.ai.prompt import truncate
-from app.services.ai.provider import chat, llm_available
 
 SUMMARY_SYSTEM_PROMPT = """你是项目台账助手。
 用不超过 150 字总结这条记录的当前结论、待办事项和风险，直接给结论，不要客套。"""
@@ -61,7 +61,7 @@ def summarize_item(db: Session, item: Item, *, user_id: int | None = None) -> di
     )
     lines = [f"{log.occurred_at:%m-%d} {log.author.display_name if log.author else '系统'}：{log.body}" for log in logs]
 
-    if llm_available(db) and lines:
+    if is_llm_available(db) and lines:
         prompt = (
             f"记录标题：{item.title}\n"
             f"当前状态：{ITEM_STATUS_LABELS.get(item.status, item.status)}\n"
@@ -128,7 +128,7 @@ def _fallback_report_text(
     )
 
 
-def weekly_report(
+def build_weekly_report(
     db: Session,
     days: int = 7,
     project_id: int | None = None,
@@ -151,14 +151,16 @@ def weekly_report(
         .scalars()
     )
     open_items = list(
-        db.execute(scoped(select(Item).where(active, Item.status.not_in(list(CLOSED_STATUSES))))).unique().scalars()
+        db.execute(
+            scoped(select(Item).where(active, Item.status.not_in(list(ITEM_CLOSED_STATUSES))))
+        ).unique().scalars()
     )
     overdue = list(
         db.execute(
             scoped(
                 select(Item).where(
                     active,
-                    Item.status.not_in(list(CLOSED_STATUSES)),
+                    Item.status.not_in(list(ITEM_CLOSED_STATUSES)),
                     Item.due_date.is_not(None),
                     Item.due_date < local_today(),
                 )
@@ -201,7 +203,7 @@ def weekly_report(
     if worklog_days:
         sources.append("工时")
 
-    if llm_available(db):
+    if is_llm_available(db):
         detail = truncate(
             "\n\n".join(f"## {title}\n" + ("\n".join(lines) or "无") for title, lines in sections.items()),
             80_000,

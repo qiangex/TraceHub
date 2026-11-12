@@ -7,12 +7,12 @@ from openpyxl import load_workbook
 from app.core.security import hash_password
 from app.models import User
 
-API = "/api/v1/worklogs"
+API = "/api/v1/ledger/worklogs"
 
 
 def _create_item(client, headers, **overrides) -> dict:
     payload = {"title": "示例需求", "type": "requirement", **overrides}
-    response = client.post("/api/v1/items", json=payload, headers=headers)
+    response = client.post("/api/v1/ledger/items", json=payload, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -155,7 +155,7 @@ def test_worklog_must_use_half_day_precision(client, auth_headers):
 def test_linked_worklog_project_must_match_item(client, auth_headers, project):
     item = _create_item(client, auth_headers, project_id=project.id)
     other = client.post(
-        "/api/v1/projects",
+        "/api/v1/ledger/projects",
         json={"name": "另一个项目"},
         headers=auth_headers,
     )
@@ -274,9 +274,9 @@ def test_worklog_export_escapes_formulas_and_reports_truncation(
     assert worksheet.cell(row=2, column=5).value == "'=2+2"
     assert worksheet.cell(row=2, column=6).value == "'@SUM(A1:A2)"
 
-    from app.services import worklog_service
+    from app.services.ledger import worklog as worklog_service
 
-    monkeypatch.setattr(worklog_service, "count_all", lambda *args, **kwargs: 9)
+    monkeypatch.setattr(worklog_service, "count_all_worklogs", lambda *args, **kwargs: 9)
     truncated = client.get(f"{API}/export", params={"month": "2026-04"}, headers=auth_headers)
     assert truncated.headers["X-Total-Count"] == "9"
     assert truncated.headers["X-Truncated"] == "true"
@@ -306,7 +306,7 @@ def test_item_detail_exposes_estimate_and_actual(client, auth_headers):
     item = _create_item(client, auth_headers, estimated_days=3)
     _add_worklog(client, auth_headers, item["id"], 3.5, "2026-04-08")
 
-    detail = client.get(f"/api/v1/items/{item['id']}", headers=auth_headers).json()
+    detail = client.get(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).json()
     assert detail["estimated_days"] == 3.0
     assert detail["actual_days"] == 3.5
     assert detail["worklog_count"] == 1

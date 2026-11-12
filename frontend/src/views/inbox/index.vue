@@ -3,13 +3,12 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import dayjs from 'dayjs';
 import { useLoading } from '@sa/hooks';
 import { itemChangedBus } from '@/utils/event-bus';
-import { fetchProjectSummary } from '@/service/api';
+import { fetchProjectSummaries } from '@/service/api';
 import { useActionQueue } from '@/hooks/business/use-action-queue';
-import '@/views/inbox/modules/workbench-theme.css';
-import ActionQueue from './modules/action-queue.vue';
-import ProjectRadar from './modules/project-radar.vue';
-import WorkbenchBrief from './modules/workbench-brief.vue';
-import WorkbenchLinks from './modules/workbench-links.vue';
+import InboxActionQueue from './components/inbox-action-queue.vue';
+import InboxProjectRadar from './components/inbox-project-radar.vue';
+import InboxWorkbenchBrief from './components/inbox-workbench-brief.vue';
+import InboxWorkbenchLinks from './components/inbox-workbench-links.vue';
 
 /**
  * 今日行动：把散在项目里的需求、整改和待跟进，收束成今天能推进的动作。
@@ -43,7 +42,7 @@ const todayParts = computed(() => {
 async function loadProjects() {
   startLoading();
   try {
-    const projectRes = await fetchProjectSummary();
+    const projectRes = await fetchProjectSummaries();
     projectsError.value = Boolean(projectRes.error);
     projectSummaries.value = projectRes.data ?? [];
   } finally {
@@ -87,12 +86,12 @@ onUnmounted(() => itemChangedBus.off(refresh));
         @retry="reload"
       />
       <template v-else>
-        <WorkbenchBrief v-if="reminders" :date="todayParts" :summary="reminders.summary" :scope-label="scopeLabel" />
+        <InboxWorkbenchBrief v-if="reminders" :date="todayParts" :summary="reminders.summary" :scope-label="scopeLabel" />
         <div v-else class="card p-20px"><NSkeleton height="76px" /></div>
       </template>
 
       <div class="workbench-body">
-        <ActionQueue
+        <InboxActionQueue
           v-if="reminders"
           v-model:page="page"
           :active-kind="activeKind"
@@ -109,40 +108,14 @@ onUnmounted(() => itemChangedBus.off(refresh));
 
         <aside class="workbench-rail">
           <NSpin :show="projectsLoading">
-            <ProjectRadar :summaries="projectSummaries" :error="projectsError" @retry="loadProjects" />
+            <InboxProjectRadar :summaries="projectSummaries" :error="projectsError" @retry="loadProjects" />
           </NSpin>
-          <WorkbenchLinks />
+          <InboxWorkbenchLinks />
         </aside>
       </div>
     </div>
-    <RecordDrawer v-model:visible="drawerVisible" :item-id="selectedItemId" />
+    <ItemDrawer v-model:visible="drawerVisible" :item-id="selectedItemId" />
   </div>
 </template>
 
-<style scoped>
-.workbench-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.workbench-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(300px, 0.82fr);
-  align-items: start;
-  gap: 14px;
-}
-
-.workbench-rail {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 14px;
-}
-
-@media (max-width: 1080px) {
-  .workbench-body {
-    grid-template-columns: 1fr;
-  }
-}
-</style>
+<style src="@/styles/pages/inbox/workbench.css"></style>

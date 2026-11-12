@@ -49,13 +49,13 @@ uv run uvicorn app.main:app --reload --port 18080
 
 | 模块 | 作用 |
 | --- | --- |
-| `/auth` | 登录、当前用户、退出 |
-| `/items`、`/attachments` | 记录、看板、批量、XLSX、跟进、附件和回收站 |
-| `/projects`、`/tags` | 项目和标签 |
-| `/depts`、`/users`、`/roles`、`/menus` | 部门、成员、角色和菜单 |
-| `/search`、`/stats`、`/reminders` | 检索、统计和提醒 |
-| `/worklogs` | 人天报工、汇总和导出 |
-| `/library`、`/imports` | 资料库、版本和导入任务 |
+| `/system/auth` | 登录、当前用户、退出 |
+| `/ledger/items`、`/ledger/attachments` | 记录、看板、批量、XLSX、跟进、附件和回收站 |
+| `/ledger/projects`、`/ledger/tags` | 项目和标签 |
+| `/ledger/reminders`、`/ledger/worklogs` | 提醒、人天报工、汇总和导出 |
+| `/system/depts`、`/system/users`、`/system/roles`、`/system/menus` | 部门、成员、角色和菜单 |
+| `/library/documents`、`/library/versions`、`/library/uploads` | 资料文档、版本、预览和上传暂存 |
+| `/library/import-tasks` | 资料导入任务 |
 | `/ai` | 模型配置、调用记录、解析、问答和周报 |
 
 ## 3. 配置

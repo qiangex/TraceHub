@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router';
 import { defineStore } from 'pinia';
 import { useLoading } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
-import { fetchGetUserInfo, fetchLogin } from '@/service/api';
+import { fetchCurrentUser, login as loginRequest, logout as logoutRequest } from '@/service/api';
 import { $t } from '@/locales';
 import { useRouterPush } from '@/hooks/common/router';
 import { SetupStoreId } from '@/enum';
@@ -13,7 +13,6 @@ import { clearAuthStorage, getToken } from './shared';
 
 export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   const route = useRoute();
-  const authStore = useAuthStore();
   const routeStore = useRouteStore();
   const tabStore = useTabStore();
   const { toLogin, redirectFromLogin } = useRouterPush(false);
@@ -41,7 +40,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     clearAuthStorage();
 
     token.value = '';
-    Object.assign(authStore.userInfo, emptyUserInfo());
+    Object.assign(userInfo, emptyUserInfo());
 
     if (!route.meta.constant) {
       await toLogin();
@@ -96,7 +95,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   async function login(userName: string, password: string, redirect = true) {
     startLoading();
 
-    const { data: loginResult, error } = await fetchLogin(userName, password);
+    const { data: loginResult, error } = await loginRequest(userName, password);
 
     if (!error) {
       const pass = await loginByToken(loginResult);
@@ -141,8 +140,18 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     return false;
   }
 
+  /** 先让后端撤销令牌，再清理本地登录态。 */
+  async function logout() {
+    await logoutRequest();
+
+    // 401 时拦截器已经重置过登录态，避免重复跳转。
+    if (token.value) {
+      await resetStore();
+    }
+  }
+
   async function getUserInfo() {
-    const { data: info, error } = await fetchGetUserInfo();
+    const { data: info, error } = await fetchCurrentUser();
 
     if (!error) {
       // 后端用户结构 → 前端登录态结构，soybean 的内置组件按后者消费
@@ -150,9 +159,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         userId: String(info.id),
         userName: info.display_name || info.username,
         deptId: info.dept_id ?? null,
-        buttons: info.permissions,
-        menuRouteKeys: info.menu_route_keys,
-        menuRoutes: info.menu_routes
+        buttons: info.permissions ?? [],
+        menuRouteKeys: info.menu_route_keys ?? [],
+        menuRoutes: info.menu_routes ?? []
       });
 
       return true;
@@ -183,6 +192,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     loginLoading,
     resetStore,
     login,
+    logout,
     initUserInfo
   };
 });

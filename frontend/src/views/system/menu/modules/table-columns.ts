@@ -1,6 +1,6 @@
 import { h } from 'vue';
 import { NButton, NSwitch } from 'naive-ui';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 import { isIconAvailable } from '@/constants/offline-icons';
 
 interface ColumnActions {

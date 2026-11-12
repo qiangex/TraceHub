@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 test('看板按列显示总数，并可展开结束归档', async ({ appPage }) => {
-  await appPage.goto('/records/board');
+  await appPage.goto('/ledger/board');
 
   await expect(appPage.locator('.th-board-lane')).toHaveCount(3);
   await expect(
@@ -31,7 +31,7 @@ test('单列超过一页时只加载一页，点击后可继续加载', async ({
     });
   }
 
-  await appPage.goto('/records/board');
+  await appPage.goto('/ledger/board');
 
   const pending = appPage.locator('.th-board-lane').filter({ hasText: '待处理' });
   await expect(pending.locator('.th-board-lane__count')).toHaveText('50 / 58');
@@ -42,7 +42,7 @@ test('单列超过一页时只加载一页，点击后可继续加载', async ({
 });
 
 test('拖拽卡片后状态更新并刷新两列', async ({ appPage, apiMock }) => {
-  await appPage.goto('/records/board');
+  await appPage.goto('/ledger/board');
 
   const pending = appPage.locator('.th-board-lane').filter({ hasText: '待处理' });
   const inProgress = appPage.locator('.th-board-lane').filter({ hasText: '处理中' });
@@ -61,7 +61,7 @@ test('状态更新失败时不提示成功，列数量保持不变', async ({ ap
     .info()
     .annotations.push({ type: 'allow-console', description: 'Failed to load resource: the server responded with a status of 403' });
   apiMock.statusChangeError = 403;
-  await appPage.goto('/records/board');
+  await appPage.goto('/ledger/board');
 
   const pending = appPage.locator('.th-board-lane').filter({ hasText: '待处理' });
   const inProgress = appPage.locator('.th-board-lane').filter({ hasText: '处理中' });
@@ -77,7 +77,7 @@ test('状态更新失败时不提示成功，列数量保持不变', async ({ ap
 
 test('无编辑权限时看板只读，不能拖拽或打开状态菜单', async ({ appPage, apiMock }) => {
   apiMock.permissions.splice(0, apiMock.permissions.length);
-  await appPage.goto('/records/board');
+  await appPage.goto('/ledger/board');
 
   await expect(appPage.getByText('只读：当前账号无编辑权限')).toBeVisible();
   expect(await appPage.locator('.th-board-card-wrap').first().evaluate(element => (element as HTMLElement).draggable)).toBe(

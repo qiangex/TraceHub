@@ -26,7 +26,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import app as fastapi_app
 from app.models import Dept, Menu, Project, Role, User
-from app.services.menu_service import STATIC_ROUTES
+from app.services.system.menu import STATIC_ROUTES
 
 TEST_DATABASE_URL = os.getenv(
     "TEST_DATABASE_URL",
@@ -178,7 +178,7 @@ _ADMIN_BUTTON_PERMISSIONS = (
 
 @pytest.fixture
 def auth_headers(client, admin_user) -> dict[str, str]:
-    response = client.post("/api/v1/auth/login", json={"username": "admin", "password": "admin123"})
+    response = client.post("/api/v1/system/auth/login", json={"username": "admin", "password": "admin123"})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 

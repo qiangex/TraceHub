@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { ITEM_TYPES, PRIORITIES, labelOf } from '@/constants/business';
+import { AI_SIGNAL_LABELS, ITEM_PRIORITIES, ITEM_TYPES } from '@/constants/item';
+import { labelOf } from '@/utils/option';
 import { itemChangedBus } from '@/utils/event-bus';
-import { parseWithAi, quickAddWithAi } from '@/service/api';
+import { parseItemDraft, quickCreateItem } from '@/service/api';
 
 /**
  * 一句话快速记录。
@@ -20,19 +21,12 @@ const draft = ref<Api.Ai.ParseDraft | null>(null);
 const parsing = ref(false);
 const submitting = ref(false);
 
-/** 识别依据的中文名，避免直接把后端的字段名摆给用户看。 */
-const SIGNAL_LABELS: Record<string, string> = {
-  type: '类型',
-  priority: '优先级',
-  due_date: '时间',
-  project: '项目',
-  assignee: '负责人',
-  tags: '标签',
-  llm: '大模型'
-};
-
 function open() {
   visible.value = true;
+}
+
+function signalLabel(key: string) {
+  return AI_SIGNAL_LABELS[key] ?? key;
 }
 
 function handleVisibleChange(show: boolean) {
@@ -50,7 +44,7 @@ async function parse() {
 
   parsing.value = true;
   try {
-    const { data } = await parseWithAi(text.value.trim());
+    const { data } = await parseItemDraft(text.value.trim());
     draft.value = data ?? null;
   } finally {
     parsing.value = false;
@@ -62,7 +56,10 @@ async function confirm() {
 
   submitting.value = true;
   try {
-    const { data: item, error } = await quickAddWithAi(text.value.trim(), draft.value?.project_id ?? null);
+    const { data: item, error } = await quickCreateItem(
+      text.value.trim(),
+      draft.value?.project_id ?? null
+    );
 
     if (error || !item) return;
 
@@ -110,7 +107,7 @@ async function confirm() {
         <dt class="text-muted">类型</dt>
         <dd class="m-0">{{ labelOf(ITEM_TYPES, draft.type) }}</dd>
         <dt class="text-muted">优先级</dt>
-        <dd class="m-0">{{ labelOf(PRIORITIES, draft.priority) }}</dd>
+        <dd class="m-0">{{ labelOf(ITEM_PRIORITIES, draft.priority) }}</dd>
         <dt class="text-muted">截止</dt>
         <dd class="m-0">{{ draft.due_date ?? '未识别' }}</dd>
         <dt class="text-muted">项目</dt>
@@ -119,7 +116,7 @@ async function confirm() {
         <dd class="m-0">{{ draft.assignee_name ?? '未识别' }}</dd>
         <dt class="text-muted">识别依据</dt>
         <dd class="m-0 text-muted">
-          {{ draft.matched.map(key => SIGNAL_LABELS[key] ?? key).join('、') || '无' }}
+          {{ draft.matched.map(signalLabel).join('、') || '无' }}
           · 置信度 {{ Math.round(draft.confidence * 100) }}% · {{ draft.source === 'llm' ? '大模型' : '内置规则' }}
         </dd>
       </dl>

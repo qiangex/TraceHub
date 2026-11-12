@@ -43,4 +43,4 @@ RUN useradd --create-home --uid 10001 tracehub \
 
 USER tracehub
 
-CMD ["python", "-m", "app.workers.library_worker"]
+CMD ["python", "-m", "app.workers.library.worker"]

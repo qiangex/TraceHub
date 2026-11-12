@@ -6,9 +6,9 @@ import { formatLatencySeconds } from '@/utils/common';
 import { fetchAiCallLogOptions, fetchAiCallLogs, fetchAiCallLogSummary } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
-import SvgIcon from '@/components/custom/svg-icon.vue';
-import { createCallLogColumns } from '../modules/table-columns';
-import CallLogDetailDrawer from './modules/call-log-detail-drawer.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
+import { createCallLogColumns } from './modules/call-log-columns';
+import CallLogDetailDrawer from './components/call-log-detail-drawer.vue';
 
 type CallLogResponse = FlatResponseData<unknown, Api.Common.PageResult<Api.Ai.CallLog>>;
 
@@ -308,4 +308,4 @@ onMounted(async () => {
   </div>
 </template>
 
-<style scoped></style>
+<style src="@/styles/pages/system/ai-logs.css"></style>

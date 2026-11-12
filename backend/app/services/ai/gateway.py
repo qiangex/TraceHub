@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.ai_security import decrypt_api_key, pin_ai_request_url, validate_ai_base_url
 from app.models import AiCallLog, AiProvider
-from app.services.ai_setting_service import AiRuntimeSettings, resolve_ai_settings
+from app.services.ai.setting import AiRuntimeSettings, resolve_ai_settings
 
 logger = logging.getLogger(__name__)
 
@@ -507,7 +507,7 @@ def write_call_log(
     if db is None:
         return
     runtime = resolve_ai_settings(db)
-    record = AiCallLog(
+    call_log = AiCallLog(
         request_id=request_id,
         attempt=attempt,
         user_id=user_id,
@@ -538,7 +538,7 @@ def write_call_log(
     )
     try:
         with Session(bind=db.get_bind(), expire_on_commit=False) as log_db:
-            log_db.add(record)
+            log_db.add(call_log)
             log_db.commit()
     except Exception:
         logger.exception("写入 AI 调用日志失败")

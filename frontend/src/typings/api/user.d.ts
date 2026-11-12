@@ -15,7 +15,7 @@ declare namespace Api {
       is_active: boolean;
     }
 
-    interface User extends Brief {
+    interface Detail extends Brief {
       email?: string | null;
       dept_id?: number | null;
       dept_name?: string | null;

@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 test('分类查询覆盖前 50 条之外的提醒，分页后打开抽屉保留队列', async ({ appPage, apiMock }) => {
-  const entries: Api.Reminder.Item[] = Array.from({ length: 52 }, (_, index) => ({
+  const entries: Api.Reminder.Entry[] = Array.from({ length: 52 }, (_, index) => ({
     kind: index === 51 ? 'due_today' : 'overdue',
     level: index === 51 ? 'warning' : 'danger',
     title: index === 51 ? '今天到期' : '已超期 1 天',
@@ -10,7 +10,7 @@ test('分类查询覆盖前 50 条之外的提醒，分页后打开抽屉保留�
   }));
   apiMock.items.splice(0, apiMock.items.length, ...entries.map(entry => entry.item));
   const queries: string[] = [];
-  await appPage.route('**/proxy-default/reminders?**', async route => {
+  await appPage.route('**/proxy-default/ledger/reminders?**', async route => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get('limit') === '20') queries.push(params.toString());
     const filtered = entries.filter(entry => !params.get('kind') || entry.kind === params.get('kind'));
@@ -34,10 +34,10 @@ test('分类查询覆盖前 50 条之外的提醒，分页后打开抽屉保留�
   await queue.locator('.n-pagination-item').filter({ hasText: /^2$/ }).click();
   await expect(queue).toContainText('展示 21–40 / 共 52 条');
   await queue.getByRole('button', { name: '行动记录 21', exact: true }).click();
-  await expect(appPage.locator('.record-drawer')).toContainText('行动记录 21');
+  await expect(appPage.locator('.item-drawer')).toContainText('行动记录 21');
   await expect(appPage).toHaveURL(/\/inbox$/);
   await appPage.keyboard.press('Escape');
-  await expect(appPage.locator('.record-drawer')).toBeHidden();
+  await expect(appPage.locator('.item-drawer')).toBeHidden();
   await expect(queue).toContainText('展示 21–40 / 共 52 条');
   expect(queries).toHaveLength(3);
 });
@@ -57,7 +57,7 @@ test('空态明确提醒口径，个人范围传递到台账，桌面无横向�
 test('范围切换失败时不展示旧范围数据，重试恢复', async ({ appPage, apiMock }) => {
   test.info().annotations.push({ type: 'allow-console', description: '503 (Service Unavailable)' });
   let failAll = true;
-  await appPage.route('**/proxy-default/reminders?**', async route => {
+  await appPage.route('**/proxy-default/ledger/reminders?**', async route => {
     const all = new URL(route.request().url()).searchParams.get('scope') === 'all';
     if (all && failAll) {
       await route.fulfill({ status: 503, json: { detail: '提醒暂不可用' } });
@@ -98,7 +98,7 @@ test('快速切换范围后，较晚返回的旧请求不能覆盖当前范围',
   const started = new Promise<void>(resolve => {
     allStarted = resolve;
   });
-  await appPage.route('**/proxy-default/reminders?**', async route => {
+  await appPage.route('**/proxy-default/ledger/reminders?**', async route => {
     const all = new URL(route.request().url()).searchParams.get('scope') === 'all';
     if (all) {
       allStarted();

@@ -2,26 +2,19 @@
 
 import re
 
+from factories import create_dept as _create_dept
+from factories import create_user as _create_user
+from factories import login as _login
 from sqlalchemy import select
 
 from app.models import Dept, Menu, Role, User
-from app.schemas.menu import MenuCreate
-from app.services import menu_service
-
-
-def _create_dept(client, headers, name: str, parent_id: int | None = None) -> dict:
-    response = client.post(
-        "/api/v1/depts",
-        json={"dept_name": name, "parent_id": parent_id, "order_num": 0, "status": "0"},
-        headers=headers,
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
+from app.schemas.system.menu import MenuCreate
+from app.services.system import menu as menu_service
 
 
 def _create_role(client, headers, role_name: str, menu_ids: list[int] | None = None) -> dict:
     response = client.post(
-        "/api/v1/roles",
+        "/api/v1/system/roles",
         json={
             "role_name": role_name,
             "role_sort": 10,
@@ -40,28 +33,6 @@ def _create_role(client, headers, role_name: str, menu_ids: list[int] | None = N
     return role
 
 
-def _create_user(client, headers, username: str, role_ids: list[int], dept_id: int | None = None) -> dict:
-    response = client.post(
-        "/api/v1/users",
-        json={
-            "username": username,
-            "display_name": username,
-            "password": "pass1234",
-            "role_ids": role_ids,
-            "dept_id": dept_id,
-        },
-        headers=headers,
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
-def _login(client, username: str) -> dict[str, str]:
-    response = client.post("/api/v1/auth/login", json={"username": username, "password": "pass1234"})
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
-
-
 def _assign_permissions(client, headers, role_id: int, menu_ids: list[int], **overrides):
     payload = {
         "data_scope": "1",
@@ -71,7 +42,7 @@ def _assign_permissions(client, headers, role_id: int, menu_ids: list[int], **ov
         "dept_ids": [],
         **overrides,
     }
-    return client.put(f"/api/v1/roles/{role_id}/permissions", json=payload, headers=headers)
+    return client.put(f"/api/v1/system/roles/{role_id}/permissions", json=payload, headers=headers)
 
 
 def _menu_option_ids(nodes: list[dict]) -> set[int]:
@@ -89,22 +60,22 @@ def test_dept_tree_cycle_and_delete_guards(client, auth_headers):
     child = _create_dept(client, auth_headers, "平台组", root["id"])
 
     cycle = client.patch(
-        f"/api/v1/depts/{root['id']}",
+        f"/api/v1/system/depts/{root['id']}",
         json={"parent_id": child["id"]},
         headers=auth_headers,
     )
     assert cycle.status_code == 400
     assert cycle.json()["detail"] == "上级部门不能是当前部门或其子部门"
 
-    has_child = client.delete(f"/api/v1/depts/{root['id']}", headers=auth_headers)
+    has_child = client.delete(f"/api/v1/system/depts/{root['id']}", headers=auth_headers)
     assert has_child.status_code == 400
 
     member_role = _create_role(client, auth_headers, "dept_member")
     _create_user(client, auth_headers, "dept-user", [member_role["id"]], child["id"])
-    has_user = client.delete(f"/api/v1/depts/{child['id']}", headers=auth_headers)
+    has_user = client.delete(f"/api/v1/system/depts/{child['id']}", headers=auth_headers)
     assert has_user.status_code == 400
 
-    tree = client.get("/api/v1/depts/tree", headers=auth_headers)
+    tree = client.get("/api/v1/system/depts/tree", headers=auth_headers)
     assert tree.status_code == 200
     root_node = next(node for node in tree.json() if node["id"] == root["id"])
     assert root_node["children"][0]["dept_name"] == "平台组"
@@ -118,7 +89,7 @@ def test_moving_root_dept_updates_only_its_own_subtree(client, auth_headers, db_
     sibling = _create_dept(client, auth_headers, "目标直属部门", target["id"])
 
     response = client.patch(
-        f"/api/v1/depts/{source['id']}",
+        f"/api/v1/system/depts/{source['id']}",
         json={"parent_id": target["id"]},
         headers=auth_headers,
     )
@@ -138,14 +109,14 @@ def test_deleting_department_leader_clears_reference(client, auth_headers, db_se
     leader = _create_user(client, auth_headers, "dept-leader", [])
     dept = _create_dept(client, auth_headers, "负责人测试部门")
     assigned = client.patch(
-        f"/api/v1/depts/{dept['id']}",
+        f"/api/v1/system/depts/{dept['id']}",
         json={"leader_id": leader["id"]},
         headers=auth_headers,
     )
     assert assigned.status_code == 200, assigned.text
     assert assigned.json()["leader_id"] == leader["id"]
 
-    deleted = client.delete(f"/api/v1/users/{leader['id']}", headers=auth_headers)
+    deleted = client.delete(f"/api/v1/system/users/{leader['id']}", headers=auth_headers)
     assert deleted.status_code == 204, deleted.text
 
     db_session.expire_all()
@@ -156,13 +127,13 @@ def test_department_options_keep_disabled_nodes_and_hierarchy(client, auth_heade
     root = _create_dept(client, auth_headers, "选项根部门")
     child = _create_dept(client, auth_headers, "停用子部门", root["id"])
     disabled = client.patch(
-        f"/api/v1/depts/{child['id']}",
+        f"/api/v1/system/depts/{child['id']}",
         json={"status": "1"},
         headers=auth_headers,
     )
     assert disabled.status_code == 200, disabled.text
 
-    options = client.get("/api/v1/depts/options", headers=auth_headers)
+    options = client.get("/api/v1/system/depts/options", headers=auth_headers)
     assert options.status_code == 200
     root_option = next(item for item in options.json() if item["id"] == root["id"])
     assert root_option["children"][0]["id"] == child["id"]
@@ -178,7 +149,7 @@ def test_user_can_have_multiple_roles_and_me_returns_rbac(client, auth_headers):
     assert {role["role_key"] for role in user["roles"]} == role_keys
 
     headers = _login(client, "multi-role")
-    me = client.get("/api/v1/auth/me", headers=headers)
+    me = client.get("/api/v1/system/auth/me", headers=headers)
     assert me.status_code == 200
     assert set(me.json()["role_keys"]) == role_keys
     assert me.json()["permissions"] == []
@@ -186,7 +157,7 @@ def test_user_can_have_multiple_roles_and_me_returns_rbac(client, auth_headers):
 
 def test_user_create_respects_initial_active_status(client, auth_headers):
     response = client.post(
-        "/api/v1/users",
+        "/api/v1/system/users",
         json={
             "username": "inactive-on-create",
             "display_name": "创建即停用",
@@ -200,7 +171,7 @@ def test_user_create_respects_initial_active_status(client, auth_headers):
     assert response.json()["is_active"] is False
 
     login = client.post(
-        "/api/v1/auth/login",
+        "/api/v1/system/auth/login",
         json={"username": "inactive-on-create", "password": "pass1234"},
     )
     assert login.status_code == 403
@@ -210,7 +181,7 @@ def test_role_key_is_generated_and_cannot_be_changed(client, auth_headers):
     role = _create_role(client, auth_headers, "自动权限字符")
 
     response = client.patch(
-        f"/api/v1/roles/{role['id']}",
+        f"/api/v1/system/roles/{role['id']}",
         json={"role_key": "manual"},
         headers=auth_headers,
     )
@@ -221,7 +192,7 @@ def test_role_create_cannot_carry_permissions(client, auth_headers, db_session):
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
 
     response = client.post(
-        "/api/v1/roles",
+        "/api/v1/system/roles",
         json={
             "role_name": "夹带权限",
             "role_sort": 10,
@@ -251,13 +222,13 @@ def test_button_permission_does_not_grant_page_api(client, auth_headers, db_sess
     _create_user(client, auth_headers, "role-editor", [role["id"]])
     headers = _login(client, "role-editor")
 
-    assert client.get("/api/v1/roles", headers=headers).status_code == 403
-    me = client.get("/api/v1/auth/me", headers=headers).json()
+    assert client.get("/api/v1/system/roles", headers=headers).status_code == 403
+    me = client.get("/api/v1/system/auth/me", headers=headers).json()
     assert me["permissions"] == ["system:role:edit"]
 
     target = _create_role(client, auth_headers, "target_editable")
     denied = client.patch(
-        f"/api/v1/roles/{target['id']}",
+        f"/api/v1/system/roles/{target['id']}",
         json={"role_name": "越权改名"},
         headers=headers,
     )
@@ -267,9 +238,9 @@ def test_button_permission_does_not_grant_page_api(client, auth_headers, db_sess
     role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     assigned = _assign_permissions(client, auth_headers, role["id"], [role_page.id, role_edit_button.id])
     assert assigned.status_code == 200, assigned.text
-    assert client.get("/api/v1/roles", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/roles", headers=headers).status_code == 200
     assert client.patch(
-        f"/api/v1/roles/{target['id']}",
+        f"/api/v1/system/roles/{target['id']}",
         json={"role_name": "有页面后改名"},
         headers=headers,
     ).status_code == 200
@@ -310,7 +281,7 @@ def test_role_editor_cannot_grant_pages_outside_own_menu_access(
 
     user_reader = _create_role(client, auth_headers, "user_reader_limited", [user_page.id])
     denied_assign = client.put(
-        f"/api/v1/roles/{user_reader['id']}/users",
+        f"/api/v1/system/roles/{user_reader['id']}/users",
         json={"user_ids": [db_session.execute(select(User.id).limit(1)).scalar_one()]},
         headers=operator_headers,
     )
@@ -334,15 +305,15 @@ def test_user_edit_button_without_page_cannot_manage_others(client, auth_headers
     headers = _login(client, "orphan-user-editor")
 
     response = client.patch(
-        f"/api/v1/users/{operator['id']}",
+        f"/api/v1/system/users/{operator['id']}",
         json={"display_name": "只能改自己"},
         headers=headers,
     )
     assert response.status_code == 200, response.text
 
-    admin_id = client.get("/api/v1/auth/me", headers=auth_headers).json()["id"]
+    admin_id = client.get("/api/v1/system/auth/me", headers=auth_headers).json()["id"]
     denied = client.patch(
-        f"/api/v1/users/{admin_id}",
+        f"/api/v1/system/users/{admin_id}",
         json={"display_name": "越权修改"},
         headers=headers,
     )
@@ -381,7 +352,7 @@ def test_current_user_returns_assigned_menu_route_keys(client, auth_headers, db_
     _create_user(client, auth_headers, "dept-viewer", [role["id"]])
     headers = _login(client, "dept-viewer")
 
-    me = client.get("/api/v1/auth/me", headers=headers)
+    me = client.get("/api/v1/system/auth/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["menu_route_keys"] == ["sys_dept"]
     assert me.json()["menu_routes"] == [
@@ -396,7 +367,7 @@ def test_current_user_returns_assigned_menu_route_keys(client, auth_headers, db_
             "is_cache": "N",
         }
     ]
-    role_detail = client.get(f"/api/v1/roles/{role['id']}", headers=auth_headers)
+    role_detail = client.get(f"/api/v1/system/roles/{role['id']}", headers=auth_headers)
     assert role_detail.status_code == 200
     assert role_detail.json()["menu_ids"] == sorted(
         [system_directory.id, dept_menu.id, disabled_menu.id]
@@ -408,7 +379,7 @@ def test_menu_access_guards_business_apis(client, auth_headers, db_session):
         select(Menu).where(Menu.path == "/system", Menu.menu_type == "M")
     ).scalar_one()
     dept_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_dept")).scalar_one()
-    ledger_menu = db_session.execute(select(Menu).where(Menu.route_name == "records_ledger")).scalar_one()
+    ledger_menu = db_session.execute(select(Menu).where(Menu.route_name == "ledger_items")).scalar_one()
     dept_menu.parent_id = system_directory.id
     db_session.commit()
 
@@ -416,21 +387,21 @@ def test_menu_access_guards_business_apis(client, auth_headers, db_session):
     _create_user(client, auth_headers, "dept-only", [role["id"]])
     headers = _login(client, "dept-only")
 
-    me = client.get("/api/v1/auth/me", headers=headers)
+    me = client.get("/api/v1/system/auth/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["menu_route_keys"] == ["sys_dept"]
     assert {menu["route_key"] for menu in me.json()["menu_routes"]} == {"sys", "sys_dept"}
 
-    assert client.get("/api/v1/depts/tree", headers=headers).status_code == 200
-    assert client.get("/api/v1/items", headers=headers).status_code == 403
-    assert client.get("/api/v1/projects", headers=headers).status_code == 403
-    assert client.get("/api/v1/reminders", headers=headers).status_code == 403
+    assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 200
+    assert client.get("/api/v1/ledger/items", headers=headers).status_code == 403
+    assert client.get("/api/v1/ledger/projects", headers=headers).status_code == 403
+    assert client.get("/api/v1/ledger/reminders", headers=headers).status_code == 403
 
     assigned = _assign_permissions(client, auth_headers, role["id"], [ledger_menu.id])
     assert assigned.status_code == 200, assigned.text
 
-    assert client.get("/api/v1/items", headers=headers).status_code == 200
-    assert client.get("/api/v1/projects", headers=headers).status_code == 200
+    assert client.get("/api/v1/ledger/items", headers=headers).status_code == 200
+    assert client.get("/api/v1/ledger/projects", headers=headers).status_code == 200
 
 
 def test_directory_grant_does_not_grant_child_page_or_api(client, auth_headers, db_session):
@@ -441,11 +412,11 @@ def test_directory_grant_does_not_grant_child_page_or_api(client, auth_headers, 
     _create_user(client, auth_headers, "directory-only", [role["id"]])
     headers = _login(client, "directory-only")
 
-    me = client.get("/api/v1/auth/me", headers=headers)
+    me = client.get("/api/v1/system/auth/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["menu_route_keys"] == []
     assert me.json()["permissions"] == []
-    assert client.get("/api/v1/depts/tree", headers=headers).status_code == 403
+    assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 403
 
 
 def test_disabled_menu_parent_revokes_page_and_button_permissions(client, auth_headers, db_session):
@@ -462,28 +433,28 @@ def test_disabled_menu_parent_revokes_page_and_button_permissions(client, auth_h
     _create_user(client, auth_headers, "dept-operator", [role["id"]])
     headers = _login(client, "dept-operator")
 
-    assert client.get("/api/v1/depts/tree", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 200
     assert client.post(
-        "/api/v1/depts",
+        "/api/v1/system/depts",
         json={"dept_name": "按钮权限部门", "order_num": 0, "status": "0"},
         headers=headers,
     ).status_code == 201
 
     dept_menu.status = "1"
     db_session.commit()
-    me = client.get("/api/v1/auth/me", headers=headers).json()
+    me = client.get("/api/v1/system/auth/me", headers=headers).json()
     assert me["menu_route_keys"] == []
     assert "system:dept:add" not in me["permissions"]
-    assert client.get("/api/v1/depts/tree", headers=headers).status_code == 403
+    assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 403
 
     dept_menu.status = "0"
     system_directory.status = "1"
     db_session.commit()
-    me = client.get("/api/v1/auth/me", headers=headers).json()
+    me = client.get("/api/v1/system/auth/me", headers=headers).json()
     assert me["menu_route_keys"] == []
     assert "system:dept:add" not in me["permissions"]
     assert client.post(
-        "/api/v1/depts",
+        "/api/v1/system/depts",
         json={"dept_name": "父目录停用部门", "order_num": 0, "status": "0"},
         headers=headers,
     ).status_code == 403
@@ -507,7 +478,7 @@ def test_unassigned_menu_parent_revokes_child_permission(client, auth_headers, d
     headers = _login(client, "orphan-button")
 
     assert client.post(
-        "/api/v1/depts",
+        "/api/v1/system/depts",
         json={"dept_name": "独立按钮部门", "order_num": 0, "status": "0"},
         headers=headers,
     ).status_code == 201
@@ -519,10 +490,10 @@ def test_unassigned_menu_parent_revokes_child_permission(client, auth_headers, d
     add_button.parent_id = parent.id
     db_session.commit()
 
-    me = client.get("/api/v1/auth/me", headers=headers).json()
+    me = client.get("/api/v1/system/auth/me", headers=headers).json()
     assert "system:dept:add" not in me["permissions"]
     assert client.post(
-        "/api/v1/depts",
+        "/api/v1/system/depts",
         json={"dept_name": "未授权父菜单部门", "order_num": 0, "status": "0"},
         headers=headers,
     ).status_code == 403
@@ -540,23 +511,23 @@ def test_read_only_record_menus_cannot_write_worklogs_or_attachments(
     headers = _login(client, "record-reader")
 
     item = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "只读记录", "type": "requirement", "project_id": project.id},
         headers=auth_headers,
     ).json()
-    assert client.get("/api/v1/items", headers=headers).status_code == 200
-    assert client.get(f"/api/v1/items/{item['id']}", headers=headers).status_code == 200
+    assert client.get("/api/v1/ledger/items", headers=headers).status_code == 200
+    assert client.get(f"/api/v1/ledger/items/{item['id']}", headers=headers).status_code == 200
     assert client.post(
-        "/api/v1/worklogs",
+        "/api/v1/ledger/worklogs",
         json={"item_id": item["id"], "work_date": "2026-04-11", "days": 1},
         headers=headers,
     ).status_code == 403
     assert client.post(
-        f"/api/v1/items/{item['id']}/attachments",
+        f"/api/v1/ledger/items/{item['id']}/attachments",
         files={"file": ("note.txt", b"read only", "text/plain")},
         headers=headers,
     ).status_code == 403
-    assert user["id"] in {entry["id"] for entry in client.get("/api/v1/users/options", headers=headers).json()}
+    assert user["id"] in {entry["id"] for entry in client.get("/api/v1/system/users/options", headers=headers).json()}
 
 
 def test_page_menu_without_button_permission_cannot_write(
@@ -565,7 +536,7 @@ def test_page_menu_without_button_permission_cannot_write(
     db_session,
 ):
     ledger_menu = db_session.execute(
-        select(Menu).where(Menu.route_name == "records_ledger")
+        select(Menu).where(Menu.route_name == "ledger_items")
     ).scalar_one()
     add_button = db_session.execute(
         select(Menu).where(Menu.perms == "ledger:item:add")
@@ -574,12 +545,12 @@ def test_page_menu_without_button_permission_cannot_write(
     _create_user(client, auth_headers, "ledger-page-only", [role["id"]])
     headers = _login(client, "ledger-page-only")
 
-    denied = client.post("/api/v1/items", json={"title": "没有按钮权限"}, headers=headers)
+    denied = client.post("/api/v1/ledger/items", json={"title": "没有按钮权限"}, headers=headers)
     assert denied.status_code == 403
     assert denied.json()["detail"] == "没有访问该功能的权限"
 
     _assign_permissions(client, auth_headers, role["id"], [ledger_menu.id, add_button.id])
-    allowed = client.post("/api/v1/items", json={"title": "有按钮权限"}, headers=headers)
+    allowed = client.post("/api/v1/ledger/items", json={"title": "有按钮权限"}, headers=headers)
     assert allowed.status_code == 201, allowed.text
 
 
@@ -611,7 +582,7 @@ def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
     headers = _login(client, "bounded-admin")
 
     assigned = client.put(
-        f"/api/v1/roles/{admin_user.roles[0].id}/users",
+        f"/api/v1/system/roles/{admin_user.roles[0].id}/users",
         json={"user_ids": [admin_user.id, operator["id"]]},
         headers=headers,
     )
@@ -619,7 +590,7 @@ def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
     assert assigned.json()["detail"] == "只有内置管理员可以分配系统管理员角色"
 
     changed = client.put(
-        f"/api/v1/roles/{admin_user.roles[0].id}/permissions",
+        f"/api/v1/system/roles/{admin_user.roles[0].id}/permissions",
         json={
             "data_scope": "5",
             "menu_check_strictly": True,
@@ -633,7 +604,7 @@ def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
     assert changed.json()["detail"] == "系统管理员角色权限由系统维护，不能修改"
 
     reset = client.patch(
-        f"/api/v1/users/{admin_user.id}",
+        f"/api/v1/system/users/{admin_user.id}",
         json={"password": "attacker-chosen"},
         headers=headers,
     )
@@ -641,7 +612,7 @@ def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
     assert reset.json()["detail"] == "内置管理员密码只能由本人修改"
 
     own_roles = client.patch(
-        f"/api/v1/users/{operator['id']}",
+        f"/api/v1/system/users/{operator['id']}",
         json={"role_ids": []},
         headers=headers,
     )
@@ -657,7 +628,7 @@ def test_operator_cannot_manage_users_or_roles_above_own_privileges(
     user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     ledger_menu = db_session.execute(
-        select(Menu).where(Menu.route_name == "records_ledger")
+        select(Menu).where(Menu.route_name == "ledger_items")
     ).scalar_one()
     buttons = {
         permission: db_session.execute(
@@ -697,7 +668,7 @@ def test_operator_cannot_manage_users_or_roles_above_own_privileges(
     headers = _login(client, "bounded-account-admin")
 
     takeover = client.patch(
-        f"/api/v1/users/{target['id']}",
+        f"/api/v1/system/users/{target['id']}",
         json={"password": "attacker-chosen"},
         headers=headers,
     )
@@ -705,14 +676,14 @@ def test_operator_cannot_manage_users_or_roles_above_own_privileges(
     assert takeover.json()["detail"] == "不能授予超出自身权限的角色"
 
     role_change = client.patch(
-        f"/api/v1/roles/{higher_role['id']}",
+        f"/api/v1/system/roles/{higher_role['id']}",
         json={"role_name": "越权修改高权限角色"},
         headers=headers,
     )
     assert role_change.status_code == 403
     assert role_change.json()["detail"] == "不能授予超出自身权限的角色"
 
-    role_delete = client.delete(f"/api/v1/roles/{higher_role['id']}", headers=headers)
+    role_delete = client.delete(f"/api/v1/system/roles/{higher_role['id']}", headers=headers)
     assert role_delete.status_code == 403
     assert role_delete.json()["detail"] == "不能授予超出自身权限的角色"
 
@@ -727,7 +698,7 @@ def test_role_permission_assignment_cannot_exceed_operator_scope(
         select(Menu).where(Menu.perms == "system:role:assign")
     ).scalar_one()
     ledger_menu = db_session.execute(
-        select(Menu).where(Menu.route_name == "records_ledger")
+        select(Menu).where(Menu.route_name == "ledger_items")
     ).scalar_one()
     item_add_button = db_session.execute(
         select(Menu).where(Menu.perms == "ledger:item:add")
@@ -770,7 +741,7 @@ def test_role_permission_assignment_cannot_exceed_operator_scope(
     assert denied_scope.status_code == 403
     assert denied_scope.json()["detail"] == "不能授予超出自身数据范围的角色"
 
-    unchanged = client.get(f"/api/v1/roles/{target['id']}", headers=auth_headers)
+    unchanged = client.get(f"/api/v1/system/roles/{target['id']}", headers=auth_headers)
     assert unchanged.status_code == 200
     assert unchanged.json()["menu_ids"] == []
     assert unchanged.json()["data_scope"] == "1"
@@ -793,14 +764,14 @@ def test_purge_requires_record_write_menu(client, auth_headers, db_session, proj
     headers = _login(client, "trash-reader")
 
     item = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "只读回收站记录", "type": "requirement", "project_id": project.id},
         headers=auth_headers,
     ).json()
-    assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
+    assert client.delete(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 204
 
     assert client.post(
-        "/api/v1/items/purge",
+        "/api/v1/ledger/items/purge",
         json={"ids": [item["id"]]},
         headers=headers,
     ).status_code == 403
@@ -808,21 +779,21 @@ def test_purge_requires_record_write_menu(client, auth_headers, db_session, proj
 
 def test_reminder_menu_matches_item_detail_access(client, auth_headers, db_session, project):
     projects_menu = db_session.execute(
-        select(Menu).where(Menu.route_name == "records_projects")
+        select(Menu).where(Menu.route_name == "ledger_projects")
     ).scalar_one()
     role = _create_role(client, auth_headers, "project_only_reader", [projects_menu.id])
     _create_user(client, auth_headers, "project-only-reader", [role["id"]])
     headers = _login(client, "project-only-reader")
 
-    assert client.get("/api/v1/projects", headers=headers).status_code == 200
-    assert client.get("/api/v1/reminders", headers=headers).status_code == 403
-    assert client.get("/api/v1/items", headers=headers).status_code == 403
+    assert client.get("/api/v1/ledger/projects", headers=headers).status_code == 200
+    assert client.get("/api/v1/ledger/reminders", headers=headers).status_code == 403
+    assert client.get("/api/v1/ledger/items", headers=headers).status_code == 403
 
 
 def test_menu_route_name_is_only_allowed_for_pages(client, auth_headers):
     for menu_type in ("M", "F"):
         response = client.post(
-            "/api/v1/menus",
+            "/api/v1/system/menus",
             json={
                 "menu_name": f"{menu_type} 菜单",
                 "menu_type": menu_type,
@@ -840,7 +811,7 @@ def test_any_role_can_be_renamed_disabled_and_deleted(client, auth_headers):
     user = _create_user(client, auth_headers, "dynamic-role-user", [role["id"]])
 
     renamed = client.patch(
-        f"/api/v1/roles/{role['id']}",
+        f"/api/v1/system/roles/{role['id']}",
         json={"role_name": "动态角色已改名"},
         headers=auth_headers,
     )
@@ -848,18 +819,18 @@ def test_any_role_can_be_renamed_disabled_and_deleted(client, auth_headers):
     assert renamed.json()["role_name"] == "动态角色已改名"
 
     disabled = client.patch(
-        f"/api/v1/roles/{role['id']}",
+        f"/api/v1/system/roles/{role['id']}",
         json={"status": "1"},
         headers=auth_headers,
     )
     assert disabled.status_code == 200, disabled.text
     assert disabled.json()["status"] == "1"
 
-    deleted = client.delete(f"/api/v1/roles/{role['id']}", headers=auth_headers)
+    deleted = client.delete(f"/api/v1/system/roles/{role['id']}", headers=auth_headers)
     assert deleted.status_code == 204, deleted.text
-    assert client.get(f"/api/v1/roles/{role['id']}", headers=auth_headers).status_code == 404
+    assert client.get(f"/api/v1/system/roles/{role['id']}", headers=auth_headers).status_code == 404
 
-    users = client.get("/api/v1/users", headers=auth_headers).json()
+    users = client.get("/api/v1/system/users", headers=auth_headers).json()
     assert any(item["id"] == user["id"] and item["roles"] == [] for item in users)
 
 
@@ -871,29 +842,29 @@ def test_role_menu_assignment_persists_and_updates_permissions(client, auth_head
     _create_user(client, auth_headers, "menu-auditor", [role["id"]])
     headers = _login(client, "menu-auditor")
 
-    assert client.get("/api/v1/roles", headers=headers).status_code == 200
-    assert client.get("/api/v1/menus/tree", headers=headers).status_code == 403
+    assert client.get("/api/v1/system/roles", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/menus/tree", headers=headers).status_code == 403
 
     response = _assign_permissions(client, auth_headers, role["id"], [menu_page.id])
     assert response.status_code == 200, response.text
     assert response.json()["menu_ids"] == [menu_page.id]
 
-    detail = client.get(f"/api/v1/roles/{role['id']}", headers=auth_headers)
+    detail = client.get(f"/api/v1/system/roles/{role['id']}", headers=auth_headers)
     assert detail.status_code == 200
     assert detail.json()["menu_ids"] == [menu_page.id]
 
     db_session.expire_all()
-    assert client.get("/api/v1/roles", headers=headers).status_code == 403
-    assert client.get("/api/v1/menus/tree", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/roles", headers=headers).status_code == 403
+    assert client.get("/api/v1/system/menus/tree", headers=headers).status_code == 200
 
 
 def test_role_users_can_be_assigned_and_unassigned(client, auth_headers):
     role = _create_role(client, auth_headers, "role_members")
     first = _create_user(client, auth_headers, "role-member-a", [])
     second = _create_user(client, auth_headers, "role-member-b", [])
-    endpoint = f"/api/v1/roles/{role['id']}/users"
+    endpoint = f"/api/v1/system/roles/{role['id']}/users"
 
-    candidates = client.get(f"/api/v1/roles/{role['id']}/user-options", headers=auth_headers)
+    candidates = client.get(f"/api/v1/system/roles/{role['id']}/user-options", headers=auth_headers)
     assert candidates.status_code == 200
     assert {"role-member-a", "role-member-b"} <= {user["username"] for user in candidates.json()}
 
@@ -912,7 +883,7 @@ def test_role_users_can_be_assigned_and_unassigned(client, auth_headers):
 
 def test_menu_page_must_use_registered_static_route(client, auth_headers):
     response = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json=MenuCreate(
             menu_name="伪造页面",
             menu_type="C",
@@ -944,12 +915,12 @@ def test_page_menu_route_fields_come_from_registered_static_route(db_session):
 
 def test_menu_page_cannot_bind_a_directory_route(client, auth_headers):
     response = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={
             "menu_name": "目录伪装页面",
             "menu_type": "C",
-            "route_name": "records",
-            "path": "/records",
+            "route_name": "ledger",
+            "path": "/ledger",
             "status": "0",
         },
         headers=auth_headers,
@@ -960,14 +931,14 @@ def test_menu_page_cannot_bind_a_directory_route(client, auth_headers):
 
 def test_menu_icon_must_use_iconify_name_format(client, auth_headers):
     invalid = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={"menu_name": "图标格式错误", "menu_type": "M", "icon": "mdi menu", "status": "0"},
         headers=auth_headers,
     )
     assert invalid.status_code == 422
 
     valid = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={"menu_name": "离线图标菜单", "menu_type": "M", "icon": "mdi:menu", "status": "0"},
         headers=auth_headers,
     )
@@ -976,7 +947,7 @@ def test_menu_icon_must_use_iconify_name_format(client, auth_headers):
 
 
 def test_system_management_routes_use_system_namespace(client, auth_headers):
-    response = client.get("/api/v1/menus/routes", headers=auth_headers)
+    response = client.get("/api/v1/system/menus/routes", headers=auth_headers)
     assert response.status_code == 200
 
     routes = response.json()
@@ -989,7 +960,7 @@ def test_system_management_routes_use_system_namespace(client, auth_headers):
 
 def test_button_menu_cannot_be_parent(client, auth_headers):
     button = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={
             "menu_name": "按钮",
             "menu_type": "F",
@@ -1001,7 +972,7 @@ def test_button_menu_cannot_be_parent(client, auth_headers):
     assert button.status_code == 201, button.text
 
     response = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={"menu_name": "子菜单", "menu_type": "M", "parent_id": button.json()["id"], "status": "0"},
         headers=auth_headers,
     )
@@ -1011,14 +982,14 @@ def test_button_menu_cannot_be_parent(client, auth_headers):
 
 def test_menu_with_children_cannot_become_button(client, auth_headers):
     parent = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={"menu_name": "临时目录", "menu_type": "M", "path": "/temporary", "status": "0"},
         headers=auth_headers,
     )
     assert parent.status_code == 201, parent.text
 
     child = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={
             "menu_name": "临时按钮",
             "menu_type": "F",
@@ -1031,7 +1002,7 @@ def test_menu_with_children_cannot_become_button(client, auth_headers):
     assert child.status_code == 201, child.text
 
     response = client.patch(
-        f"/api/v1/menus/{parent.json()['id']}",
+        f"/api/v1/system/menus/{parent.json()['id']}",
         json={"menu_type": "F"},
         headers=auth_headers,
     )
@@ -1041,14 +1012,14 @@ def test_menu_with_children_cannot_become_button(client, auth_headers):
 
 def test_cascade_delete_removes_selected_menu_subtree(client, auth_headers):
     parent = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={"menu_name": "临时目录", "menu_type": "M", "path": "/temporary", "status": "0"},
         headers=auth_headers,
     )
     assert parent.status_code == 201, parent.text
 
     child = client.post(
-        "/api/v1/menus",
+        "/api/v1/system/menus",
         json={
             "menu_name": "临时按钮",
             "menu_type": "F",
@@ -1062,17 +1033,17 @@ def test_cascade_delete_removes_selected_menu_subtree(client, auth_headers):
     role = _create_role(client, auth_headers, "cascade_delete_role", [child.json()["id"]])
 
     response = client.post(
-        "/api/v1/menus/cascade-delete",
+        "/api/v1/system/menus/cascade-delete",
         json={"menu_ids": [parent.json()["id"]]},
         headers=auth_headers,
     )
     assert response.status_code == 204, response.text
 
-    tree = client.get("/api/v1/menus/tree", headers=auth_headers)
+    tree = client.get("/api/v1/system/menus/tree", headers=auth_headers)
     assert tree.status_code == 200
     assert not any(node["menu_name"] == "临时目录" for node in tree.json())
 
-    role_detail = client.get(f"/api/v1/roles/{role['id']}", headers=auth_headers)
+    role_detail = client.get(f"/api/v1/system/roles/{role['id']}", headers=auth_headers)
     assert role_detail.status_code == 200
     assert role_detail.json()["menu_ids"] == []
 
@@ -1082,16 +1053,16 @@ def test_removing_assigned_roles_revokes_permissions(client, auth_headers, db_se
     role = _create_role(client, auth_headers, "temporary_auditor", [role_page.id])
     user = _create_user(client, auth_headers, "former-auditor", [role["id"]])
     headers = _login(client, "former-auditor")
-    assert client.get("/api/v1/roles", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/roles", headers=headers).status_code == 200
 
     response = client.patch(
-        f"/api/v1/users/{user['id']}",
+        f"/api/v1/system/users/{user['id']}",
         json={"role_ids": []},
         headers=auth_headers,
     )
     assert response.status_code == 200, response.text
     assert response.json()["roles"] == []
-    assert client.get("/api/v1/roles", headers=headers).status_code == 403
+    assert client.get("/api/v1/system/roles", headers=headers).status_code == 403
 
 
 def test_disabling_role_revokes_permissions_until_it_is_enabled_again(
@@ -1104,30 +1075,30 @@ def test_disabling_role_revokes_permissions_until_it_is_enabled_again(
     _create_user(client, auth_headers, "temporary-dept-user", [role["id"]])
     headers = _login(client, "temporary-dept-user")
 
-    assert client.get("/api/v1/depts/tree", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 200
 
     disabled = client.patch(
-        f"/api/v1/roles/{role['id']}",
+        f"/api/v1/system/roles/{role['id']}",
         json={"status": "1"},
         headers=auth_headers,
     )
     assert disabled.status_code == 200, disabled.text
-    me = client.get("/api/v1/auth/me", headers=headers).json()
+    me = client.get("/api/v1/system/auth/me", headers=headers).json()
     assert me["role_keys"] == []
     assert me["permissions"] == []
-    assert client.get("/api/v1/depts/tree", headers=headers).status_code == 403
+    assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 403
 
     enabled = client.patch(
-        f"/api/v1/roles/{role['id']}",
+        f"/api/v1/system/roles/{role['id']}",
         json={"status": "0"},
         headers=auth_headers,
     )
     assert enabled.status_code == 200, enabled.text
-    assert client.get("/api/v1/depts/tree", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 200
 
 
 def test_deleting_user_keeps_last_admin(client, db_session, auth_headers, admin_user):
-    response = client.delete(f"/api/v1/users/{admin_user.id}", headers=auth_headers)
+    response = client.delete(f"/api/v1/system/users/{admin_user.id}", headers=auth_headers)
     assert response.status_code == 400
     assert response.json()["detail"] == "不能删除当前登录的账号"
 
@@ -1148,13 +1119,13 @@ def test_custom_role_can_receive_all_system_permissions(client, auth_headers, db
     headers = _login(client, "system-operator")
 
     created = client.post(
-        "/api/v1/depts",
+        "/api/v1/system/depts",
         json={"dept_name": "动态权限部门", "order_num": 0, "status": "0"},
         headers=headers,
     )
     assert created.status_code == 201, created.text
-    assert client.get("/api/v1/menus/tree", headers=headers).status_code == 200
-    assert client.get("/api/v1/users", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/menus/tree", headers=headers).status_code == 200
+    assert client.get("/api/v1/system/users", headers=headers).status_code == 200
 
 
 def test_admin_role_can_be_assigned_to_any_user(client, auth_headers, admin_user):
@@ -1162,7 +1133,7 @@ def test_admin_role_can_be_assigned_to_any_user(client, auth_headers, admin_user
     admin_role = admin_user.roles[0]
 
     response = client.put(
-        f"/api/v1/roles/{admin_role.id}/users",
+        f"/api/v1/system/roles/{admin_role.id}/users",
         json={"user_ids": [admin_user.id, user["id"]]},
         headers=auth_headers,
     )
@@ -1170,7 +1141,7 @@ def test_admin_role_can_be_assigned_to_any_user(client, auth_headers, admin_user
     assert {item["username"] for item in response.json()} == {"admin", "new-admin"}
 
     headers = _login(client, "new-admin")
-    me = client.get("/api/v1/auth/me", headers=headers)
+    me = client.get("/api/v1/system/auth/me", headers=headers)
     assert me.status_code == 200
     assert "admin" in me.json()["role_keys"]
     assert "system:role:assign" in me.json()["permissions"]
@@ -1184,13 +1155,13 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
 ):
     admin_role = admin_user.roles[0]
 
-    deleted = client.delete(f"/api/v1/roles/{admin_role.id}", headers=auth_headers)
+    deleted = client.delete(f"/api/v1/system/roles/{admin_role.id}", headers=auth_headers)
     assert deleted.status_code == 400
     assert deleted.json()["detail"] == "系统管理员角色不能删除"
     assert db_session.get(Role, admin_role.id) is not None
 
     disabled_role = client.patch(
-        f"/api/v1/roles/{admin_role.id}",
+        f"/api/v1/system/roles/{admin_role.id}",
         json={"status": "1"},
         headers=auth_headers,
     )
@@ -1200,7 +1171,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
     second_admin = _create_user(client, auth_headers, "second-admin", [admin_role.id])
 
     removed_member = client.put(
-        f"/api/v1/roles/{admin_role.id}/users",
+        f"/api/v1/system/roles/{admin_role.id}/users",
         json={"user_ids": []},
         headers=auth_headers,
     )
@@ -1208,7 +1179,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
     assert removed_member.json()["detail"] == "系统管理员账号不能移除系统管理员角色"
 
     removed_other_member = client.put(
-        f"/api/v1/roles/{admin_role.id}/users",
+        f"/api/v1/system/roles/{admin_role.id}/users",
         json={"user_ids": [admin_user.id]},
         headers=auth_headers,
     )
@@ -1216,7 +1187,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
     assert {item["username"] for item in removed_other_member.json()} == {"admin"}
 
     removed_role = client.patch(
-        f"/api/v1/users/{admin_user.id}",
+        f"/api/v1/system/users/{admin_user.id}",
         json={"role_ids": []},
         headers=auth_headers,
     )
@@ -1224,7 +1195,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
     assert removed_role.json()["detail"] == "不能修改自己的角色"
 
     second_admin_roles = client.patch(
-        f"/api/v1/users/{second_admin['id']}",
+        f"/api/v1/system/users/{second_admin['id']}",
         json={"role_ids": []},
         headers=auth_headers,
     )
@@ -1232,14 +1203,14 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
     assert second_admin_roles.json()["roles"] == []
 
     reassigned = client.put(
-        f"/api/v1/roles/{admin_role.id}/users",
+        f"/api/v1/system/roles/{admin_role.id}/users",
         json={"user_ids": [admin_user.id, second_admin["id"]]},
         headers=auth_headers,
     )
     assert reassigned.status_code == 200, reassigned.text
 
     disabled = client.patch(
-        f"/api/v1/users/{second_admin['id']}",
+        f"/api/v1/system/users/{second_admin['id']}",
         json={"is_active": False},
         headers=auth_headers,
     )
@@ -1247,7 +1218,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
     assert disabled.json()["is_active"] is False
 
     deleted_user = client.delete(
-        f"/api/v1/users/{second_admin['id']}",
+        f"/api/v1/system/users/{second_admin['id']}",
         headers=auth_headers,
     )
     assert deleted_user.status_code == 204, deleted_user.text
@@ -1268,16 +1239,16 @@ def test_role_assign_permission_is_independent_from_role_edit(client, auth_heade
     _create_user(client, auth_headers, "permission-assigner", [assigner_role["id"]])
     headers = _login(client, "permission-assigner")
 
-    options = client.get("/api/v1/roles/menu-options", headers=headers)
+    options = client.get("/api/v1/system/roles/menu-options", headers=headers)
     assert options.status_code == 200, options.text
     assert any(node["route_name"] == "sys_role" for node in options.json())
-    assert client.get(f"/api/v1/roles/{target_role['id']}/users", headers=headers).status_code == 403
+    assert client.get(f"/api/v1/system/roles/{target_role['id']}/users", headers=headers).status_code == 403
 
     assigned = _assign_permissions(client, headers, target_role["id"], [role_menu.id])
     assert assigned.status_code == 200, assigned.text
 
     edited = client.patch(
-        f"/api/v1/roles/{target_role['id']}",
+        f"/api/v1/system/roles/{target_role['id']}",
         json={"role_name": "should-not-change"},
         headers=headers,
     )
@@ -1311,7 +1282,7 @@ def test_role_menu_options_are_filtered_by_operator_grant_scope(
     _create_user(client, auth_headers, "limited-menu-options", [operator_role["id"]])
     headers = _login(client, "limited-menu-options")
 
-    response = client.get("/api/v1/roles/menu-options", headers=headers)
+    response = client.get("/api/v1/system/roles/menu-options", headers=headers)
     assert response.status_code == 200, response.text
     assert _menu_option_ids(response.json()) == {
         system_directory.id,
@@ -1323,7 +1294,7 @@ def test_role_menu_options_are_filtered_by_operator_grant_scope(
 def test_admin_role_menu_options_include_full_tree(client, auth_headers, db_session):
     expected_ids = set(db_session.execute(select(Menu.id)).scalars())
 
-    response = client.get("/api/v1/roles/menu-options", headers=auth_headers)
+    response = client.get("/api/v1/system/roles/menu-options", headers=auth_headers)
     assert response.status_code == 200, response.text
     assert _menu_option_ids(response.json()) == expected_ids
 
@@ -1338,7 +1309,7 @@ def test_limited_assigner_cannot_edit_higher_role_menu_permissions(
         select(Menu).where(Menu.perms == "system:role:assign")
     ).scalar_one()
     ledger_menu = db_session.execute(
-        select(Menu).where(Menu.route_name == "records_ledger")
+        select(Menu).where(Menu.route_name == "ledger_items")
     ).scalar_one()
     item_add_button = db_session.execute(
         select(Menu).where(Menu.perms == "ledger:item:add")
@@ -1379,7 +1350,7 @@ def test_limited_assigner_cannot_edit_higher_role_menu_permissions(
     assert denied_button.json()["detail"] == "不能授予超出自身权限的角色"
 
     unchanged = client.get(
-        f"/api/v1/roles/{higher_button_role['id']}",
+        f"/api/v1/system/roles/{higher_button_role['id']}",
         headers=auth_headers,
     )
     assert unchanged.status_code == 200
@@ -1399,7 +1370,7 @@ def test_user_editor_cannot_assign_roles_without_member_permission(
     headers = _login(client, "user-editor")
 
     created = client.post(
-        "/api/v1/users",
+        "/api/v1/system/users",
         json={
             "username": "no-role-user",
             "display_name": "无角色用户",
@@ -1411,7 +1382,7 @@ def test_user_editor_cannot_assign_roles_without_member_permission(
     assert created.status_code == 201, created.text
 
     with_role = client.post(
-        "/api/v1/users",
+        "/api/v1/system/users",
         json={
             "username": "escalated-user",
             "display_name": "越权用户",
@@ -1424,21 +1395,21 @@ def test_user_editor_cannot_assign_roles_without_member_permission(
     assert with_role.json()["detail"] == "没有分配角色的权限"
 
     updated = client.patch(
-        f"/api/v1/users/{created.json()['id']}",
+        f"/api/v1/system/users/{created.json()['id']}",
         json={"role_ids": [admin_user.roles[0].id]},
         headers=headers,
     )
     assert updated.status_code == 403
 
     assigned = client.patch(
-        f"/api/v1/users/{created.json()['id']}",
+        f"/api/v1/system/users/{created.json()['id']}",
         json={"role_ids": [admin_user.roles[0].id]},
         headers=auth_headers,
     )
     assert assigned.status_code == 200, assigned.text
 
     cleared = client.patch(
-        f"/api/v1/users/{created.json()['id']}",
+        f"/api/v1/system/users/{created.json()['id']}",
         json={"role_ids": []},
         headers=headers,
     )
@@ -1467,7 +1438,7 @@ def test_role_member_can_assign_roles_without_user_edit_permission(
     headers = _login(client, "role-member-only")
 
     assigned = client.patch(
-        f"/api/v1/users/{target['id']}",
+        f"/api/v1/system/users/{target['id']}",
         json={"role_ids": [target_role["id"]]},
         headers=headers,
     )
@@ -1475,7 +1446,7 @@ def test_role_member_can_assign_roles_without_user_edit_permission(
     assert [role["role_key"] for role in assigned.json()["roles"]] == [target_role["role_key"]]
 
     edited = client.patch(
-        f"/api/v1/users/{target['id']}",
+        f"/api/v1/system/users/{target['id']}",
         json={"display_name": "should-not-change"},
         headers=headers,
     )

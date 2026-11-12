@@ -1,0 +1,220 @@
+/* AI 能力 → 调用记录详情。 */
+.call-log-detail {
+  min-height: 100%;
+  padding: 18px 20px 28px;
+  background: var(--th-panel);
+}
+
+.call-log-detail__hero {
+  padding: 16px;
+  border: 1px solid var(--th-line);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 88% 10%, rgb(var(--primary-color) / 0.11), transparent 42%),
+    var(--th-sunken);
+}
+
+.call-log-detail__title {
+  margin: 12px 0 0;
+  color: var(--th-ink);
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.call-log-detail__time {
+  margin: 6px 0 0;
+  color: var(--th-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.call-log-detail__metrics {
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid var(--th-line);
+  border-radius: 8px;
+  background: var(--th-line);
+}
+
+.call-log-detail__metrics > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: var(--th-panel);
+}
+
+.call-log-detail__metrics span,
+.call-log-detail__label {
+  color: var(--th-muted);
+  font-size: 11px;
+}
+
+.call-log-detail__metrics strong {
+  overflow: hidden;
+  color: var(--th-ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-log-detail__section {
+  margin-top: 18px;
+  padding: 15px 16px;
+  border: 1px solid var(--th-line);
+  border-radius: 10px;
+}
+
+.call-log-detail__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.call-log-detail__section-head h3 {
+  margin: 0;
+  color: var(--th-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.call-log-detail__section-head > span {
+  overflow: hidden;
+  color: var(--th-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-log-detail__audit-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border-radius: 7px;
+  background: var(--th-sunken);
+}
+
+.call-log-detail__audit-block + .call-log-detail__audit-block,
+.call-log-detail__audit-block + .call-log-detail__endpoint {
+  margin-top: 8px;
+}
+
+.call-log-detail__audit-block code,
+.call-log-detail__endpoint code {
+  display: block;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+  color: var(--th-ink);
+  font-family: var(--font-family-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.call-log-detail__endpoint {
+  padding: 10px 11px;
+  border: 1px solid var(--th-line);
+  border-radius: 7px;
+}
+
+.call-log-detail__facts {
+  display: grid;
+  gap: 14px 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 15px 0 0;
+}
+
+.call-log-detail__facts dt,
+.call-log-detail__model-grid dt {
+  color: var(--th-muted);
+  font-size: 11px;
+}
+
+.call-log-detail__facts dd,
+.call-log-detail__model-grid dd {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--th-ink);
+  font-size: 13px;
+}
+
+.call-log-detail__model-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 14px 0 0;
+}
+
+.call-log-detail__model-grid dd {
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: var(--th-sunken);
+  font-family: var(--font-family-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.call-log-detail__hint {
+  margin: 10px 0 0;
+  color: var(--th-warn);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.call-log-detail__error {
+  margin: 12px 0 0;
+  padding: 11px 12px;
+  overflow: auto;
+  border-radius: 7px;
+  background: var(--th-danger-soft);
+  color: var(--th-danger);
+  font-family: var(--font-family-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.call-log-detail__body {
+  max-height: 360px;
+  margin: 12px 0 0;
+  padding: 11px 12px;
+  overflow: auto;
+  border-radius: 7px;
+  background: var(--th-sunken);
+  color: var(--th-ink-soft);
+  font-family: var(--font-family-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.call-log-detail__body-empty {
+  margin: 12px 0 0;
+  color: var(--th-muted);
+  font-size: 12px;
+}
+
+.call-log-detail__notice {
+  margin-top: 18px;
+}
+
+@media (max-width: 640px) {
+  .call-log-detail {
+    padding: 14px 14px 22px;
+  }
+
+  .call-log-detail__facts,
+  .call-log-detail__model-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

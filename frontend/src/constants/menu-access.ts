@@ -1,36 +1,36 @@
-/** Menus that expose business record data. */
+/** Menus that expose ledger item data. */
 export const BUSINESS_MENU_KEYS = [
   'inbox',
-  'records_projects',
-  'records_ledger',
-  'records_library',
-  'records_imports',
+  'ledger_projects',
+  'ledger_items',
+  'library_documents',
+  'library_imports',
   'search',
-  'records_board',
+  'ledger_board',
   'summary_reports',
   'summary_worklogs'
 ];
 
-/** Menus whose pages can open a record detail and therefore consume reminders. */
-export const RECORD_READ_MENU_KEYS = [
+/** Menus whose pages can open an item detail and therefore consume reminders. */
+export const ITEM_READ_MENU_KEYS = [
   'inbox',
-  'records_ledger',
+  'ledger_items',
   'search',
-  'records_board',
+  'ledger_board',
   'summary_worklogs'
 ];
 
-/** Menus that allow creating or changing records from global entry points. */
-export const RECORD_WRITE_MENU_KEYS = ['inbox', 'records_ledger', 'records_board'];
+/** Menus that allow creating or changing items from global entry points. */
+export const ITEM_WRITE_MENU_KEYS = ['inbox', 'ledger_items', 'ledger_board'];
 
-/** Menus that can maintain library files and record-to-document evidence links. */
+/** Menus that can maintain library files and item-to-document evidence links. */
 export const LIBRARY_WRITE_MENU_KEYS = [
   'inbox',
-  'records_ledger',
-  'records_board',
-  'records_library',
-  'records_imports'
+  'ledger_items',
+  'ledger_board',
+  'library_documents',
+  'library_imports'
 ];
 
-/** Menus that expose worklog editing; record search and report pages stay read-only. */
-export const WORKLOG_WRITE_MENU_KEYS = [...RECORD_WRITE_MENU_KEYS, 'summary_worklogs'];
+/** Menus that expose worklog editing; item search and report pages stay read-only. */
+export const WORKLOG_WRITE_MENU_KEYS = [...ITEM_WRITE_MENU_KEYS, 'summary_worklogs'];

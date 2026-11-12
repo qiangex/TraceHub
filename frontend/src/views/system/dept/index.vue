@@ -2,10 +2,15 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import { deleteDept, fetchDeptOptions, fetchDeptTree, fetchUserOptions } from '@/service/api';
-import { useAuth } from '@/hooks/business/auth';
+import {
+  PERM_SYSTEM_DEPT_ADD,
+  PERM_SYSTEM_DEPT_EDIT,
+  PERM_SYSTEM_DEPT_REMOVE
+} from '@/constants/permissions';
+import { useAuth } from '@/hooks/business/use-auth';
 import { useNaiveTable } from '@/hooks/common/table';
-import SvgIcon from '@/components/custom/svg-icon.vue';
-import DeptFormDialog from './modules/dept-form-dialog.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
+import DeptFormDialog from './components/dept-form-dialog.vue';
 import { createDeptColumns } from './modules/table-columns';
 
 const keyword = ref('');
@@ -20,9 +25,9 @@ const expandedRowKeys = ref<Array<string | number>>([]);
 const isExpandAll = ref(true);
 const { hasAuth } = useAuth();
 
-const canAdd = computed(() => hasAuth('system:dept:add'));
-const canEdit = computed(() => hasAuth('system:dept:edit'));
-const canRemove = computed(() => hasAuth('system:dept:remove'));
+const canAdd = computed(() => hasAuth(PERM_SYSTEM_DEPT_ADD));
+const canEdit = computed(() => hasAuth(PERM_SYSTEM_DEPT_EDIT));
+const canRemove = computed(() => hasAuth(PERM_SYSTEM_DEPT_REMOVE));
 
 const statusOptions = [
   { label: '全部状态', value: 'all' },

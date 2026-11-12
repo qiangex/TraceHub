@@ -4,7 +4,7 @@
 def create_item(client, headers, **overrides):
     payload = {"title": "登录页报错", "type": "issue", "priority": "high"}
     payload.update(overrides)
-    response = client.post("/api/v1/items", json=payload, headers=headers)
+    response = client.post("/api/v1/ledger/items", json=payload, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -19,13 +19,13 @@ def test_create_item_returns_code_and_timeline(client, auth_headers, project):
 
 
 def test_rejects_unknown_project(client, auth_headers):
-    response = client.post("/api/v1/items", json={"title": "x", "project_id": 999}, headers=auth_headers)
+    response = client.post("/api/v1/ledger/items", json={"title": "x", "project_id": 999}, headers=auth_headers)
     assert response.status_code == 400
 
 
 def test_update_item_logs_field_change(client, auth_headers):
     item = create_item(client, auth_headers)
-    response = client.patch(f"/api/v1/items/{item['id']}", json={"title": "改过的标题"}, headers=auth_headers)
+    response = client.patch(f"/api/v1/ledger/items/{item['id']}", json={"title": "改过的标题"}, headers=auth_headers)
     assert response.status_code == 200
     updated = response.json()
     assert updated["title"] == "改过的标题"
@@ -43,7 +43,7 @@ def test_update_item_logs_field_change(client, auth_headers):
 def test_update_item_audit_resolves_people_and_dates(client, auth_headers, admin_user, project):
     item = create_item(client, auth_headers)
     response = client.patch(
-        f"/api/v1/items/{item['id']}",
+        f"/api/v1/ledger/items/{item['id']}",
         json={
             "project_id": project.id,
             "assignee_id": admin_user.id,
@@ -64,7 +64,7 @@ def test_update_item_audit_resolves_people_and_dates(client, auth_headers, admin
 def test_update_item_truncates_long_audit_values(client, auth_headers):
     item = create_item(client, auth_headers, description="旧描述")
     response = client.patch(
-        f"/api/v1/items/{item['id']}",
+        f"/api/v1/ledger/items/{item['id']}",
         json={"description": "新" * 300},
         headers=auth_headers,
     )
@@ -79,7 +79,7 @@ def test_update_item_estimated_days(client, auth_headers):
     item = create_item(client, auth_headers, estimated_days=3)
     assert item["estimated_days"] == 3
 
-    response = client.patch(f"/api/v1/items/{item['id']}", json={"estimated_days": 2.5}, headers=auth_headers)
+    response = client.patch(f"/api/v1/ledger/items/{item['id']}", json={"estimated_days": 2.5}, headers=auth_headers)
     assert response.status_code == 200
     updated = response.json()
     assert updated["estimated_days"] == 2.5
@@ -88,7 +88,7 @@ def test_update_item_estimated_days(client, auth_headers):
 
 def test_estimate_must_use_half_day_precision(client, auth_headers):
     response = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "精度非法", "estimated_days": 0.1},
         headers=auth_headers,
     )
@@ -96,7 +96,7 @@ def test_estimate_must_use_half_day_precision(client, auth_headers):
 
     item = create_item(client, auth_headers, estimated_days=1)
     updated = client.patch(
-        f"/api/v1/items/{item['id']}",
+        f"/api/v1/ledger/items/{item['id']}",
         json={"estimated_days": 1.1},
         headers=auth_headers,
     )
@@ -105,7 +105,7 @@ def test_estimate_must_use_half_day_precision(client, auth_headers):
 
 def test_status_change_sets_completed_at(client, auth_headers):
     item = create_item(client, auth_headers)
-    response = client.post(f"/api/v1/items/{item['id']}/status", json={"to": "done"}, headers=auth_headers)
+    response = client.post(f"/api/v1/ledger/items/{item['id']}/status", json={"to": "done"}, headers=auth_headers)
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "done"
@@ -117,7 +117,7 @@ def test_status_change_sets_completed_at(client, auth_headers):
 def test_status_change_with_note(client, auth_headers):
     item = create_item(client, auth_headers)
     response = client.post(
-        f"/api/v1/items/{item['id']}/status",
+        f"/api/v1/ledger/items/{item['id']}/status",
         json={"to": "on_hold", "note": "等客户确认"},
         headers=auth_headers,
     )
@@ -127,21 +127,21 @@ def test_status_change_with_note(client, auth_headers):
 
 def test_same_status_rejected(client, auth_headers):
     item = create_item(client, auth_headers)
-    response = client.post(f"/api/v1/items/{item['id']}/status", json={"to": "pending"}, headers=auth_headers)
+    response = client.post(f"/api/v1/ledger/items/{item['id']}/status", json={"to": "pending"}, headers=auth_headers)
     assert response.status_code == 400
 
 
 def test_soft_delete_and_restore(client, auth_headers):
     item = create_item(client, auth_headers)
-    assert client.delete(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 204
-    assert client.get(f"/api/v1/items/{item['id']}", headers=auth_headers).status_code == 404
+    assert client.delete(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 204
+    assert client.get(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 404
 
-    listed = client.get("/api/v1/items", headers=auth_headers).json()
+    listed = client.get("/api/v1/ledger/items", headers=auth_headers).json()
     assert listed["total"] == 0
-    listed = client.get("/api/v1/items?include_deleted=true", headers=auth_headers).json()
+    listed = client.get("/api/v1/ledger/items?include_deleted=true", headers=auth_headers).json()
     assert listed["total"] == 1
 
-    restored = client.post(f"/api/v1/items/{item['id']}/restore", headers=auth_headers)
+    restored = client.post(f"/api/v1/ledger/items/{item['id']}/restore", headers=auth_headers)
     assert restored.status_code == 200
     assert restored.json()["id"] == item["id"]
     assert [log["body"] for log in restored.json()["logs"][:2]] == [
@@ -152,14 +152,14 @@ def test_soft_delete_and_restore(client, auth_headers):
 
 def test_archived_project_cannot_accept_new_items(client, auth_headers, project):
     archived = client.patch(
-        f"/api/v1/projects/{project.id}",
+        f"/api/v1/ledger/projects/{project.id}",
         json={"status": "archived"},
         headers=auth_headers,
     )
     assert archived.status_code == 200, archived.text
 
     response = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "归档项目新记录", "project_id": project.id},
         headers=auth_headers,
     )
@@ -171,38 +171,38 @@ def test_trash_view_only_returns_deleted(client, auth_headers):
     """回收站视图只看已删除的，不能把在库记录一起列出来。"""
     kept = create_item(client, auth_headers, title="还在库里的")
     removed = create_item(client, auth_headers, title="删掉的")
-    assert client.delete(f"/api/v1/items/{removed['id']}", headers=auth_headers).status_code == 204
+    assert client.delete(f"/api/v1/ledger/items/{removed['id']}", headers=auth_headers).status_code == 204
 
-    trash = client.get("/api/v1/items?deleted=true", headers=auth_headers).json()
+    trash = client.get("/api/v1/ledger/items?deleted=true", headers=auth_headers).json()
     assert trash["total"] == 1
     assert [entry["id"] for entry in trash["items"]] == [removed["id"]]
 
     # 默认列表仍然只看在库的
-    listed = client.get("/api/v1/items", headers=auth_headers).json()
+    listed = client.get("/api/v1/ledger/items", headers=auth_headers).json()
     assert [entry["id"] for entry in listed["items"]] == [kept["id"]]
 
 
 def test_add_comment_updates_timeline(client, auth_headers):
     item = create_item(client, auth_headers)
-    response = client.post(f"/api/v1/items/{item['id']}/logs", json={"body": "已联系客户"}, headers=auth_headers)
+    response = client.post(f"/api/v1/ledger/items/{item['id']}/logs", json={"body": "已联系客户"}, headers=auth_headers)
     assert response.status_code == 201
     assert response.json()["kind"] == "comment"
 
-    logs = client.get(f"/api/v1/items/{item['id']}/logs", headers=auth_headers).json()
+    logs = client.get(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).json()["logs"]
     assert len(logs) == 2
     # 时间线按时间倒序，最新一条在最前
     assert logs[0]["body"] == "已联系客户"
 
 
 def test_missing_item_returns_404(client, auth_headers):
-    assert client.get("/api/v1/items/99999", headers=auth_headers).status_code == 404
+    assert client.get("/api/v1/ledger/items/99999", headers=auth_headers).status_code == 404
 
 
 def test_pagination(client, auth_headers):
     for index in range(5):
         create_item(client, auth_headers, title=f"记录 {index}")
 
-    page1 = client.get("/api/v1/items?page=1&pageSize=2", headers=auth_headers).json()
+    page1 = client.get("/api/v1/ledger/items?page=1&pageSize=2", headers=auth_headers).json()
     assert page1["total"] == 5
     assert len(page1["items"]) == 2
     assert page1["pageSize"] == 2
@@ -211,9 +211,9 @@ def test_pagination(client, auth_headers):
 def test_board_groups_by_status(client, auth_headers):
     create_item(client, auth_headers, title="A")
     item = create_item(client, auth_headers, title="B")
-    client.post(f"/api/v1/items/{item['id']}/status", json={"to": "in_progress"}, headers=auth_headers)
+    client.post(f"/api/v1/ledger/items/{item['id']}/status", json={"to": "in_progress"}, headers=auth_headers)
 
-    columns = client.get("/api/v1/items/board?group_by=status", headers=auth_headers).json()
+    columns = client.get("/api/v1/ledger/items/board?group_by=status", headers=auth_headers).json()
     by_key = {column["key"]: column for column in columns}
     assert len(by_key["pending"]["items"]) == 1
     assert by_key["pending"]["total"] == 1
@@ -227,7 +227,7 @@ def test_board_paginates_each_column_with_real_total(client, auth_headers):
         create_item(client, auth_headers, title=f"看板分页 {index}")
 
     first = client.get(
-        "/api/v1/items/board?status=pending&page=1&pageSize=2",
+        "/api/v1/ledger/items/board?status=pending&page=1&pageSize=2",
         headers=auth_headers,
     )
     assert first.status_code == 200, first.text
@@ -240,7 +240,7 @@ def test_board_paginates_each_column_with_real_total(client, auth_headers):
     assert first.headers["X-Truncated"] == "true"
 
     second = client.get(
-        "/api/v1/items/board?status=pending&page=2&pageSize=2",
+        "/api/v1/ledger/items/board?status=pending&page=2&pageSize=2",
         headers=auth_headers,
     )
     assert second.status_code == 200, second.text
@@ -253,10 +253,10 @@ def test_sort_by_priority_uses_rank_not_alphabet(client, auth_headers):
     for title, priority in (("低", "low"), ("高", "high"), ("中", "medium")):
         create_item(client, auth_headers, title=title, priority=priority)
 
-    asc = client.get("/api/v1/items?sort=priority", headers=auth_headers).json()
+    asc = client.get("/api/v1/ledger/items?sort=priority", headers=auth_headers).json()
     assert [item["priority"] for item in asc["items"]] == ["high", "medium", "low"]
 
-    desc = client.get("/api/v1/items?sort=-priority", headers=auth_headers).json()
+    desc = client.get("/api/v1/ledger/items?sort=-priority", headers=auth_headers).json()
     assert [item["priority"] for item in desc["items"]] == ["low", "medium", "high"]
 
 
@@ -264,6 +264,6 @@ def test_sort_by_title(client, auth_headers):
     for title in ("C 任务", "A 任务", "B 任务"):
         create_item(client, auth_headers, title=title)
 
-    response = client.get("/api/v1/items?sort=title", headers=auth_headers)
+    response = client.get("/api/v1/ledger/items?sort=title", headers=auth_headers)
     assert response.status_code == 200
     assert [item["title"] for item in response.json()["items"]] == ["A 任务", "B 任务", "C 任务"]

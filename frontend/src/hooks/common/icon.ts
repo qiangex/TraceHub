@@ -1,5 +1,5 @@
 import { useSvgIconRender } from '@sa/hooks';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 
 export function useSvgIcon() {
   const { SvgIconVNode } = useSvgIconRender(SvgIcon);

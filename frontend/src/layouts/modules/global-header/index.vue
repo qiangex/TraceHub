@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useFullscreen } from '@vueuse/core';
 import { GLOBAL_HEADER_MENU_ID } from '@/constants/app';
-import { RECORD_READ_MENU_KEYS, RECORD_WRITE_MENU_KEYS } from '@/constants/menu-access';
+import { ITEM_READ_MENU_KEYS, ITEM_WRITE_MENU_KEYS } from '@/constants/menu-access';
 import { useAppStore } from '@/store/modules/app';
 import { useAuthStore } from '@/store/modules/auth';
 import { useThemeStore } from '@/store/modules/theme';
@@ -36,8 +36,8 @@ const { isFullscreen, toggle } = useFullscreen();
 
 const canAccessMenus = (menuKeys: string[]) =>
   menuKeys.some(menuKey => authStore.userInfo.menuRouteKeys.includes(menuKey));
-const canQuickCapture = computed(() => canAccessMenus(RECORD_WRITE_MENU_KEYS));
-const canViewReminders = computed(() => canAccessMenus(RECORD_READ_MENU_KEYS));
+const canQuickCapture = computed(() => canAccessMenus(ITEM_WRITE_MENU_KEYS));
+const canViewReminders = computed(() => canAccessMenus(ITEM_READ_MENU_KEYS));
 </script>
 
 <template>

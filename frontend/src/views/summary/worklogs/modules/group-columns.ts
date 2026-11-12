@@ -2,7 +2,7 @@ import { h } from 'vue';
 import { RouterLink } from 'vue-router';
 import { NButton, NTag } from 'naive-ui';
 import { formatDateTimeSeconds, formatWorklogTime } from '@/utils/common';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 
 export interface WorklogGroupRow {
   key: string;
@@ -14,12 +14,12 @@ export interface WorklogGroupRow {
   days: number;
   worklog_count: number;
   last_work_date: string;
-  worklogs: Api.Worklog.Item[];
+  worklogs: Api.Worklog.ListItem[];
 }
 
 interface ColumnActions {
-  onEdit: (row: Api.Worklog.Item) => void;
-  onRemove: (row: Api.Worklog.Item) => void;
+  onEdit: (row: Api.Worklog.ListItem) => void;
+  onRemove: (row: Api.Worklog.ListItem) => void;
 }
 
 function dateRange(row: WorklogGroupRow) {
@@ -140,7 +140,7 @@ export function createWorklogGroupColumns(actions: ColumnActions): NaiveUI.Table
               ? h(
                   RouterLink,
                   {
-                    to: { name: 'item', params: { id: row.item_id } },
+                    to: { name: 'ledger_item', params: { id: row.item_id } },
                     class: 'worklog-group__title worklog-group__title--link'
                   },
                   () => row.title

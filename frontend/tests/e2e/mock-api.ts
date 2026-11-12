@@ -5,11 +5,11 @@ const DEPT_ID = 1;
 
 const MENU_ROUTE_KEYS = [
   'inbox',
-  'records_projects',
-  'records_ledger',
-  'records_board',
-  'records_library',
-  'records_imports',
+  'ledger_projects',
+  'ledger_items',
+  'ledger_board',
+  'library_documents',
+  'library_imports',
   'search',
   'summary_reports',
   'summary_worklogs',
@@ -155,7 +155,7 @@ const ROLE_MENUS: Api.Menu.Node[] = [
   })
 ];
 
-const ROLES: Api.Role.Role[] = [
+const ROLES: Api.Role.ListItem[] = [
   {
     id: 1,
     role_name: '只读角色',
@@ -406,13 +406,17 @@ export interface ApiMock {
   items: Api.Item.ListItem[];
   projects: Api.Project.ListItem[];
   summaries: Api.Project.Summary[];
+  libraryActions: string[];
+  libraryUpdates: Array<{ id: number; payload: Api.Library.UpdatePayload }>;
+  libraryImportPayloads: Api.LibraryImportTask.CreatePayload[];
+  libraryImportCommits: Array<{ id: number; payload: Api.LibraryImportTask.CommitPayload }>;
   permissions: string[];
   statusChanges: Array<{ id: number; to: Api.Item.Status }>;
   statusChangeError: number | null;
   projectSummaryError: number | null;
   permissionPayloads: Api.Role.PermissionUpdatePayload[];
-  createdItems: Api.Item.Payload[];
-  updatedItems: Array<{ id: number; payload: Partial<Api.Item.Payload> }>;
+  createdItems: Api.Item.CreatePayload[];
+  updatedItems: Array<{ id: number; payload: Api.Item.UpdatePayload }>;
 }
 
 export async function installApiMock(page: Page): Promise<ApiMock> {
@@ -422,10 +426,181 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
   const descriptions = new Map<number, string>([[1, '验收发现的问题，需要确认整改范围。']]);
   const roleMenuIds = new Map<number, number[]>([[1, [100, 101]]]);
   const currentUser = { ...CURRENT_USER, permissions: [...CURRENT_USER.permissions] };
+  const firstLibraryVersion = SEARCH_DOCUMENTS[0].version;
+  const secondLibraryVersion = SEARCH_DOCUMENTS[1].version;
+
+  if (!firstLibraryVersion || !secondLibraryVersion) {
+    throw new Error('E2E mock 缺少资料版本数据');
+  }
+
+  const newerLibraryVersion: Api.Library.Version = {
+    ...firstLibraryVersion,
+    id: 11,
+    version_no: 2,
+    original_filename: '接口规范-v2.md',
+    size: 2048,
+    sha256: 'c'.repeat(64),
+    version_note: '补充错误码与权限边界',
+    link_count: 0
+  };
+  const libraryDocuments = new Map<number, Api.Library.Detail>([
+    [
+      1,
+      {
+        ...SEARCH_DOCUMENTS[0].document,
+        status: 'active',
+        current_version_id: firstLibraryVersion.id,
+        current_version: firstLibraryVersion,
+        version_count: 2,
+        link_count: 1,
+        versions: [firstLibraryVersion, newerLibraryVersion],
+        events: [
+          {
+            id: 1,
+            kind: 'version',
+            message: '新增版本 V1',
+            actor: OWNER,
+            version: firstLibraryVersion,
+            created_at: NOW
+          },
+          {
+            id: 2,
+            kind: 'version',
+            message: '新增版本 V2',
+            actor: OWNER,
+            version: newerLibraryVersion,
+            created_at: NOW
+          }
+        ]
+      }
+    ],
+    [
+      2,
+      {
+        ...SEARCH_DOCUMENTS[1].document,
+        status: 'active',
+        current_version_id: secondLibraryVersion.id,
+        current_version: secondLibraryVersion,
+        versions: [secondLibraryVersion],
+        events: []
+      }
+    ]
+  ]);
+  const libraryLinks = new Map<number, Api.Library.Link[]>([
+    [
+      1,
+      [
+        {
+          id: 1,
+          document_id: 1,
+          version_id: firstLibraryVersion.id,
+          item_id: items[0].id,
+          relation_type: 'evidence',
+          locator: { section: '权限校验' },
+          quote: '接口调用失败时保留原始错误码。',
+          note: '验收依据',
+          version: firstLibraryVersion,
+          item: {
+            id: items[0].id,
+            code: items[0].code,
+            title: items[0].title,
+            type: items[0].type,
+            status: items[0].status,
+            project_id: items[0].project_id
+          },
+          creator: OWNER,
+          created_at: NOW
+        }
+      ]
+    ],
+    [2, []]
+  ]);
+  const importTasks = new Map<number, Api.LibraryImportTask.Detail>();
+  let importTaskSequence = 0;
+
+  function importDraft(filename: string): Api.LibraryImport.ParseResult {
+    return {
+      filename,
+      file_type: 'markdown',
+      char_count: 184,
+      entry_count: 2,
+      source: 'rule',
+      llm_available: true,
+      import_id: null,
+      entries: [
+        {
+          title: '权限校验补充',
+          type: 'requirement',
+          description: '补充接口权限校验范围。',
+          source: '接口规范.md · 权限校验',
+          raw_text: '接口调用失败时保留原始错误码。',
+          status: 'pending',
+          priority: 'high',
+          due_date: null,
+          estimated_days: 1,
+          occurred_on: '2026-11-01',
+          completed_on: null,
+          days: 1,
+          group: null,
+          group_days: null,
+          matched: ['权限校验'],
+          confidence: 0.92,
+          warning: null,
+          selected: true,
+          images: []
+        },
+        {
+          title: '错误码保留',
+          type: 'issue',
+          description: '确认失败场景下的错误码处理范围。',
+          source: '接口规范.md · 错误处理',
+          raw_text: '错误码需要透传到调用方。',
+          status: 'pending',
+          priority: 'medium',
+          due_date: null,
+          estimated_days: null,
+          occurred_on: null,
+          completed_on: null,
+          days: null,
+          group: null,
+          group_days: null,
+          matched: ['错误码'],
+          confidence: 0.76,
+          warning: '确认错误码处理范围',
+          selected: true,
+          images: []
+        }
+      ],
+      warnings: ['第 2 条存在解析提示，请核对后再生成。']
+    };
+  }
+
+  function importTaskRow(task: Api.LibraryImportTask.Detail): Api.LibraryImportTask.Task {
+    const { draft: _draft, items: _items, ...row } = task;
+
+    return row;
+  }
+
+  function importStats(): Api.LibraryImportTask.Stats {
+    const tasks = Array.from(importTasks.values());
+
+    return {
+      total: tasks.length,
+      running: tasks.filter(task => ['queued', 'parsing', 'committing'].includes(task.status)).length,
+      awaiting: tasks.filter(task => task.status === 'awaiting_confirmation').length,
+      completed: tasks.filter(task => task.status === 'completed').length,
+      failed: tasks.filter(task => task.status === 'failed').length
+    };
+  }
+
   const apiMock: ApiMock = {
     items,
     projects,
     summaries,
+    libraryActions: [],
+    libraryUpdates: [],
+    libraryImportPayloads: [],
+    libraryImportCommits: [],
     permissions: currentUser.permissions,
     statusChanges: [],
     statusChangeError: null,
@@ -435,13 +610,27 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
     updatedItems: []
   };
 
+  function libraryDetailView(detail: Api.Library.Detail): Api.Library.Detail {
+    const currentVersion =
+      detail.versions.find(version => version.id === detail.current_version_id) ??
+      detail.current_version ??
+      null;
+
+    return {
+      ...detail,
+      current_version: currentVersion,
+      version_count: detail.versions.length,
+      link_count: libraryLinks.get(detail.id)?.length ?? detail.link_count
+    };
+  }
+
   await page.route('**/proxy-default/**', async route => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/proxy-default/, '');
     const method = request.method();
 
-    if (path === '/auth/login' && method === 'POST') {
+    if (path === '/system/auth/login' && method === 'POST') {
       const payload = request.postDataJSON() as { username?: string; password?: string };
 
       if (payload.username === 'admin' && payload.password === 'admin123') {
@@ -456,12 +645,12 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/auth/me') {
+    if (path === '/system/auth/me') {
       await respond(route, currentUser);
       return;
     }
 
-    if (path === '/reminders') {
+    if (path === '/ledger/reminders') {
       await respond(route, {
         summary: { total: 0, overdue: 0, due_today: 0, due_soon: 0, stale: 0 },
         items: []
@@ -469,7 +658,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/projects/summary') {
+    if (path === '/ledger/projects/summary') {
       if (apiMock.projectSummaryError) {
         await respond(route, { detail: '项目汇总加载失败' }, apiMock.projectSummaryError);
         return;
@@ -479,12 +668,12 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/projects' && method === 'GET') {
+    if (path === '/ledger/projects' && method === 'GET') {
       await respond(route, projects);
       return;
     }
 
-    if (path === '/items/board' && method === 'GET') {
+    if (path === '/ledger/items/board' && method === 'GET') {
       const projectId = url.searchParams.get('project_id');
       const pageNumber = Number(url.searchParams.get('page') ?? 1);
       const pageSize = Number(url.searchParams.get('pageSize') ?? 50);
@@ -518,8 +707,8 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/items' && method === 'GET') {
-      const query = url.searchParams.get('q')?.trim().toLowerCase() ?? '';
+    if (path === '/ledger/items' && method === 'GET') {
+      const query = url.searchParams.get('keyword')?.trim().toLowerCase() ?? '';
       const projectId = url.searchParams.get('project_id');
       const pageNumber = Number(url.searchParams.get('page') ?? 1);
       const pageSize = Number(url.searchParams.get('pageSize') ?? 10);
@@ -544,8 +733,8 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/items' && method === 'POST') {
-      const payload = request.postDataJSON() as Api.Item.Payload;
+    if (path === '/ledger/items' && method === 'POST') {
+      const payload = request.postDataJSON() as Api.Item.CreatePayload;
       const id = Math.max(0, ...items.map(item => item.id)) + 1;
       const project = projects.find(entry => entry.id === payload.project_id) ?? null;
       const assignee = USERS.find(entry => entry.id === payload.assignee_id) ?? null;
@@ -575,7 +764,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    const statusMatch = path.match(/^\/items\/(\d+)\/status$/);
+    const statusMatch = path.match(/^\/ledger\/items\/(\d+)\/status$/);
 
     if (statusMatch && method === 'POST') {
       if (apiMock.statusChangeError) {
@@ -597,7 +786,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    const itemMatch = path.match(/^\/items\/(\d+)$/);
+    const itemMatch = path.match(/^\/ledger\/items\/(\d+)$/);
 
     if (itemMatch && method === 'GET') {
       const item = items.find(entry => entry.id === Number(itemMatch[1]));
@@ -619,7 +808,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
         return;
       }
 
-      const payload = request.postDataJSON() as Partial<Api.Item.Payload>;
+      const payload = request.postDataJSON() as Api.Item.UpdatePayload;
       const project = projects.find(entry => entry.id === payload.project_id) ?? item.project;
       const assignee = USERS.find(entry => entry.id === payload.assignee_id) ?? item.assignee;
 
@@ -643,32 +832,32 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/depts/business-options') {
+    if (path === '/system/depts/business-options') {
       await respond(route, DEPTS);
       return;
     }
 
-    if (path === '/users/options') {
+    if (path === '/system/users/options') {
       await respond(route, USERS);
       return;
     }
 
-    if (path === '/depts/options') {
+    if (path === '/system/depts/options') {
       await respond(route, DEPTS);
       return;
     }
 
-    if (path === '/roles' && method === 'GET') {
+    if (path === '/system/roles' && method === 'GET') {
       await respond(route, ROLES);
       return;
     }
 
-    if (path === '/roles/menu-options') {
+    if (path === '/system/roles/menu-options') {
       await respond(route, ROLE_MENUS);
       return;
     }
 
-    const rolePermissionMatch = path.match(/^\/roles\/(\d+)\/permissions$/);
+    const rolePermissionMatch = path.match(/^\/system\/roles\/(\d+)\/permissions$/);
     if (rolePermissionMatch && method === 'PUT') {
       const roleId = Number(rolePermissionMatch[1]);
       const payload = request.postDataJSON() as Api.Role.PermissionUpdatePayload;
@@ -688,7 +877,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    const roleDetailMatch = path.match(/^\/roles\/(\d+)$/);
+    const roleDetailMatch = path.match(/^\/system\/roles\/(\d+)$/);
     if (roleDetailMatch && method === 'GET') {
       const roleId = Number(roleDetailMatch[1]);
       const role = ROLES.find(entry => entry.id === roleId);
@@ -704,7 +893,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/tags') {
+    if (path === '/ledger/tags') {
       await respond(route, TAGS);
       return;
     }
@@ -757,24 +946,302 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       return;
     }
 
-    if (path === '/library/documents/1' && method === 'GET') {
+    if (path === '/library/documents' && method === 'GET') {
+      const documents = Array.from(libraryDocuments.values()).map(({ versions: _versions, events: _events, ...row }) =>
+        libraryDetailView({ ...row, versions: [], events: [] })
+      );
+      await respond(route, pageResult(documents, documents.length, 1, 20));
+      return;
+    }
+
+    if (path === '/library/import-tasks/options') {
       await respond(route, {
-        ...SEARCH_DOCUMENTS[0].document,
-        current_version: SEARCH_DOCUMENTS[0].version,
-        versions: [SEARCH_DOCUMENTS[0].version],
-        events: []
+        llm_available: true,
+        max_upload_mb: 50,
+        supported_extensions: ['.md', '.docx'],
+        legacy_extensions: {}
       });
       return;
     }
 
-    if (path === '/library/documents/2' && method === 'GET') {
+    if (path === '/library/import-tasks/stats') {
+      await respond(route, importStats());
+      return;
+    }
+
+    if (path === '/library/import-tasks' && method === 'GET') {
+      const view = url.searchParams.get('view') ?? 'all';
+      const keyword = url.searchParams.get('keyword')?.trim().toLowerCase() ?? '';
+      const projectId = url.searchParams.get('project_id');
+      const batchId = url.searchParams.get('batch_id');
+      const pageNumber = Number(url.searchParams.get('page') ?? 1);
+      const pageSize = Number(url.searchParams.get('pageSize') ?? 20);
+      const tasks = Array.from(importTasks.values())
+        .map(importTaskRow)
+        .filter(task => {
+          const matchesView =
+            view === 'all' ||
+            (view === 'active' && ['queued', 'parsing', 'committing'].includes(task.status)) ||
+            (view === 'awaiting' && task.status === 'awaiting_confirmation') ||
+            (view === 'completed' && task.status === 'completed') ||
+            (view === 'failed' && task.status === 'failed');
+          const matchesKeyword =
+            !keyword ||
+            [task.document_title, task.filename, task.batch_id].some(value =>
+              value.toLowerCase().includes(keyword)
+            );
+          const matchesProject = !projectId || task.project_id === Number(projectId);
+          const matchesBatch = !batchId || task.batch_id === batchId;
+
+          return matchesView && matchesKeyword && matchesProject && matchesBatch;
+        });
+      const start = (pageNumber - 1) * pageSize;
+
+      await respond(
+        route,
+        pageResult(tasks.slice(start, start + pageSize), tasks.length, pageNumber, pageSize)
+      );
+      return;
+    }
+
+    if (path === '/library/import-tasks' && method === 'POST') {
+      const payload = request.postDataJSON() as Api.LibraryImportTask.CreatePayload;
+      apiMock.libraryImportPayloads.push(payload);
+      const tasks = (payload.version_ids.length ? payload.version_ids : [1]).map(versionId => {
+        const document = Array.from(libraryDocuments.values()).find(entry =>
+          entry.versions.some(version => version.id === versionId)
+        );
+        const version = document?.versions.find(entry => entry.id === versionId);
+        const id = 31 + importTaskSequence++;
+        const task: Api.LibraryImportTask.Detail = {
+          id,
+          batch_id: 'batch-e2e',
+          status: 'awaiting_confirmation',
+          display_status: '待核对',
+          document_id: document?.id ?? null,
+          version_id: versionId,
+          document_title: document?.title ?? '接口规范',
+          version_no: version?.version_no ?? 1,
+          filename: version?.original_filename ?? '接口规范.md',
+          file_type: 'markdown',
+          dept_id: DEPT_ID,
+          mode: payload.mode ?? 'auto',
+          parse_source: 'rule',
+          create_worklogs: payload.create_worklogs ?? true,
+          project_id: payload.project_id ?? null,
+          assignee_id: payload.assignee_id ?? null,
+          requested_by: CURRENT_USER.id,
+          entry_count: 2,
+          warning_count: 1,
+          created_count: 0,
+          worklog_count: 0,
+          attachment_count: 0,
+          warnings: ['第 2 条存在解析提示，请核对后再生成。'],
+          error: null,
+          started_at: NOW,
+          finished_at: null,
+          created_at: NOW,
+          updated_at: NOW,
+          draft: importDraft(version?.original_filename ?? '接口规范.md'),
+          items: []
+        };
+
+        importTasks.set(id, task);
+        return importTaskRow(task);
+      });
+
+      await respond(route, { batch_id: 'batch-e2e', tasks, errors: [] });
+      return;
+    }
+
+    const libraryImportTaskMatch = path.match(/^\/library\/import-tasks\/(\d+)$/);
+    if (libraryImportTaskMatch && method === 'GET') {
+      const task = importTasks.get(Number(libraryImportTaskMatch[1]));
+
+      if (!task) {
+        await respond(route, { detail: '导入任务不存在' }, 404);
+        return;
+      }
+
+      await respond(route, task);
+      return;
+    }
+
+    const libraryImportCommitMatch = path.match(/^\/library\/import-tasks\/(\d+)\/commit$/);
+    if (libraryImportCommitMatch && method === 'POST') {
+      const task = importTasks.get(Number(libraryImportCommitMatch[1]));
+
+      if (!task) {
+        await respond(route, { detail: '导入任务不存在' }, 404);
+        return;
+      }
+
+      const payload = request.postDataJSON() as Api.LibraryImportTask.CommitPayload;
+      apiMock.libraryImportCommits.push({ id: task.id, payload });
+      const worklogs = payload.create_worklogs
+        ? payload.entries.filter(entry => Boolean(entry.work_days && entry.work_days > 0)).length
+        : 0;
+      const attachments = payload.entries.reduce(
+        (total, entry) => total + (entry.image_keys?.length ?? 0),
+        0
+      );
+
+      task.status = 'completed';
+      task.display_status = '已完成';
+      task.created_count = payload.entries.length;
+      task.worklog_count = worklogs;
+      task.attachment_count = attachments;
+      task.finished_at = NOW;
+      task.updated_at = NOW;
+      task.draft = null;
+      task.items = payload.entries.map((entry, index) => ({
+        id: index + 1,
+        item_id: index + 1,
+        item_code: `TH-${index + 1}`,
+        item_title: entry.title,
+        created_at: NOW
+      }));
+
       await respond(route, {
-        ...SEARCH_DOCUMENTS[1].document,
-        current_version: SEARCH_DOCUMENTS[1].version,
-        versions: [SEARCH_DOCUMENTS[1].version],
-        events: []
+        created: payload.entries.length,
+        worklogs,
+        attachments,
+        items: []
       });
       return;
+    }
+
+    const libraryCandidatesMatch = path.match(/^\/library\/documents\/(\d+)\/version-candidates$/);
+    if (libraryCandidatesMatch && method === 'GET') {
+      const sourceId = Number(libraryCandidatesMatch[1]);
+      const target = libraryDocuments.get(sourceId === 1 ? 2 : 1);
+
+      await respond(
+        route,
+        target
+          ? [
+              {
+                document: target,
+                score: 0.92,
+                content_score: 0.88,
+                name_score: 0.96,
+                structure_score: 0.91,
+                reason: { detected: true }
+              }
+            ]
+          : []
+      );
+      return;
+    }
+
+    const libraryMergeMatch = path.match(/^\/library\/documents\/(\d+)\/merge-into\/(\d+)$/);
+    if (libraryMergeMatch && method === 'POST') {
+      const sourceId = Number(libraryMergeMatch[1]);
+      const targetId = Number(libraryMergeMatch[2]);
+      apiMock.libraryActions.push(`merge:${sourceId}->${targetId}`);
+      const target = libraryDocuments.get(targetId);
+      await respond(route, target ? libraryDetailView(target) : null);
+      return;
+    }
+
+    const libraryVersionActionMatch = path.match(
+      /^\/library\/documents\/(\d+)\/versions\/(\d+)\/(set-current|reprocess|split)$/
+    );
+    if (libraryVersionActionMatch && method === 'POST') {
+      const documentId = Number(libraryVersionActionMatch[1]);
+      const versionId = Number(libraryVersionActionMatch[2]);
+      const action = libraryVersionActionMatch[3];
+      const detail = libraryDocuments.get(documentId);
+      const version = detail?.versions.find(entry => entry.id === versionId);
+
+      if (!detail || !version) {
+        await respond(route, { detail: '资料版本不存在' }, 404);
+        return;
+      }
+
+      apiMock.libraryActions.push(`${action}:${documentId}:${versionId}`);
+
+      if (action === 'set-current') {
+        detail.current_version_id = version.id;
+        detail.current_version = version;
+        await respond(route, libraryDetailView(detail));
+        return;
+      }
+
+      if (action === 'split') {
+        const splitDetail: Api.Library.Detail = {
+          ...detail,
+          id: 99,
+          title: `${detail.title}（拆分）`,
+          current_version_id: version.id,
+          current_version: version,
+          versions: [version],
+          events: [],
+          version_count: 1,
+          link_count: 0
+        };
+        libraryDocuments.set(splitDetail.id, splitDetail);
+        libraryLinks.set(splitDetail.id, []);
+        await respond(route, libraryDetailView(splitDetail));
+        return;
+      }
+
+      await respond(route, { detail: '已加入后台处理队列' });
+      return;
+    }
+
+    const libraryLinksMatch = path.match(/^\/library\/documents\/(\d+)\/links$/);
+    if (libraryLinksMatch && method === 'GET') {
+      await respond(route, libraryLinks.get(Number(libraryLinksMatch[1])) ?? []);
+      return;
+    }
+
+    const libraryRestoreMatch = path.match(/^\/library\/documents\/(\d+)\/restore$/);
+    if (libraryRestoreMatch && method === 'POST') {
+      const documentId = Number(libraryRestoreMatch[1]);
+      const detail = libraryDocuments.get(documentId);
+      if (!detail) {
+        await respond(route, { detail: '资料不存在' }, 404);
+        return;
+      }
+
+      detail.status = 'active';
+      detail.deleted_at = null;
+      apiMock.libraryActions.push(`restore:${documentId}`);
+      await respond(route, libraryDetailView(detail));
+      return;
+    }
+
+    const libraryDocumentMatch = path.match(/^\/library\/documents\/(\d+)$/);
+    if (libraryDocumentMatch) {
+      const documentId = Number(libraryDocumentMatch[1]);
+      const detail = libraryDocuments.get(documentId);
+
+      if (!detail) {
+        await respond(route, { detail: '资料不存在' }, 404);
+        return;
+      }
+
+      if (method === 'GET') {
+        await respond(route, libraryDetailView(detail));
+        return;
+      }
+
+      if (method === 'PATCH') {
+        const payload = request.postDataJSON() as Api.Library.UpdatePayload;
+        Object.assign(detail, payload, { updated_at: NOW });
+        apiMock.libraryUpdates.push({ id: documentId, payload });
+        await respond(route, libraryDetailView(detail));
+        return;
+      }
+
+      if (method === 'DELETE') {
+        detail.status = 'recycling';
+        detail.deleted_at = NOW;
+        apiMock.libraryActions.push(`recycle:${documentId}`);
+        await respond(route, { detail: '已移入回收站' });
+        return;
+      }
     }
 
     if (path === '/library/documents/1/preview' && method === 'GET') {

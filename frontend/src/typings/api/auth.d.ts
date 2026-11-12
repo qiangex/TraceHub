@@ -16,14 +16,14 @@ declare namespace Api {
       is_cache: 'Y' | 'N';
     }
 
-    /** 后端 /auth/login 的返回 */
+    /** 后端 /system/auth/login 的返回 */
     interface LoginResult {
       access_token: string;
       token_type: string;
       user: CurrentUser;
     }
 
-    interface CurrentUser extends Api.User.User {
+    interface CurrentUser extends Api.User.Detail {
       role_keys: string[];
       permissions: string[];
       menu_route_keys: string[];

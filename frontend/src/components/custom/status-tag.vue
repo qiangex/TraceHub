@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ITEM_STATUSES, colorOf, labelOf } from '@/constants/business';
+import { ITEM_STATUSES } from '@/constants/item';
+import { colorOf, labelOf } from '@/utils/option';
 
 defineOptions({
   name: 'StatusTag'

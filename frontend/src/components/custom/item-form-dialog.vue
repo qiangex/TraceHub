@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import type { TreeSelectOption } from 'naive-ui';
-import { ITEM_STATUSES, ITEM_TYPES, PRIORITIES } from '@/constants/business';
+import { ITEM_PRIORITIES, ITEM_STATUSES, ITEM_TYPES } from '@/constants/item';
 import { itemChangedBus } from '@/utils/event-bus';
 import { createItem, fetchItemDetail, fetchSimilarItems, updateItem } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
@@ -25,7 +25,7 @@ const submitting = ref(false);
 const loadingDetail = ref(false);
 const similar = ref<Api.Item.SimilarHit[]>([]);
 
-const form = reactive<Api.Item.Payload>({
+const form = reactive<Api.Item.CreatePayload>({
   title: '',
   type: 'requirement',
   description: '',
@@ -122,7 +122,7 @@ async function checkSimilar() {
 async function save() {
   submitting.value = true;
   try {
-    const payload: Api.Item.Payload = {
+    const payload: Api.Item.CreatePayload = {
       ...form,
       title: form.title.trim(),
       description: form.description || null,
@@ -190,7 +190,7 @@ function submit() {
 
         <NAlert v-if="similar.length" class="mb-16px" type="warning" title="可能已有重复记录" :bordered="false">
           <div v-for="hit in similar" :key="hit.item.id" class="text-12px leading-relaxed">
-            <RouterLink :to="{ name: 'item', params: { id: hit.item.id } }" target="_blank">
+            <RouterLink :to="{ name: 'ledger_item', params: { id: hit.item.id } }" target="_blank">
               {{ hit.item.code }} · {{ hit.item.title }}
             </RouterLink>
             <span class="text-muted">（相似度 {{ Math.round(hit.score * 100) }}%）</span>
@@ -219,7 +219,7 @@ function submit() {
 
           <NFormItem label="优先级">
             <NRadioGroup v-model:value="form.priority">
-              <NRadioButton v-for="entry in PRIORITIES" :key="entry.value" :value="entry.value">
+              <NRadioButton v-for="entry in ITEM_PRIORITIES" :key="entry.value" :value="entry.value">
                 {{ entry.label }}
               </NRadioButton>
             </NRadioGroup>

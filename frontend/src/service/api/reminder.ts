@@ -16,7 +16,7 @@ export function fetchReminders(scope: Api.Reminder.Scope = 'mine', query: Api.Re
   const pending = pendingRequests.get(key);
   if (pending) return pending;
 
-  const response = request<Api.Reminder.List>({ url: '/reminders', method: 'get', params }).finally(() => {
+  const response = request<Api.Reminder.List>({ url: '/ledger/reminders', method: 'get', params }).finally(() => {
     pendingRequests.delete(key);
   });
 

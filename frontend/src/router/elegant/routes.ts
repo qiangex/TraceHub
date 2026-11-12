@@ -65,42 +65,128 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
-    name: 'item',
-    path: '/item/:id',
-    component: 'layout.base$view.item',
-    props: true,
+    name: 'ledger',
+    path: '/ledger',
+    component: 'layout.base',
     meta: {
-      title: 'item',
-      i18nKey: 'route.item',
-      hideInMenu: true,
-      activeMenu: 'records_ledger',
-      singleTab: true,
-      menuKeys: [
-        'inbox',
-        'records_ledger',
-        'search',
-        'records_board',
-        'records_library',
-        'records_imports',
-        'summary_worklogs'
-      ],
-      menuKey: 'records_ledger'
-    }
+      title: 'ledger',
+      i18nKey: 'route.ledger',
+      icon: 'mdi:archive-arrow-down-outline',
+      order: 3,
+      menuKey: 'ledger'
+    },
+    children: [
+      {
+        name: 'ledger_board',
+        path: '/ledger/board',
+        component: 'view.ledger_board',
+        meta: {
+          title: 'ledger_board',
+          i18nKey: 'route.ledger_board',
+          icon: 'mdi:view-column-outline',
+          order: 3,
+          menuKey: 'ledger_board'
+        }
+      },
+      {
+        name: 'ledger_item',
+        path: '/ledger/items/:id',
+        component: 'view.ledger_item',
+        meta: {
+          title: 'ledger_item',
+          i18nKey: 'route.ledger_item',
+          hideInMenu: true,
+          activeMenu: 'ledger_items',
+          singleTab: true,
+          menuKeys: [
+            'inbox',
+            'ledger_items',
+            'search',
+            'ledger_board',
+            'library_documents',
+            'library_imports',
+            'summary_worklogs'
+          ],
+          menuKey: 'ledger_items'
+        }
+      },
+      {
+        name: 'ledger_items',
+        path: '/ledger/items',
+        component: 'view.ledger_items',
+        meta: {
+          title: 'ledger_items',
+          i18nKey: 'route.ledger_items',
+          icon: 'mdi:notebook-edit-outline',
+          order: 2,
+          menuKey: 'ledger_items'
+        }
+      },
+      {
+        name: 'ledger_projects',
+        path: '/ledger/projects',
+        component: 'view.ledger_projects',
+        meta: {
+          title: 'ledger_projects',
+          i18nKey: 'route.ledger_projects',
+          icon: 'mdi:briefcase-variant-outline',
+          order: 1,
+          menuKey: 'ledger_projects'
+        }
+      }
+    ]
   },
   {
     name: 'library',
-    path: '/library/:id',
-    component: 'layout.base$view.library',
-    props: true,
+    path: '/library',
+    component: 'layout.base',
     meta: {
       title: 'library',
       i18nKey: 'route.library',
-      hideInMenu: true,
-      activeMenu: 'records_library',
-      singleTab: true,
-      menuKeys: ['records_library', 'records_ledger', 'search', 'records_board'],
-      menuKey: 'records_library'
-    }
+      icon: 'mdi:bookshelf',
+      order: 4,
+      menuKey: 'library'
+    },
+    children: [
+      {
+        name: 'library_document',
+        path: '/library/documents/:id',
+        component: 'view.library_document',
+        meta: {
+          title: 'library_document',
+          i18nKey: 'route.library_document',
+          hideInMenu: true,
+          activeMenu: 'library_documents',
+          singleTab: true,
+          menuKeys: ['library_documents', 'ledger_items', 'search', 'ledger_board'],
+          menuKey: 'library_documents'
+        }
+      },
+      {
+        name: 'library_documents',
+        path: '/library/documents',
+        component: 'view.library_documents',
+        meta: {
+          title: 'library_documents',
+          i18nKey: 'route.library_documents',
+          icon: 'mdi:file-document-multiple-outline',
+          order: 1,
+          menuKey: 'library_documents'
+        }
+      },
+      {
+        name: 'library_imports',
+        path: '/library/imports',
+        component: 'view.library_imports',
+        meta: {
+          title: 'library_imports',
+          i18nKey: 'route.library_imports',
+          icon: 'mdi:file-import-outline',
+          order: 2,
+          menuKey: 'library_imports'
+        }
+      }
+    ]
   },
   {
     name: 'login',
@@ -113,80 +199,6 @@ export const generatedRoutes: GeneratedRoute[] = [
       constant: true,
       hideInMenu: true
     }
-  },
-  {
-    name: 'records',
-    path: '/records',
-    component: 'layout.base',
-    meta: {
-      title: 'records',
-      i18nKey: 'route.records',
-      icon: 'mdi:archive-arrow-down-outline',
-      order: 3,
-      menuKey: 'records'
-    },
-    children: [
-      {
-        name: 'records_board',
-        path: '/records/board',
-        component: 'view.records_board',
-        meta: {
-          title: 'records_board',
-          i18nKey: 'route.records_board',
-          icon: 'mdi:view-column-outline',
-          order: 3,
-          menuKey: 'records_board'
-        }
-      },
-      {
-        name: 'records_imports',
-        path: '/records/imports',
-        component: 'view.records_imports',
-        meta: {
-          title: 'records_imports',
-          i18nKey: 'route.records_imports',
-          icon: 'mdi:file-import-outline',
-          order: 5,
-          menuKey: 'records_imports'
-        }
-      },
-      {
-        name: 'records_ledger',
-        path: '/records/ledger',
-        component: 'view.records_ledger',
-        meta: {
-          title: 'records_ledger',
-          i18nKey: 'route.records_ledger',
-          icon: 'mdi:notebook-edit-outline',
-          order: 2,
-          menuKey: 'records_ledger'
-        }
-      },
-      {
-        name: 'records_library',
-        path: '/records/library',
-        component: 'view.records_library',
-        meta: {
-          title: 'records_library',
-          i18nKey: 'route.records_library',
-          icon: 'mdi:bookshelf',
-          order: 4,
-          menuKey: 'records_library'
-        }
-      },
-      {
-        name: 'records_projects',
-        path: '/records/projects',
-        component: 'view.records_projects',
-        meta: {
-          title: 'records_projects',
-          i18nKey: 'route.records_projects',
-          icon: 'mdi:briefcase-variant-outline',
-          order: 1,
-          menuKey: 'records_projects'
-        }
-      }
-    ]
   },
   {
     name: 'search',
@@ -208,7 +220,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'summary',
       i18nKey: 'route.summary',
       icon: 'mdi:chart-box-outline',
-      order: 4,
+      order: 5,
       menuKey: 'summary'
     },
     children: [
@@ -246,7 +258,7 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'sys',
       i18nKey: 'route.sys',
       icon: 'mdi:application-cog-outline',
-      order: 5,
+      order: 6,
       menuKey: 'sys'
     },
     children: [

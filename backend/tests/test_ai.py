@@ -2,6 +2,10 @@
 
 from datetime import date
 
+from sqlalchemy import select
+
+from app.core.security import hash_password
+from app.models import Dept, LibraryDocument, LibraryItemLink, LibraryVersion, Menu, Role, User
 from app.services.ai.parser import parse_due_date, parse_text
 
 
@@ -114,15 +118,15 @@ def test_quick_add_creates_item(client, auth_headers, project):
 
 
 def test_similar_endpoint_finds_duplicate(client, auth_headers):
-    client.post("/api/v1/items", json={"title": "登录页在 Safari 上白屏"}, headers=auth_headers)
+    client.post("/api/v1/ledger/items", json={"title": "登录页在 Safari 上白屏"}, headers=auth_headers)
     hits = client.get("/api/v1/ai/similar?title=登录页在 Safari 上白屏", headers=auth_headers).json()
     assert len(hits) == 1
     assert hits[0]["score"] > 0.9
 
 
 def test_summarize_falls_back_without_model(client, auth_headers):
-    item = client.post("/api/v1/items", json={"title": "A"}, headers=auth_headers).json()
-    client.post(f"/api/v1/items/{item['id']}/logs", json={"body": "已联系客户"}, headers=auth_headers)
+    item = client.post("/api/v1/ledger/items", json={"title": "A"}, headers=auth_headers).json()
+    client.post(f"/api/v1/ledger/items/{item['id']}/logs", json={"body": "已联系客户"}, headers=auth_headers)
 
     response = client.post(f"/api/v1/ai/items/{item['id']}/summarize", headers=auth_headers)
     assert response.status_code == 200
@@ -131,8 +135,76 @@ def test_summarize_falls_back_without_model(client, auth_headers):
     assert "已联系客户" in body["summary"]
 
 
+def test_library_reader_can_summarize_linked_item(client, auth_headers, admin_user, db_session):
+    item = client.post("/api/v1/ledger/items", json={"title": "资料库关联记录"}, headers=auth_headers).json()
+    client.post(f"/api/v1/ledger/items/{item['id']}/logs", json={"body": "资料库读者可读的跟进"}, headers=auth_headers)
+
+    document = LibraryDocument(
+        title="关联资料",
+        dept_id=admin_user.dept_id,
+        category="other",
+        uploader_id=admin_user.id,
+        status="active",
+    )
+    db_session.add(document)
+    db_session.flush()
+    version = LibraryVersion(
+        document_id=document.id,
+        version_no=1,
+        original_filename="evidence.md",
+        storage_key=f"test/{document.id}/evidence.md",
+        extension=".md",
+        size=1,
+        sha256="0" * 64,
+        status="ready",
+        preview_status="ready",
+        ocr_status="not_needed",
+        index_status="lexical",
+        uploaded_by=admin_user.id,
+    )
+    db_session.add(version)
+    db_session.flush()
+    document.current_version_id = version.id
+    db_session.add(
+        LibraryItemLink(
+            document_id=document.id,
+            version_id=version.id,
+            item_id=item["id"],
+            relation_type="evidence",
+            created_by=admin_user.id,
+        )
+    )
+
+    library_menu = db_session.execute(select(Menu).where(Menu.route_name == "library_documents")).scalar_one()
+    role = Role(
+        role_name="资料库读者",
+        role_key="library-reader",
+        role_sort=20,
+        data_scope="1",
+        status="0",
+    )
+    role.menus.append(library_menu)
+    reader = User(
+        username="library-reader",
+        display_name="资料库读者",
+        hashed_password=hash_password("pass1234"),
+        dept=Dept(dept_name="资料库读者部门", ancestors="0", order_num=20, status="0"),
+        roles=[role],
+    )
+    db_session.add(reader)
+    db_session.commit()
+
+    login = client.post("/api/v1/system/auth/login", json={"username": "library-reader", "password": "pass1234"})
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    response = client.post(f"/api/v1/ai/items/{item['id']}/summarize", headers=headers)
+    assert response.status_code == 200, response.text
+    assert "资料库读者可读的跟进" in response.json()["summary"]
+
+
 def test_weekly_report_counts(client, auth_headers):
-    client.post("/api/v1/items", json={"title": "本周新增"}, headers=auth_headers)
+    client.post("/api/v1/ledger/items", json={"title": "本周新增"}, headers=auth_headers)
     report = client.get("/api/v1/ai/weekly-report?days=7", headers=auth_headers).json()
     assert report["stats"]["created"] == 1
     assert report["source"] == "fallback"

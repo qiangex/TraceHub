@@ -21,7 +21,7 @@ PNPM ?= npx -y pnpm@12.10.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup install db db-stop db-reset migrate api library-worker web test lint
+.PHONY: help setup install db db-stop db-reset migrate api library-worker web test lint structure-check
 
 help:  ## 列出全部命令
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-9s\033[0m %s\n", $$1, $$2}'
@@ -57,7 +57,7 @@ api: db  ## 起后端（127.0.0.1:18080，带 --reload）
 	cd $(BACKEND) && uv run uvicorn app.main:app --reload --port 18080
 
 library-worker: db  ## 起资料库 Worker（生产模式；本地需要 LibreOffice / OCR）
-	cd $(BACKEND) && uv run python -m app.workers.library_worker
+	cd $(BACKEND) && uv run python -m app.workers.library.worker
 
 web:  ## 起前端开发服务器（localhost:9527）
 	cd $(FRONTEND) && $(PNPM) dev
@@ -65,5 +65,8 @@ web:  ## 起前端开发服务器（localhost:9527）
 test: db  ## 跑后端测试（测试库 tracehub_test 不存在会自动建）
 	cd $(BACKEND) && uv run pytest
 
-lint:  ## 后端 ruff 检查
+structure-check:  ## 检查后端分层、前端组件重名与页面样式目录
+	python3 scripts/check_structure.py
+
+lint: structure-check  ## 结构检查 + 后端 ruff 检查
 	cd $(BACKEND) && uv run ruff check .

@@ -1,18 +1,11 @@
 """角色数据范围在记录、工时、统计和提醒接口中的行为。"""
 
+from factories import create_dept as _create_dept
+from factories import create_user as _create_user
+from factories import login as _login
 from sqlalchemy import select
 
 from app.models import Menu
-
-
-def _create_dept(client, headers, name: str, parent_id: int | None = None) -> dict:
-    response = client.post(
-        "/api/v1/depts",
-        json={"dept_name": name, "parent_id": parent_id, "order_num": 0, "status": "0"},
-        headers=headers,
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
 
 
 def _create_role(
@@ -26,7 +19,7 @@ def _create_role(
     dept_check_strictly: bool = True,
 ) -> dict:
     response = client.post(
-        "/api/v1/roles",
+        "/api/v1/system/roles",
         json={
             "role_name": name,
             "role_sort": 10,
@@ -37,7 +30,7 @@ def _create_role(
     assert response.status_code == 201, response.text
     role = response.json()
     assigned = client.put(
-        f"/api/v1/roles/{role['id']}/permissions",
+        f"/api/v1/system/roles/{role['id']}/permissions",
         json={
             "data_scope": data_scope,
             "menu_check_strictly": True,
@@ -49,34 +42,6 @@ def _create_role(
     )
     assert assigned.status_code == 200, assigned.text
     return assigned.json()
-
-
-def _create_user(
-    client,
-    headers,
-    username: str,
-    role_ids: list[int],
-    dept_id: int | None = None,
-) -> dict:
-    response = client.post(
-        "/api/v1/users",
-        json={
-            "username": username,
-            "display_name": username,
-            "password": "pass1234",
-            "role_ids": role_ids,
-            "dept_id": dept_id,
-        },
-        headers=headers,
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
-def _login(client, username: str) -> dict[str, str]:
-    response = client.post("/api/v1/auth/login", json={"username": username, "password": "pass1234"})
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def _create_item(
@@ -99,7 +64,7 @@ def _create_item(
         "project_id": project_id,
     }
     response = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json=payload,
         headers=headers,
     )
@@ -116,7 +81,7 @@ def _create_worklog(
     dept_id: int | None = None,
 ) -> dict:
     response = client.post(
-        "/api/v1/worklogs",
+        "/api/v1/ledger/worklogs",
         json={
             "user_id": user_id,
             "item_id": item_id,
@@ -138,7 +103,7 @@ def _create_project(
     owner_id: int,
 ) -> dict:
     response = client.post(
-        "/api/v1/projects",
+        "/api/v1/ledger/projects",
         json={"name": name, "dept_id": dept_id, "owner_id": owner_id},
         headers=headers,
     )
@@ -147,7 +112,7 @@ def _create_project(
 
 
 def _ledger_menu_id(db_session) -> int:
-    return db_session.execute(select(Menu.id).where(Menu.route_name == "records_ledger")).scalar_one()
+    return db_session.execute(select(Menu.id).where(Menu.route_name == "ledger_items")).scalar_one()
 
 
 def _route_menu_id(db_session, route_name: str) -> int:
@@ -158,7 +123,7 @@ def _button_menu_ids(db_session, *permissions: str) -> list[int]:
     return list(db_session.execute(select(Menu.id).where(Menu.perms.in_(permissions))).scalars())
 
 
-def test_self_data_scope_filters_records_worklogs_stats_and_reminders(
+def test_self_data_scope_filters_records_worklogs_project_summary_and_reminders(
     client,
     auth_headers,
     db_session,
@@ -181,28 +146,28 @@ def test_self_data_scope_filters_records_worklogs_stats_and_reminders(
     bob_log = _create_worklog(client, auth_headers, bob["id"], bob_item["id"], 2)
     headers = _login(client, "scope-alice")
 
-    listed = client.get("/api/v1/items", headers=headers)
+    listed = client.get("/api/v1/ledger/items", headers=headers)
     assert listed.status_code == 200
     assert listed.json()["total"] == 1
     assert [item["title"] for item in listed.json()["items"]] == ["Alice 的记录"]
-    assert client.get(f"/api/v1/items/{bob_item['id']}", headers=headers).status_code == 404
+    assert client.get(f"/api/v1/ledger/items/{bob_item['id']}", headers=headers).status_code == 404
 
-    worklogs = client.get("/api/v1/worklogs", headers=headers)
+    worklogs = client.get("/api/v1/ledger/worklogs", headers=headers)
     assert worklogs.status_code == 200
     assert worklogs.json()["total"] == 1
     assert worklogs.json()["items"][0]["id"] == alice_log["id"]
     assert client.patch(
-        f"/api/v1/worklogs/{bob_log['id']}",
+        f"/api/v1/ledger/worklogs/{bob_log['id']}",
         json={"days": 3},
         headers=headers,
     ).status_code == 404
 
-    overview = client.get("/api/v1/stats/overview", headers=headers)
-    assert overview.status_code == 200
-    assert overview.json()["total"] == 1
+    summaries = client.get("/api/v1/ledger/projects/summary", headers=headers)
+    assert summaries.status_code == 200
+    assert sum(row["total"] for row in summaries.json()) == 1
 
     reminders = client.get(
-        "/api/v1/reminders",
+        "/api/v1/ledger/reminders",
         params={"scope": "all", "horizon_days": 30},
         headers=headers,
     )
@@ -225,12 +190,12 @@ def test_department_data_scope_can_include_children(client, auth_headers, db_ses
     _create_item(client, auth_headers, "外部部门记录", outside_user["id"])
     headers = _login(client, "scope-dept")
 
-    own_department = client.get("/api/v1/items", headers=headers)
+    own_department = client.get("/api/v1/ledger/items", headers=headers)
     assert own_department.status_code == 200
     assert [item["title"] for item in own_department.json()["items"]] == ["父部门记录"]
 
     updated = client.put(
-        f"/api/v1/roles/{role['id']}/permissions",
+        f"/api/v1/system/roles/{role['id']}/permissions",
         json={
             "data_scope": "4",
             "menu_check_strictly": True,
@@ -242,7 +207,7 @@ def test_department_data_scope_can_include_children(client, auth_headers, db_ses
     )
     assert updated.status_code == 200, updated.text
 
-    with_children = client.get("/api/v1/items", headers=headers)
+    with_children = client.get("/api/v1/ledger/items", headers=headers)
     assert with_children.status_code == 200
     assert {item["title"] for item in with_children.json()["items"]} == {"父部门记录", "子部门记录"}
 
@@ -250,9 +215,9 @@ def test_department_data_scope_can_include_children(client, auth_headers, db_ses
 def test_empty_custom_scope_cannot_create_business_data(client, auth_headers, db_session):
     dept = _create_dept(client, auth_headers, "空范围部门")
     menu_ids = [
-        _route_menu_id(db_session, "records_ledger"),
-        _route_menu_id(db_session, "records_projects"),
-        _route_menu_id(db_session, "records_library"),
+        _route_menu_id(db_session, "ledger_items"),
+        _route_menu_id(db_session, "ledger_projects"),
+        _route_menu_id(db_session, "library_documents"),
         *_button_menu_ids(
             db_session,
             "ledger:item:add",
@@ -273,7 +238,7 @@ def test_empty_custom_scope_cannot_create_business_data(client, auth_headers, db
     headers = _login(client, "scope-empty")
 
     item = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "不应创建", "type": "requirement", "due_date": "2026-10-30"},
         headers=headers,
     )
@@ -281,7 +246,7 @@ def test_empty_custom_scope_cannot_create_business_data(client, auth_headers, db
     assert item.json()["detail"] == "没有可用的数据归属部门"
 
     project = client.post(
-        "/api/v1/projects",
+        "/api/v1/ledger/projects",
         json={"name": "不应创建的项目"},
         headers=headers,
     )
@@ -289,7 +254,7 @@ def test_empty_custom_scope_cannot_create_business_data(client, auth_headers, db
     assert "没有" in project.json()["detail"]
 
     worklog = client.post(
-        "/api/v1/worklogs",
+        "/api/v1/ledger/worklogs",
         json={
             "user_id": user["id"],
             "title": "不应创建",
@@ -348,7 +313,7 @@ def test_user_and_role_member_management_respect_data_scope(client, auth_headers
         dept_ids=[own_dept["id"]],
     )
     assigned = client.put(
-        f"/api/v1/roles/{target_role['id']}/users",
+        f"/api/v1/system/roles/{target_role['id']}/users",
         json={"user_ids": [other_user["id"]]},
         headers=auth_headers,
     )
@@ -356,23 +321,23 @@ def test_user_and_role_member_management_respect_data_scope(client, auth_headers
 
     headers = _login(client, "scope-user-manager")
 
-    users = client.get("/api/v1/users", headers=headers)
+    users = client.get("/api/v1/system/users", headers=headers)
     assert users.status_code == 200, users.text
     assert {entry["id"] for entry in users.json()} == {manager["id"]}
 
-    options = client.get(f"/api/v1/roles/{target_role['id']}/user-options", headers=headers)
+    options = client.get(f"/api/v1/system/roles/{target_role['id']}/user-options", headers=headers)
     assert options.status_code == 200, options.text
     assert {entry["id"] for entry in options.json()} == {manager["id"]}
 
     forbidden_patch = client.patch(
-        f"/api/v1/users/{other_user['id']}",
+        f"/api/v1/system/users/{other_user['id']}",
         json={"display_name": "越权修改"},
         headers=headers,
     )
     assert forbidden_patch.status_code == 403
 
     forbidden_create = client.post(
-        "/api/v1/users",
+        "/api/v1/system/users",
         json={
             "username": "scope-user-outside",
             "display_name": "越权新建",
@@ -385,7 +350,7 @@ def test_user_and_role_member_management_respect_data_scope(client, auth_headers
     assert forbidden_create.status_code == 403
 
     forbidden_assign = client.put(
-        f"/api/v1/roles/{target_role['id']}/users",
+        f"/api/v1/system/roles/{target_role['id']}/users",
         json={"user_ids": [other_user["id"]]},
         headers=headers,
     )
@@ -393,14 +358,14 @@ def test_user_and_role_member_management_respect_data_scope(client, auth_headers
 
     # 整体覆盖时不能把关在数据范围外的既有成员顺手删掉。
     preserved = client.put(
-        f"/api/v1/roles/{target_role['id']}/users",
+        f"/api/v1/system/roles/{target_role['id']}/users",
         json={"user_ids": []},
         headers=headers,
     )
     assert preserved.status_code == 200, preserved.text
     assert other_user["id"] not in {entry["id"] for entry in preserved.json()}
     admin_users = client.get(
-        f"/api/v1/roles/{target_role['id']}/users",
+        f"/api/v1/system/roles/{target_role['id']}/users",
         headers=auth_headers,
     )
     assert admin_users.status_code == 200
@@ -423,19 +388,19 @@ def test_purge_all_respects_self_data_scope(client, auth_headers, db_session):
     alice_item = _create_item(client, auth_headers, "Alice 的回收站记录", alice["id"])
     bob_item = _create_item(client, auth_headers, "Bob 的回收站记录", bob["id"])
     for item_id in (alice_item["id"], bob_item["id"]):
-        assert client.delete(f"/api/v1/items/{item_id}", headers=auth_headers).status_code == 204
+        assert client.delete(f"/api/v1/ledger/items/{item_id}", headers=auth_headers).status_code == 204
 
     headers = _login(client, "purge-scope-alice")
     response = client.post(
-        "/api/v1/items/purge",
+        "/api/v1/ledger/items/purge",
         json={"ids": [], "purge_all": True},
         headers=headers,
     )
     assert response.status_code == 200, response.text
     assert response.json() == {"purged": 1, "missing": []}
-    assert client.get("/api/v1/items?deleted=true", headers=headers).json()["total"] == 0
+    assert client.get("/api/v1/ledger/items?deleted=true", headers=headers).json()["total"] == 0
 
-    admin_trash = client.get("/api/v1/items?deleted=true", headers=auth_headers).json()
+    admin_trash = client.get("/api/v1/ledger/items?deleted=true", headers=auth_headers).json()
     assert [item["id"] for item in admin_trash["items"]] == [bob_item["id"]]
 
 
@@ -455,11 +420,11 @@ def test_custom_department_and_multiple_roles_are_unioned(client, auth_headers, 
     _create_item(client, auth_headers, "范围外记录", outside_user["id"])
     headers = _login(client, "scope-union")
 
-    response = client.get("/api/v1/items", headers=headers)
+    response = client.get("/api/v1/ledger/items", headers=headers)
     assert response.status_code == 200
     assert {item["title"] for item in response.json()["items"]} == {"范围 A 记录", "范围 B 记录"}
 
-    summaries = client.get("/api/v1/projects/summary", headers=headers)
+    summaries = client.get("/api/v1/ledger/projects/summary", headers=headers)
     assert summaries.status_code == 200
 
 
@@ -492,7 +457,7 @@ def test_custom_department_scope_does_not_implicitly_include_self(
     _create_item(client, auth_headers, "所选部门记录", selected_user["id"])
     headers = _login(client, "scope-custom-operator")
 
-    response = client.get("/api/v1/items", headers=headers)
+    response = client.get("/api/v1/ledger/items", headers=headers)
     assert response.status_code == 200
     assert [item["title"] for item in response.json()["items"]] == ["所选部门记录"]
 
@@ -534,14 +499,14 @@ def test_department_scope_uses_business_ownership_after_user_moves(
     new_item = _create_item(client, auth_headers, "调岗后记录", operator["id"], dept_id=new_dept["id"])
 
     moved = client.patch(
-        f"/api/v1/users/{operator['id']}",
+        f"/api/v1/system/users/{operator['id']}",
         json={"dept_id": new_dept["id"]},
         headers=auth_headers,
     )
     assert moved.status_code == 200, moved.text
 
     headers = _login(client, "scope-moved")
-    listed = client.get("/api/v1/items", headers=headers)
+    listed = client.get("/api/v1/ledger/items", headers=headers)
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()["items"]] == [new_item["id"]]
     assert old_item["id"] not in {item["id"] for item in listed.json()["items"]}
@@ -560,14 +525,14 @@ def test_self_scope_keeps_historical_records_after_user_moves(
     item = _create_item(client, auth_headers, "本人历史记录", operator["id"], dept_id=old_dept["id"])
 
     moved = client.patch(
-        f"/api/v1/users/{operator['id']}",
+        f"/api/v1/system/users/{operator['id']}",
         json={"dept_id": new_dept["id"]},
         headers=auth_headers,
     )
     assert moved.status_code == 200, moved.text
 
     headers = _login(client, "scope-self-moved")
-    listed = client.get("/api/v1/items", headers=headers)
+    listed = client.get("/api/v1/ledger/items", headers=headers)
     assert listed.status_code == 200
     assert [entry["id"] for entry in listed.json()["items"]] == [item["id"]]
 
@@ -582,14 +547,14 @@ def test_explicit_department_outside_scope_is_rejected(client, auth_headers, db_
     headers = _login(client, "scope-explicit")
 
     denied_item = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "越权部门记录", "dept_id": other_dept["id"]},
         headers=headers,
     )
     assert denied_item.status_code == 403
 
     denied_worklog = client.post(
-        "/api/v1/worklogs",
+        "/api/v1/ledger/worklogs",
         json={
             "item_id": item["id"],
             "work_date": "2026-10-22",
@@ -632,24 +597,24 @@ def test_project_list_summary_and_user_options_respect_department_scope(
     )
     headers = _login(client, "scope-project")
 
-    projects = client.get("/api/v1/projects", headers=headers)
+    projects = client.get("/api/v1/ledger/projects", headers=headers)
     assert projects.status_code == 200
     assert [project["id"] for project in projects.json()] == [own_project["id"]]
 
-    summaries = client.get("/api/v1/projects/summary", headers=headers)
+    summaries = client.get("/api/v1/ledger/projects/summary", headers=headers)
     assert summaries.status_code == 200
     assert [row["project_id"] for row in summaries.json()] == [own_project["id"]]
 
-    options = client.get("/api/v1/users/options", headers=headers)
+    options = client.get("/api/v1/system/users/options", headers=headers)
     assert options.status_code == 200
     assert {entry["id"] for entry in options.json()} == {operator["id"]}
 
-    dept_options = client.get("/api/v1/depts/business-options", headers=headers)
+    dept_options = client.get("/api/v1/system/depts/business-options", headers=headers)
     assert dept_options.status_code == 200
     assert {entry["id"] for entry in dept_options.json()} == {own_dept["id"]}
 
 
-def test_qa_does_not_resolve_names_outside_data_scope(client, auth_headers, db_session):
+def test_ask_does_not_resolve_names_outside_data_scope(client, auth_headers, db_session):
     """问答按库里的真实项目 / 成员名匹配，但只能匹配当前用户可见范围内的名字。"""
     search_menu = db_session.execute(
         select(Menu.id).where(Menu.route_name == "search")
@@ -657,12 +622,12 @@ def test_qa_does_not_resolve_names_outside_data_scope(client, auth_headers, db_s
     inside_dept = _create_dept(client, auth_headers, "问答可见部")
     outside_dept = _create_dept(client, auth_headers, "问答不可见部")
     role = _create_role(client, auth_headers, "本部门问答", [search_menu], "3")
-    insider = _create_user(client, auth_headers, "scope-qa-insider", [role["id"]], inside_dept["id"])
-    outsider = _create_user(client, auth_headers, "scope-qa-outsider", [role["id"]], outside_dept["id"])
+    insider = _create_user(client, auth_headers, "scope-search-insider", [role["id"]], inside_dept["id"])
+    outsider = _create_user(client, auth_headers, "scope-search-outsider", [role["id"]], outside_dept["id"])
 
     inside_project = _create_project(client, auth_headers, "可见项目甲", inside_dept["id"], insider["id"])
     outside_project = _create_project(client, auth_headers, "隐藏项目乙", outside_dept["id"], outsider["id"])
-    headers = _login(client, "scope-qa-insider")
+    headers = _login(client, "scope-search-insider")
 
     inside = client.post(
         "/api/v1/ai/ask",
@@ -683,14 +648,14 @@ def test_qa_does_not_resolve_names_outside_data_scope(client, auth_headers, db_s
 
     member_inside = client.post(
         "/api/v1/ai/ask",
-        json={"question": "scope-qa-insider 的未处理记录", "use_llm": False},
+        json={"question": "scope-search-insider 的未处理记录", "use_llm": False},
         headers=headers,
     )
     assert member_inside.json()["query"].get("assignee_id") == insider["id"]
 
     member_outside = client.post(
         "/api/v1/ai/ask",
-        json={"question": "scope-qa-outsider 的未处理记录", "use_llm": False},
+        json={"question": "scope-search-outsider 的未处理记录", "use_llm": False},
         headers=headers,
     )
     assert "assignee_id" not in member_outside.json()["query"]

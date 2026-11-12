@@ -2,11 +2,17 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import type { DataTableSortState } from 'naive-ui';
 import { deleteTag, fetchTags } from '@/service/api';
+import {
+  PERM_SYSTEM_TAG_ADD,
+  PERM_SYSTEM_TAG_EDIT,
+  PERM_SYSTEM_TAG_REMOVE
+} from '@/constants/permissions';
 import { useMetaStore } from '@/store/modules/meta';
+import { useAuth } from '@/hooks/business/use-auth';
 import { useNaivePaginatedTable } from '@/hooks/common/table';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 import { createTagColumns } from './modules/table-columns';
-import TagFormDialog from './modules/tag-form-dialog.vue';
+import TagFormDialog from './components/tag-form-dialog.vue';
 
 type TagPage = {
   data: Api.Tag.ListItem[];
@@ -24,6 +30,7 @@ type TagSortKey = 'name' | 'color';
  * 接口一次返回全部标签，查询、排序和分页在前端完成，避免为小字典额外加一套后端分页。
  */
 const metaStore = useMetaStore();
+const { hasAuth } = useAuth();
 
 const allTags = ref<Api.Tag.ListItem[]>([]);
 const keyword = ref('');
@@ -31,6 +38,9 @@ const refreshing = ref(false);
 const sortState = ref<{ key: TagSortKey; order: 'ascend' | 'descend' } | null>(null);
 const formVisible = ref(false);
 const editing = ref<Api.Tag.ListItem | null>(null);
+const canAdd = computed(() => hasAuth(PERM_SYSTEM_TAG_ADD));
+const canEdit = computed(() => hasAuth(PERM_SYSTEM_TAG_EDIT));
+const canRemove = computed(() => hasAuth(PERM_SYSTEM_TAG_REMOVE));
 
 const { columns, data, loading, pagination, mobilePagination, columnChecks, getData } = useNaivePaginatedTable<
   TagPage,
@@ -43,6 +53,8 @@ const { columns, data, loading, pagination, mobilePagination, columnChecks, getD
     createTagColumns({
       rowNumberOf,
       sortOrderOf,
+      canEdit: canEdit.value,
+      canRemove: canRemove.value,
       onEdit: openEdit,
       onRemove: remove
     }),
@@ -126,16 +138,19 @@ function rowKey(row: Api.Tag.ListItem) {
 }
 
 function openCreate() {
+  if (!canAdd.value) return;
   editing.value = null;
   formVisible.value = true;
 }
 
 function openEdit(tag: Api.Tag.ListItem) {
+  if (!canEdit.value) return;
   editing.value = tag;
   formVisible.value = true;
 }
 
 function remove(tag: Api.Tag.ListItem) {
+  if (!canRemove.value) return;
   window.$dialog?.warning({
     title: '删除标签',
     content: `确认删除标签「${tag.name}」？`,
@@ -202,7 +217,7 @@ onMounted(() => {
         </div>
 
         <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
-          <NButton size="small" type="primary" @click="openCreate">
+          <NButton v-if="canAdd" size="small" type="primary" @click="openCreate">
             <template #icon><SvgIcon icon="mdi:plus" /></template>
             新建标签
           </NButton>
@@ -241,8 +256,11 @@ onMounted(() => {
       </div>
     </div>
 
-    <TagFormDialog v-model:visible="formVisible" :tag="editing" @saved="refreshAll" />
+    <TagFormDialog
+      v-if="canAdd || canEdit"
+      v-model:visible="formVisible"
+      :tag="editing"
+      @saved="refreshAll"
+    />
   </div>
 </template>
-
-<style scoped></style>

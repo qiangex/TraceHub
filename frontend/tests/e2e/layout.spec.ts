@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 
 test('1280 桌面视口下台账无横向滚动，新建弹窗内容可滚动', async ({ appPage }) => {
   await appPage.setViewportSize({ width: 1280, height: 720 });
-  await appPage.goto('/records/ledger');
+  await appPage.goto('/ledger/items');
   await expect(appPage.locator('.n-data-table-tbody .n-data-table-tr')).toHaveCount(10);
 
   const overflow = await appPage.evaluate(

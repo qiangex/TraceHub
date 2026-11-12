@@ -55,14 +55,14 @@ frontend/src/
 │  └─ modules/              global-header / global-sider / global-menu / global-tab / global-content…
 ├─ components/
 │  ├─ common/               与业务无关的通用件（app-provider、svg-icon、markdown-block…）
-│  └─ custom/               与台账业务绑定的组件（page-header、item-card、quick-capture…）
+│  └─ custom/               与台账业务绑定的组件（item-form-dialog、quick-capture…）
 ├─ hooks/
 │  ├─ common/               底座内置通用 hooks（use-table、use-boolean…）与本地补充
 │  └─ business/             业务逻辑，如 use-ledger 管筛选、分页、导出、批量
-├─ views/                   页面；页面私有模块放 views/<页面>/modules/
+├─ views/                   页面；私有组件放 <页面>/components/，私有 TS 放 <页面>/modules/
 ├─ theme/                   设计令牌（settings.ts）、主题变量（vars.ts）与 Naive UI 覆盖
 ├─ locales/                 中英文文案（langs/zh-cn.ts、langs/en-us.ts）
-├─ styles/                  UnoCSS 入口与全局 CSS 变量（css/global.css）
+├─ styles/                  UnoCSS 入口、全局 CSS 与页面级样式（pages/<域>/<页面>.css）
 └─ enum/ constants/ utils/  枚举、常量表、纯函数工具
 ```
 
@@ -71,23 +71,57 @@ frontend/src/
 ```text
 backend/app/
 ├─ api/v1/      路由层：唯一出现 HTTP 概念的地方（路径、Query/Depends、状态码）
-├─ schemas/     Pydantic 入参出参，与 api/ 同名分文件（item.py / project.py …）
-├─ services/    业务逻辑，可按域再分子包（services/ai/）
-├─ models/      SQLAlchemy 2.0 模型与枚举
+│  ├─ system/   认证、用户、部门、角色、菜单
+│  ├─ ledger/   记录、项目、标签、附件、工时、提醒
+│  ├─ library/  资料库与导入任务
+│  ├─ ai/       AI 配置、调用审计与智能能力
+│  └─ __init__.py 聚合各域路由（域内按资源拆文件，并由域 router.py 汇总）
+├─ schemas/     Pydantic 入参出参，按 system / ledger / library / ai 分域
+│  └─ common.py
+├─ services/    业务逻辑，按 system / ledger / library / ai 分域
+│  └─ library/parsing/  资料解析器（md / office / llm …）
+├─ models/      SQLAlchemy 2.0 模型，按 system / ledger / library / ai 分域
+│  └─ enums.py types.py
 ├─ core/        config / deps（依赖与权限）/ security / time
 ├─ db/          base（Base、TimestampMixin、utcnow）/ session
-├─ workers/     后台任务
+├─ workers/     后台任务（library/ 下按 worker / inline 拆分）
 └─ main.py      FastAPI 入口；另有 weekly_report.py 可执行模块
 ```
 
 调用方向：`api → service → model`，`schemas` 双向使用。路由里不写业务逻辑；
 业务判断放 service，需要拒绝时抛 `HTTPException`，service 不返回 `Response`、不自己拼路径。
+同一业务的模型、schema、service、route 使用相同的实体名，分别落在对应域的目录里，
+不再新增 `*_service.py` 这类平铺文件。
+
+新增实体时按同一顺序落文件：
+
+1. `models/<域>/<实体单数>.py` 定义 ORM 类，并在该域 `__init__.py` 导出。
+2. `schemas/<域>/<实体单数>.py` 定义 `<实体>Create / Update / Out / Detail`。
+3. `services/<域>/<实体单数>.py` 放业务规则，复杂解析等子能力再建子目录；
+   同一域内实体较多时按实体拆文件（如 `library/document.py`、`library/version.py`），
+   不再把所有实体堆进一个 `service.py`。
+   单个实体职责过多时可改为同名包（如 `services/ledger/item/`），包内按
+   `query.py` / `command.py` / `board.py` / `ownership.py` 这类明确职责拆文件，
+   并在 `__init__.py` 统一导出，调用方仍只 import `services.<域>.<实体>`。
+4. `api/v1/<域>/<资源复数>.py` 定义路由，最后在域 `router.py` 聚合。
+
+`python3 scripts/check_structure.py` 会检查这些顶层目录不再出现平铺业务文件，
+并检查后端模块名、单字母变量、`__all__` 导出、页面样式位置、前端组件重名、
+组件名与文件名一致性、页面私有组件前缀和 service 动作词；`make lint` 已包含该检查。
 
 ### 1.3 命名
 
 前端文件和目录全部使用 **kebab-case**（`quick-capture.vue`、`item-form-dialog.vue`）。
 
 - 页面统一写 `<目录>/index.vue`。
+- 页面私有组件与样式以页面主实体名开头：列表页用复数（`items-*`、`documents-*`），
+  单条实体用单数（`item-*`、`project-*`、`worklog-*`），资料详情用完整实体名
+  （`library-document-*`）。不用 `qa`、`filters` 这类脱离页面就无法判断归属的名字。
+  例如 `search/components/search-document-item.vue` 对应
+  `styles/pages/search/search-document-item.css`。
+- `components/**` 和 `views/**/components/**` 下的组件必须写
+  `defineOptions({ name: 'PascalCase' })`，且组件名必须等于文件名的 PascalCase；
+  页面入口 `index.vue` / `[id].vue` 不手写组件名，交给路由插件注入。
 - composable 写 `use-xxx.ts`。
 - store 写 `store/modules/<域>/index.ts`。
 - 接口类型写 `typings/api/<域>.d.ts`。
@@ -100,7 +134,21 @@ backend/app/
 - 域内已经隐含的上下文不要重复，例如用 `library_versions`，不写 `library_document_versions`。
 - ORM 类名用单数 PascalCase，域前缀不必搬进类名：`Item` / `Project` / `User`；
   同一域内需要消歧时才带前缀，例如 `LibraryDocument` / `LibraryVersion` / `LibraryImportTask`。
-- schema 成对命名：`ItemCreate` / `ItemUpdate` / `ItemDetail` / `ItemBrief` / `ItemOut`。
+- Python 模块名用 snake_case。模型、schema、service 的文件名用单数实体名（`item.py` / `project.py`），
+  API 路由文件用资源集合名（`items.py` / `users.py`）；聚合路由才用 `router.py`。
+- schema 按 `<实体><动作>` 命名：`ItemCreate` / `ItemUpdate` / `ItemDetail` / `ItemBrief` / `ItemOut`；
+  批量操作写 `ItemBatchUpdateRequest`，状态流转写 `ItemStatusChangeRequest`，不要用含义模糊的 `Request` / `Result`。
+- 具有独立域语义的 schema 带域前缀，避免不同模块同名：AI 用 `Ai*`，
+  资料导入用 `LibraryImport*`。
+- 路由处理函数用 `<动词>_<资源>[_<限定>]`：集合、树、选项、统计都用 `list_*`
+  （如 `list_menu_tree` / `list_role_menu_options`）；单资源或单例设置用 `get_*`；
+  生成报表、预览清单等构造成果用 `build_*` / `render_*`；主动刷新上游数据用 `refresh_*`。
+  不写 `board` / `overview` 这类裸名词。删除类接口统一 `delete_*`，即使业务上是移入回收站；
+  回收站语义写在 summary 和 service 里。
+- 变量和函数名用 snake_case；布尔值用 `is_` / `has_` / `can_` 开头；
+  常量用 UPPER_SNAKE_CASE，跨模块共享时带域前缀（如 `ITEM_CLOSED_STATUSES`）。
+- 不用无意义的缩写和单字母变量；`db` / `id` / `url` / `api` / `ai` 等项目内已通用的缩写除外。
+  查询关键词统一写 `keyword`，不用 `q`。
 
 ## 2. 前端规范
 
@@ -120,12 +168,26 @@ backend/app/
 4. 必须改底座文件时改在明面上，并在文件里留一句“为什么改”，方便同步上游时定位冲突。
 5. 不裁剪底座能力。多标签页、主题抽屉、水印、菜单搜索和 i18n 保持可用，不要为了页面简单而注释掉。
 
+底座内置登录页是唯一的结构例外：`views/_builtin/login/modules/` 保持 SoybeanAdmin 上游目录，
+不按业务页面的 `components/` / `modules/` 规则重排，避免同步上游时产生无意义冲突。
+
 ### 2.2 请求与接口类型
 
 请求只能走 `service/api`：
 
 - 页面和组件不 import axios，`request(` 只允许出现在 `service/api/*`。
-- 一个接口一个导出函数，命名 `fetchXxx / createXxx / updateXxx / deleteXxx / changeXxx`。
+- 一个接口一个导出函数，按真实动作命名，不写 `fetchGetXxx` 这类双动词。
+- 读取用 `fetchXxx`；下载用 `downloadXxx`；导出用 `exportXxx`；
+  主动从上游刷新数据用 `refreshXxx`；新增、更新、删除、状态流转分别用
+  `createXxx` / `updateXxx` / `deleteXxx` / `changeXxx`。
+- 非 GET 的业务动作直接写动作：`login` / `logout` / `uploadXxx` / `retryXxx` /
+  `commitXxx` / `resolveXxx` / `mergeXxx` / `splitXxx`，不要为了统一而套 `fetch`。
+- 列表用 `fetchXxx`，按 id 取单条详情用 `fetchXxxDetail`；不要让一个函数名同时表示列表和详情。
+- 类型按实体角色命名：单一实体的命名空间用列表项 `ListItem`、详情 `Detail`、
+  下拉精简项 `Brief`、新建 / 更新入参 `CreatePayload` / `UpdatePayload`。
+  同一命名空间有多个实体时保留实体名，避免 `ListItem` 指代不清，例如
+  `Api.Library.Document`、`Api.Library.Version`。具名操作才用 `CommitPayload`、
+  `ResolvePayload` 这类专用后缀。命名空间内不再重复实体名（写 `Api.User.Detail`，不写 `Api.User.User`）。
 - 后端是标准 REST：HTTP 状态码即结果，响应体就是数据本身，没有 `{ code, data }` 信封。
 - 请求实例是 `createFlatRequest`，每个调用返回 `{ data, error, response }`；
   用 `const { data, error } = await fetchXxx()` 解构，`error` 为 `null` 才算成功。
@@ -138,7 +200,7 @@ backend/app/
 ```ts
 // service/api/item.ts
 export function fetchItemDetail(id: number) {
-  return request<Api.Item.Detail>({ url: `/items/${id}`, method: 'get' });
+  return request<Api.Item.Detail>({ url: `/ledger/items/${id}`, method: 'get' });
 }
 ```
 
@@ -187,16 +249,17 @@ declare namespace Api {
 
 - 两级路由靠名字里的 `_` 分隔。`views/system/tag/` → `system_tag`，再转换成 `sys_tag`。
   带下划线的父路由没有页面时框架也会造节点，必须给它 `hideInMenu: true`。
-- 详情页不要塞进多词目录。`views/item_detail/[id].vue` 会拆成 `item` + `item_detail`，
-  路径变成 `/item/detail/:id`；正确写法是 `views/item/[id].vue`。
+- 详情页用单数资源目录，避免多词目录被 elegant-router 再拆一层：
+  `views/ledger/item/[id].vue` 生成 `ledger_item`，再在 `routePathTransformer` 里映射到
+  `/ledger/items/:id`；列表页则用复数目录 `views/ledger/items/index.vue`。
 - 加页面必须同时补 i18n。缺 key 会在控制台报 `Not found 'route.xxx' key`，菜单也会显示成 key。
 - 详情页不占菜单位置：配 `hideInMenu: true` 和 `activeMenu: '列表页路由名'`。
 - 免登录、外链和异常页改 `router/routes/builtin.ts`，并在 `meta` 上标 `constant` / `hideInMenu`。
-- 纯分组目录（`records` / `summary` / `system`）不放 `index.vue`，只当父菜单；
+- 纯分组目录（`ledger` / `library` / `summary` / `system`）不放 `index.vue`，只当父菜单；
   分组本身也要在 `businessRouteMeta` 里给 `icon` / `order`。
-- 菜单按工作流分层，目录即分组：`views/records/ledger/index.vue` → `records_ledger`。
+- 菜单按工作流分层，目录即分组：`views/ledger/items/index.vue` → `ledger_items`。
 - 一级菜单用 2–4 个字概括工作流，叶子页用“名词 + 用途”。
-  同一分组内按主数据在前、业务数据在后；分组之间按入口 → 检索 → 记录 → 报表 → 系统管理。
+  同一分组内按主数据在前、业务数据在后；分组之间按入口 → 检索 → 台账 → 资料库 → 报表 → 系统管理。
 - 改了 `businessRouteMeta` 的 `order` / `icon`，已存在的路由不会自动变化，
   还要同步改 `src/router/elegant/routes.ts` 对应条目。
 - 改了分组或路由名，所有 `{ name: 'xxx' }` 跳转都要跟着改（`router.push`、`RouterLink`、
@@ -208,14 +271,15 @@ declare namespace Api {
 
 - `components/common/`：与台账业务无关的通用件。
 - `components/custom/`：与业务绑定、且会被多个页面使用的组件。
-- `views/<页面>/modules/`：只被一个页面使用的组件和模块。表格列定义这类不含状态的代码也放这里，
-  例如 `ledger/modules/table-columns.ts`。
+- `views/<页面>/components/`：只被一个页面使用的 Vue 组件，例如 `ledger/items/components/items-filter-bar.vue`。
+- `views/<页面>/modules/`：只被一个页面使用的纯 TS 逻辑，例如
+  `ledger/items/modules/table-columns.ts`；这里不放 `.vue` 文件。
 
 组件约定：
 
 - 不直接改 props。筛选面板这类“子组件改父状态”的场景统一抛 patch 事件，
   props 只读。
-- 项目、成员、标签等全局字典和 `ITEM_*` 常量，从 `meta` store、`constants/business` 取，
+- 项目、成员、标签等全局字典和 `ITEM_*` 常量，从 `meta` store、`constants/item` 取，
   不让页面逐层传 `options`。页面只传当前屏独有的状态（如 `filters`、选中数）。
 - 批量修改使用“本地草稿 + 一个 `submit` 入口”：控件 change 只更新草稿，
   用户提交后由页面确认并一次请求，不在 change 时自动发请求。
@@ -225,7 +289,7 @@ declare namespace Api {
 逻辑按复用范围放 hooks：
 
 - `hooks/common/`：跨页面的通用逻辑。底座已有 `useTable` / `useBoolean` / `useLoading`，缺什么补什么。
-- `hooks/business/`：具体业务逻辑，例如 `use-ledger` 管筛选、分页、导出和批量。
+- `hooks/business/`：具体业务逻辑，文件名统一 `use-xxx.ts`，例如 `use-ledger` 管筛选、分页、导出和批量。
 - 页面组件只负责界面和事件。同一个页面出现第二处 `try/finally` 时，考虑抽 hook。
 - 列表“什么时候重新查库”只能有一个触发点。把所有条件合成序列化快照 `queryKey`，
   只留一个 watcher；不要既 watch 字段又随手 `await reload()`，否则一次操作会打两次接口。
@@ -253,7 +317,7 @@ window.$dialog?.warning({
   标签页和面包屑已经说明位置，默认不重复写 `title`。
 - 列表页的操作按钮统一和查询条件放在同一行并靠右，不放 `<PageHeader>` 或页面顶部。
   条件过多时允许自然换行；不要单独加表格标题行。
-- 新建、编辑等偶发表单收进弹窗，例如 `system/tag/modules/tag-form-dialog.vue`。
+- 新建、编辑等偶发表单收进弹窗，例如 `system/tag/components/tag-form-dialog.vue`。
 
 ### 2.7 主题、UnoCSS 与桌面布局
 
@@ -262,7 +326,10 @@ window.$dialog?.warning({
 （`--th-panel` / `--th-ink` / `--th-line` / `--th-danger` …）。
 
 - 只有全站一致的才进全局令牌表（`theme/settings.ts`、`global.css`、`uno.config.ts`）。
-- 单页专属配色写在页面目录里，令牌挂在页面根节点上，只在页面内部继承。
+- 页面级样式放在 `src/styles/pages/<域>/<页面>.css`，由页面用 `<style src="@/styles/pages/...">` 引入；
+  页面私有组件的成套样式可放在同目录的 `<页面>-<组件>.css`，由组件自己用 `<style src>` 引入；
+  只有组件自身结构和状态使用的短样式才保留在组件 `<style scoped>` 里。
+- 单页专属配色写在对应页面样式文件中，令牌挂在页面根节点上，只在页面内部继承。
   深浅色各写一套（`.dark .th-page { … }`），组件里只写 `var(--th-page-xxx)`，不写 `dark:` 分支。
 - 页面不写死十六进制色值，用语义类（`text-ink` / `bg-panel` / `border-line` / `text-muted`）
   或 CSS 变量。
@@ -297,7 +364,7 @@ UnoCSS 约定：
   不写 import。
 - `.ts` 文件（列定义、hook、service）必须显式 import。
 - 图标统一用 `<SvgIcon icon="mdi:xxx" />`；在 `.ts` 里使用图标要显式
-  `import SvgIcon from '@/components/custom/svg-icon.vue'` 再用 `h()` 渲染。
+  `import SvgIcon from '@/components/common/svg-icon.vue'` 再用 `h()` 渲染。
 - 离线图标由 `frontend/scripts/generate-offline-icons.mjs` 在 dev/build 前生成：
   图标名必须先在源码里以 `prefix:name` 字面量出现，再执行 `pnpm icons:offline`。
   生成物包括 `public/iconify/*.json` 与 `src/constants/offline-icons.json`，两者随代码提交。
@@ -373,6 +440,8 @@ UnoCSS 约定：
 - 页面加载、直接 URL 和页面级接口按 `sys_user_role → sys_role_menu → sys_menu` 判断；
   按钮级接口按 `sys_menu.perms` 判断。没有管理员账号或内置角色直通，
   所有权限只来自用户角色与角色菜单关系。
+- 权限码只在后端 `core/permissions.py` 定义；路由和 service 引用常量，不写字面量。
+  前端镜像名放在 `constants/permissions.ts`，页面按钮判断同样引用常量。
 - 角色权限分配树只返回操作者可授予的菜单及父链；保存时仍要在后端复核，不能只靠前端隐藏。
 - 菜单“父子联动”开启时，勾选父节点会级联到全部子节点；已有独立勾选的授权必须按独立模式回显，
   避免打开弹窗后保存时扩大权限。
@@ -380,10 +449,13 @@ UnoCSS 约定：
   不能只做菜单鉴权而漏掉数据范围。
 - 查询参数写成 `Annotated[int | None, Query(description="...")]`，中文说明会进 `/docs`。
 - 筛选条件多的列表接口，把参数收成 `@dataclass` 再用 `Depends` 转换
-  （见 `api/v1/items.py` 的 `ItemFilters`）。
+  （见 `api/v1/ledger/items.py` 的 `ItemFilters`）。
 - 分页统一用 `Page` 容器（`schemas/common.py`），每页上限 200。
 - 路由不写业务逻辑；业务判断放 service，需要拒绝时抛
   `HTTPException(status_code=..., detail="中文可读文案")`。
+- `tests/test_api_contract.py` 双向校验前端 service 与后端路由：前端不能调用不存在的接口，
+  后端也不保留没有前端调用的业务接口（`/health` 除外）。删除路由时同时清理前端 service、
+  schema、service 函数和测试，不留无人使用的接口与导出。
 
 ```python
 @router.get("", response_model=Page[ItemBrief], summary="记录列表")
@@ -435,6 +507,8 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 - ruff：`line-length = 120`、`target-version = py312`、规则 `E/F/I/UP/B`，提交前必须通过。
 - 每个模块、每个函数写一句中文 docstring 说明用途。
 - 改行为就要补或改 `tests/test_*.py`，接口行为用 TestClient 测。
+- 列表服务新增关系字段时先确认加载策略，并在 `tests/test_query_budget.py` 补/收紧 SQL 查询预算；
+  列表条数增长不能让查询次数跟着增长。
 
 ## 4. 注释
 
@@ -448,13 +522,14 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 
 1. **类型**：在 `typings/api/<域>.d.ts` 补 `Api.<域>.*`（全局命名空间，不写 import）。
 2. **接口**：在 `service/api/<域>.ts` 加函数（一个接口一个函数），并从 `service/api/index.ts` 导出。
-3. **页面**：建 `views/<页面>/index.vue`，私有组件放 `views/<页面>/modules/`；
+3. **页面**：建 `views/<页面>/index.vue`，私有组件放 `views/<页面>/components/`，
+   纯 TS 模块放 `views/<页面>/modules/`；
    分组页面写到 `views/<分组>/<页面>/index.vue`，分组目录本身不放 `index.vue`。
 4. **文案**：在 `locales/langs/zh-cn.ts` 与 `en-us.ts` 的 `route` 表补 `route.<路由名>`。
 5. **菜单元信息**：在 `build/plugins/router.ts` 的 `businessRouteMeta` 补 `icon` / `order`；
    详情页补 `hideInMenu` 和 `activeMenu`。
 6. **页面骨架**：用 `<PageHeader>` 只放上下文，默认不写 `title`；列表操作按钮放表格上方工具栏，
-   新建 / 编辑表单写成 `modules/xxx-form-dialog.vue` 弹窗。
+   新建 / 编辑表单写成 `components/xxx-form-dialog.vue` 弹窗。
 7. **权限**：页面加载和直接 URL 访问由 `meta.menuKey`（或 `menuKeys`）对应菜单授权控制；
    按钮显隐和接口校验使用菜单表权限码（如 `system:user:add`）。不把路由写死成 `roles: ['admin']`。
 8. **菜单和标签页**：`src/router/elegant/**` 由 dev/build 自动生成，标签页标题跟随路由。
@@ -494,12 +569,13 @@ def list_items(db: DbSession, user: CurrentUser, filters: FiltersDep, page: Page
 | 东八区凌晨的记录被算到前一天 | 业务代码直接用了 `date.today()` | 走 `core/time.py` 的本地日历日函数 |
 | JSON 字段查询报运算符错误 | 用了通用 `JSON` 类型 | 用 `postgresql.JSONB` |
 | 接口文案没法直接用 | 抛了英文内部错误 | `detail` 写中文人话，它直接展示给用户 |
-| 新增记录字段后 PATCH 返回 200 但值不变 | 字段只加进 `ItemUpdate` 和模型，没进 `item_service.TRACKED_FIELDS`；`update_item` 只回写白名单 | 模型列、`ItemUpdate`、`TRACKED_FIELDS` 三处一起加；时间线要显示中文名再补 `FIELD_LABELS`，并补“改了真的生效”的用例 |
+| 新增记录字段后 PATCH 返回 200 但值不变 | 字段只加进 `ItemUpdate` 和模型，没进 `services/ledger/item/command.py` 的 `TRACKED_FIELDS`；`update_item` 只回写白名单 | 模型列、`ItemUpdate`、`TRACKED_FIELDS` 三处一起加；时间线要显示中文名再补 `FIELD_LABELS`，并补“改了真的生效”的用例 |
 
 ## 7. 交付前检查
 
 ```bash
-# 后端（仓库根目录的 Makefile 里也有：make test && make lint）
+# 后端与结构（仓库根目录的 Makefile 里也有：make test && make lint）
+python3 scripts/check_structure.py
 cd backend && uv run pytest && uv run ruff check .
 
 # 前端（依赖先按项目声明的 pnpm 版本装好）
@@ -537,10 +613,10 @@ E2E 默认通过 `page.route` mock `/proxy-default/**`，不依赖后端或数�
 
 | 词 | 定义 | 出处 |
 | --- | --- | --- |
-| 未闭环 | `pending` / `in_progress` / `on_hold` | 前端 `constants/business.ts` 的 `OPEN_STATUSES`，后端 `models/enums.py` |
-| 已结束 | `done` / `wont_do`，不再算超期 | 同上的 `CLOSED_STATUSES` |
+| 未闭环 | `pending` / `in_progress` / `on_hold` | 前端 `constants/item.ts` 的 `ITEM_OPEN_STATUSES`，后端 `models/enums.py` |
+| 已结束 | `done` / `wont_do`，不再算超期 | 同上的 `ITEM_CLOSED_STATUSES` |
 | 超期 | 有截止日期、尚未结束、且已过期 | 前端 `utils/item.ts` 的 `isOverdue`，后端同口径 |
-| 停滞 | 超过 `STALE_DAYS`（默认 14 天）没有更新 | 后端 `services/item_service.py` 的 `STALE_DAYS_DEFAULT` |
+| 停滞 | 超过 `STALE_DAYS`（默认 14 天）没有更新 | 后端 `services/ledger/item/query.py` 的 `STALE_DAYS_DEFAULT` |
 | 未归类 | `project_id` 为空 | 项目页与台账的“未归类”分组 |
 | 记录编号 | `TH-<id>`，对外引用统一写这个 | 提交信息里带 `TH-123` 会自动回写时间线 |
 

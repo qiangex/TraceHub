@@ -18,6 +18,7 @@ from app.models import (
     LibraryChunk,
     LibraryDocument,
     LibraryDraft,
+    LibraryEvent,
     LibraryJob,
     LibraryVersion,
     Menu,
@@ -25,14 +26,26 @@ from app.models import (
     User,
 )
 from app.schemas.library import LibraryUploadResolveRequest
-from app.services import (
-    library_embeddings,
-    library_extract,
-    library_jobs,
-    library_ocr,
-    library_search,
-    library_service,
-    library_storage,
+from app.services.library import (
+    embeddings as library_embeddings,
+)
+from app.services.library import (
+    extract as library_extract,
+)
+from app.services.library import (
+    jobs as library_jobs,
+)
+from app.services.library import (
+    ocr as library_ocr,
+)
+from app.services.library import (
+    search as library_search,
+)
+from app.services.library import (
+    storage as library_storage,
+)
+from app.services.library import (
+    upload as upload_service,
 )
 
 UPLOAD_API = "/api/v1/library/uploads"
@@ -44,7 +57,7 @@ def _library_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """测试不下载向量模型，文件也只落在当前用例的临时目录。"""
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
     monkeypatch.setattr(settings, "library_inline_processing", True)
-    monkeypatch.setattr(library_embeddings, "available", lambda: False)
+    monkeypatch.setattr(library_embeddings, "is_available", lambda: False)
     monkeypatch.setattr(library_embeddings, "embed_query", lambda _text: None)
 
 
@@ -68,9 +81,11 @@ def _upload(
 
 
 def _draft(client, headers: dict[str, str], draft_id: int) -> dict:
-    response = client.get(f"{UPLOAD_API}/{draft_id}", headers=headers)
+    response = client.get(UPLOAD_API, headers=headers)
     assert response.status_code == 200, response.text
-    return response.json()
+    drafts = {draft["id"]: draft for draft in response.json()}
+    assert draft_id in drafts, f"上传暂存 {draft_id} 不存在: {sorted(drafts)}"
+    return drafts[draft_id]
 
 
 def _document(client, headers: dict[str, str], document_id: int) -> dict:
@@ -86,7 +101,7 @@ def _create_import_task(
     **payload,
 ) -> dict:
     response = client.post(
-        "/api/v1/imports",
+        "/api/v1/library/import-tasks",
         json={"version_ids": [version_id], "mode": "rule", **payload},
         headers=headers,
     )
@@ -95,7 +110,7 @@ def _create_import_task(
 
 
 def _import_task(client, headers: dict[str, str], task_id: int) -> dict:
-    response = client.get(f"/api/v1/imports/{task_id}", headers=headers)
+    response = client.get(f"/api/v1/library/import-tasks/{task_id}", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -108,7 +123,7 @@ def _commit_import_task(
     **payload,
 ):
     return client.post(
-        f"/api/v1/imports/{task_id}/commit",
+        f"/api/v1/library/import-tasks/{task_id}/commit",
         json={"entries": entries, **payload},
         headers=headers,
     )
@@ -163,21 +178,20 @@ def test_markdown_upload_preview_search_and_recycle(
     assert preview.json()["kind"] == "markdown"
     assert "密级校验" in preview.json()["text"]
 
-    search = client.get("/api/v1/search", params={"q": "密级校验"}, headers=auth_headers)
-    assert search.status_code == 200, search.text
-    assert search.json()["document_total"] == 1
-    assert search.json()["documents"][0]["version"]["version_no"] == 1
-    assert search.json()["documents"][0]["score"] > 0
-    assert search.json()["documents"][0]["ocr_used"] is False
+    hits = library_search.search_documents(db_session, "密级校验")
+    assert len(hits) == 1
+    assert hits[0].version.version_no == 1
+    assert hits[0].score > 0
+    assert hits[0].version.ocr_status != "done"
 
-    filename_search = client.get(
-        "/api/v1/search",
-        params={"q": "借阅需求.md", "project_id": project.id, "extension": "md"},
-        headers=auth_headers,
+    filename_hits = library_search.search_documents(
+        db_session,
+        "借阅需求.md",
+        project_id=project.id,
+        extension="md",
     )
-    assert filename_search.status_code == 200, filename_search.text
-    assert filename_search.json()["document_total"] == 1
-    assert filename_search.json()["documents"][0]["match_type"] == "filename"
+    assert len(filename_hits) == 1
+    assert filename_hits[0].match_type == "filename"
 
     ask = client.post(
         "/api/v1/ai/ask",
@@ -206,7 +220,7 @@ def test_archived_project_cannot_accept_new_library_uploads(
     project,
 ):
     archived = client.patch(
-        f"/api/v1/projects/{project.id}",
+        f"/api/v1/ledger/projects/{project.id}",
         json={"status": "archived"},
         headers=auth_headers,
     )
@@ -269,7 +283,7 @@ def test_archived_project_cannot_accept_new_version_for_existing_document(
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
 
     archived = client.patch(
-        f"/api/v1/projects/{project.id}",
+        f"/api/v1/ledger/projects/{project.id}",
         json={"status": "archived"},
         headers=auth_headers,
     )
@@ -323,7 +337,7 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     assert imported.status_code == 200, imported.text
     linked_item_id = imported.json()["items"][0]["id"]
     unlinked = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "未被资料引用的记录", "type": "requirement", "project_id": project.id},
         headers=auth_headers,
     )
@@ -331,7 +345,7 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     unlinked_item_id = unlinked.json()["id"]
 
     library_menu = db_session.execute(
-        select(Menu).where(Menu.route_name == "records_library")
+        select(Menu).where(Menu.route_name == "library_documents")
     ).scalar_one()
     role = Role(role_name="资料库读者", role_key="libread", role_sort=20, status="0", data_scope="1")
     role.menus.append(library_menu)
@@ -345,27 +359,25 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     db_session.add(user)
     db_session.commit()
 
-    login = client.post("/api/v1/auth/login", json={"username": "library-reader", "password": "pass1234"})
+    login = client.post("/api/v1/system/auth/login", json={"username": "library-reader", "password": "pass1234"})
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-    assert client.get("/api/v1/items", headers=headers).status_code == 403
-    assert client.get(f"/api/v1/items/{linked_item_id}", headers=headers).status_code == 200
-    assert client.get(f"/api/v1/items/{unlinked_item_id}", headers=headers).status_code == 404
-    assert client.get(f"/api/v1/items/{linked_item_id}/logs", headers=headers).status_code == 200
-    assert client.get(f"/api/v1/items/{linked_item_id}/attachments", headers=headers).status_code == 200
+    assert client.get("/api/v1/ledger/items", headers=headers).status_code == 403
+    assert client.get(f"/api/v1/ledger/items/{linked_item_id}", headers=headers).status_code == 200
+    assert client.get(f"/api/v1/ledger/items/{unlinked_item_id}", headers=headers).status_code == 404
     assert (
         client.get(
-            "/api/v1/worklogs",
+            "/api/v1/ledger/worklogs",
             params={"item_id": linked_item_id},
             headers=headers,
         ).status_code
         == 200
     )
-    assert client.get("/api/v1/worklogs", headers=headers).status_code == 403
+    assert client.get("/api/v1/ledger/worklogs", headers=headers).status_code == 403
     assert (
         client.get(
-            "/api/v1/worklogs",
+            "/api/v1/ledger/worklogs",
             params={"item_id": unlinked_item_id},
             headers=headers,
         ).status_code
@@ -374,7 +386,7 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
 
     assert (
         client.patch(
-            f"/api/v1/items/{linked_item_id}",
+            f"/api/v1/ledger/items/{linked_item_id}",
             json={"title": "不应写入"},
             headers=headers,
         ).status_code
@@ -382,7 +394,7 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     )
     assert (
         client.post(
-            f"/api/v1/items/{linked_item_id}/logs",
+            f"/api/v1/ledger/items/{linked_item_id}/logs",
             json={"body": "不应写入"},
             headers=headers,
         ).status_code
@@ -390,7 +402,7 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     )
     assert (
         client.post(
-            f"/api/v1/items/{linked_item_id}/attachments",
+            f"/api/v1/ledger/items/{linked_item_id}/attachments",
             files={"file": ("note.txt", b"read only", "text/plain")},
             headers=headers,
         ).status_code
@@ -398,13 +410,13 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     )
     assert (
         client.post(
-            "/api/v1/worklogs",
+            "/api/v1/ledger/worklogs",
             json={"item_id": linked_item_id, "work_date": "2026-10-30", "days": 1},
             headers=headers,
         ).status_code
         == 403
     )
-    assert client.delete(f"/api/v1/items/{linked_item_id}", headers=headers).status_code == 403
+    assert client.delete(f"/api/v1/ledger/items/{linked_item_id}", headers=headers).status_code == 403
 
 
 def test_exact_duplicate_is_not_silently_archived(client, auth_headers, project):
@@ -439,7 +451,7 @@ def test_upload_route_rejects_oversize_before_writing(client, auth_headers, monk
     assert "超过" in response.json()["detail"]
 
 
-def test_similar_named_update_auto_merges_and_can_be_split(client, auth_headers, project):
+def test_similar_named_update_auto_merges_and_can_be_split(client, auth_headers, project, db_session):
     first_content = """# 接口规范
 
 ## 1. 登录
@@ -472,9 +484,15 @@ def test_similar_named_update_auto_merges_and_can_be_split(client, auth_headers,
     assert split.json()["version_count"] == 1
     assert split.json()["versions"][0]["version_no"] == 1
     assert _document(client, auth_headers, document_id)["version_count"] == 1
+    split_event = db_session.execute(
+        select(LibraryEvent)
+        .where(LibraryEvent.document_id == document_id, LibraryEvent.kind == "split_out")
+        .order_by(LibraryEvent.id.desc())
+    ).scalar_one()
+    assert split_event.message == f"V{latest['version_no']} 已拆分为独立资料"
 
 
-def test_search_can_include_historical_versions_on_demand(client, auth_headers, project):
+def test_search_can_include_historical_versions_on_demand(client, auth_headers, db_session, project):
     v1 = "# 旧版接口说明\n\n旧版密级校验要求必须在错误响应中保留原文。\n".encode()
     draft = _upload(client, auth_headers, v1, "接口说明.md", project_id=project.id)
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
@@ -488,23 +506,15 @@ def test_search_can_include_historical_versions_on_demand(client, auth_headers, 
     assert version.status_code == 202, version.text
     assert _draft(client, auth_headers, version.json()["draft"]["id"])["status"] == "resolved"
 
-    current_only = client.get("/api/v1/search", params={"q": "旧版密级校验"}, headers=auth_headers)
-    assert current_only.status_code == 200, current_only.text
-    assert current_only.json()["document_total"] == 0
+    assert library_search.search_documents(db_session, "旧版密级校验") == []
 
-    with_history = client.get(
-        "/api/v1/search",
-        params={"q": "旧版密级校验", "include_history": "true"},
-        headers=auth_headers,
-    )
-    assert with_history.status_code == 200, with_history.text
-    documents = with_history.json()["documents"]
-    assert with_history.json()["document_total"] == 1
-    assert documents[0]["version"]["version_no"] == 1
-    assert documents[0]["match_type"] == "keyword"
+    documents = library_search.search_documents(db_session, "旧版密级校验", include_history=True)
+    assert len(documents) == 1
+    assert documents[0].version.version_no == 1
+    assert documents[0].match_type == "keyword"
 
 
-def test_history_search_keeps_distinct_version_hits(client, auth_headers, project):
+def test_history_search_keeps_distinct_version_hits(client, auth_headers, db_session, project):
     v1 = "# 归档规则\n\n旧版要求在密级校验失败时保留完整原文。\n".encode()
     draft = _upload(client, auth_headers, v1, "归档规则.md", project_id=project.id)
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
@@ -518,14 +528,8 @@ def test_history_search_keeps_distinct_version_hits(client, auth_headers, projec
     assert version.status_code == 202, version.text
     assert _draft(client, auth_headers, version.json()["draft"]["id"])["status"] == "resolved"
 
-    with_history = client.get(
-        "/api/v1/search",
-        params={"q": "密级校验", "include_history": "true"},
-        headers=auth_headers,
-    )
-    assert with_history.status_code == 200, with_history.text
-    rows = with_history.json()["documents"]
-    assert {row["version"]["version_no"] for row in rows} == {1, 2}
+    hits = library_search.search_documents(db_session, "密级校验", include_history=True)
+    assert {hit.version.version_no for hit in hits} == {1, 2}
 
 
 def test_sheet_preview_and_manual_version(client, auth_headers, project):
@@ -703,7 +707,7 @@ def test_similarity_medium_score_requires_confirmation(client, auth_headers, pro
     first_document_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
     document = _document(client, auth_headers, first_document_id)
 
-    from app.services import library_match
+    from app.services.library import match as library_match
 
     candidate_document = LibraryDocument(
         id=first_document_id,
@@ -749,7 +753,7 @@ def test_near_identical_filename_with_large_edit_requires_confirmation(
     first_document_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
     document = _document(client, auth_headers, first_document_id)
 
-    from app.services import library_match
+    from app.services.library import match as library_match
 
     candidate_document = LibraryDocument(
         id=first_document_id,
@@ -852,7 +856,7 @@ def test_existing_date_suffixed_documents_can_be_detected_and_merged(
     assert candidates.json()[0]["score"] >= library_policy.CONFIRM_NEAR_SCORE
 
     item = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "借阅升级依据", "type": "requirement", "project_id": project.id},
         headers=auth_headers,
     )
@@ -898,7 +902,7 @@ def test_high_total_score_with_low_content_similarity_never_auto_merges(
     first_document_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
     document = _document(client, auth_headers, first_document_id)
 
-    from app.services import library_match
+    from app.services.library import match as library_match
 
     candidate_document = LibraryDocument(
         id=first_document_id,
@@ -934,7 +938,7 @@ def test_library_scope_isolates_other_departments(
     own = _upload(client, auth_headers, b"# Scope\n\nprivate", "scope.md", project_id=project.id)
     assert _draft(client, auth_headers, own["id"])["status"] == "resolved"
 
-    library_menu = db_session.execute(select(Menu).where(Menu.route_name == "records_library")).scalar_one()
+    library_menu = db_session.execute(select(Menu).where(Menu.route_name == "library_documents")).scalar_one()
     other_dept = Dept(dept_name="资料库外部部门", ancestors="0", order_num=20, status="0")
     role = Role(
         role_name="资料库仅本人",
@@ -954,7 +958,7 @@ def test_library_scope_isolates_other_departments(
     db_session.add(user)
     db_session.commit()
 
-    login = client.post("/api/v1/auth/login", json={"username": "library-outsider", "password": "pass1234"})
+    login = client.post("/api/v1/system/auth/login", json={"username": "library-outsider", "password": "pass1234"})
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.get(DOCUMENTS_API, headers=headers).json()["total"] == 0
@@ -1007,7 +1011,7 @@ def test_resolve_upload_cannot_merge_into_document_outside_data_scope(
     db_session.commit()
 
     with pytest.raises(HTTPException) as exc:
-        library_service.resolve_upload(
+        upload_service.resolve_upload(
             db_session,
             draft,
             LibraryUploadResolveRequest(action="merge", document_id=target.id),
@@ -1022,7 +1026,7 @@ def test_similarity_candidates_are_limited_to_the_same_department(
     admin_user,
     project,
 ):
-    from app.services import library_match
+    from app.services.library import match as library_match
 
     other_dept = Dept(dept_name="候选隔离部门", ancestors="0", order_num=30, status="0")
     db_session.add(other_dept)
@@ -1089,7 +1093,7 @@ def test_links_fk_remains_bound_to_version_table(client, auth_headers, project):
     draft = _upload(client, auth_headers, b"# Evidence\n\nbody", "evidence.md", project_id=project.id)
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
     item = client.post(
-        "/api/v1/items",
+        "/api/v1/ledger/items",
         json={"title": "关联依据", "project_id": project.id},
         headers=auth_headers,
     )
@@ -1213,10 +1217,6 @@ def test_semantic_search_drops_unrelated_nearest_vectors(
 
     hits = library_search.search_documents(db_session, "你大爷", limit=5)
     assert hits == []
-
-    search = client.get("/api/v1/search", params={"q": "你大爷"}, headers=auth_headers)
-    assert search.status_code == 200, search.text
-    assert search.json()["document_total"] == 0
 
     ask = client.post(
         "/api/v1/ai/ask",

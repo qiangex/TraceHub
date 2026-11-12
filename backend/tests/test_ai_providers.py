@@ -10,9 +10,9 @@ from types import SimpleNamespace
 from sqlalchemy import select
 
 from app.models import AiCallLog, AiProvider, AiSetting
+from app.services.ai import chat as chat_service
 from app.services.ai import gateway
-from app.services.ai import provider as provider_service
-from app.services.ai_setting_service import AiRuntimeSettings
+from app.services.ai.setting import AiRuntimeSettings
 
 
 def _create_provider(client, headers, name: str = "本地 Ollama", **overrides):
@@ -269,7 +269,7 @@ def test_provider_models_are_cached_and_audited(client, auth_headers, monkeypatc
     created = _create_provider(client, auth_headers)
     _set_ai_settings(db_session, log_capture_bodies=True)
     monkeypatch.setattr(
-        "app.services.ai_provider_service.list_provider_models",
+        "app.services.ai.provider.list_provider_models",
         lambda base_url, api_key, timeout, provider_type="local": gateway.ModelListResult(
             models=["qwen2.5:7b", "llama3.2:3b"],
             latency_ms=42,
@@ -359,7 +359,7 @@ def test_default_failure_falls_back_and_records_tokens(
 
     monkeypatch.setattr(gateway, "perform_chat", fake_perform_chat)
 
-    content = provider_service.chat(
+    content = chat_service.chat(
         [{"role": "user", "content": "hello"}],
         db=db_session,
         scene="ai.test",
@@ -406,7 +406,7 @@ def test_success_log_keeps_requested_and_upstream_models(
         ),
     )
 
-    content = provider_service.chat(
+    content = chat_service.chat(
         [{"role": "user", "content": "hello"}],
         db=db_session,
         scene="ai.alias",
@@ -458,7 +458,7 @@ def test_call_log_detail_keeps_request_and_response_bodies(
         ),
     )
 
-    content = provider_service.chat(
+    content = chat_service.chat(
         [
             {"role": "system", "content": "请完整记录提示词"},
             {"role": "user", "content": "查看详情"},
@@ -518,7 +518,7 @@ def test_failed_call_detail_keeps_upstream_error_body(
 
     monkeypatch.setattr(gateway, "perform_chat", fail_chat)
     assert (
-        provider_service.chat(
+        chat_service.chat(
             [{"role": "user", "content": "触发限流"}],
             db=db_session,
             scene="ai.audit_error",
@@ -559,7 +559,7 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
         ),
     )
 
-    provider_service.chat(
+    chat_service.chat(
         [{"role": "user", "content": "长内容" * 50}],
         db=db_session,
         scene="ai.audit_truncate",
@@ -572,7 +572,7 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
     assert "内容已截断" in (log.response_body or "")
 
     _set_ai_settings(db_session, log_capture_bodies=False)
-    provider_service.chat(
+    chat_service.chat(
         [{"role": "user", "content": "不再记录正文"}],
         db=db_session,
         scene="ai.audit_disabled",
@@ -586,8 +586,8 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
 
 
 def test_gateway_without_database_provider_returns_none(db_session):
-    assert provider_service.llm_available(db_session) is False
-    assert provider_service.chat([{"role": "user", "content": "hi"}], db=db_session) is None
+    assert chat_service.is_llm_available(db_session) is False
+    assert chat_service.chat([{"role": "user", "content": "hi"}], db=db_session) is None
 
 
 def test_ai_settings_defaults_and_update(client, auth_headers, db_session):
@@ -655,7 +655,7 @@ def test_non_admin_cannot_manage_providers(client, auth_headers, db_session):
     db_session.add(user)
     db_session.commit()
 
-    login = client.post("/api/v1/auth/login", json={"username": "ai-viewer", "password": "pass1234"})
+    login = client.post("/api/v1/system/auth/login", json={"username": "ai-viewer", "password": "pass1234"})
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.get("/api/v1/ai/providers", headers=headers).status_code == 200
     assert (
@@ -702,7 +702,7 @@ def test_provider_single_calls_use_total_budget(client, auth_headers, monkeypatc
         captured["timeout"] = timeout
         return gateway.ModelListResult(models=["qwen2.5:7b"], latency_ms=1, request_url=f"{base_url}/models")
 
-    monkeypatch.setattr("app.services.ai_provider_service.list_provider_models", fake_list)
+    monkeypatch.setattr("app.services.ai.provider.list_provider_models", fake_list)
     response = client.get(f"/api/v1/ai/providers/{created['id']}/models", headers=auth_headers)
     assert response.status_code == 200, response.text
     assert captured["timeout"] == 10.0
@@ -742,7 +742,7 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
     monkeypatch.setattr(gateway, "_now", lambda: next(ticks))
     monkeypatch.setattr(gateway, "perform_chat", fake_perform_chat)
 
-    assert provider_service.chat([{"role": "user", "content": "hi"}], db=db_session, scene="ai.budget") is None
+    assert chat_service.chat([{"role": "user", "content": "hi"}], db=db_session, scene="ai.budget") is None
     # 只尝试了默认模型，备用模型因为没预算被直接跳过
     assert attempted == [("qwen2.5:7b", 5.0)]
 

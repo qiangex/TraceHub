@@ -33,7 +33,7 @@ export function setupAppVersionNotification() {
     isShow = true;
 
     // Show update notification
-    const n = window.$notification?.create({
+    const notification = window.$notification?.create({
       title: $t('system.updateTitle'),
       content: $t('system.updateContent'),
       action() {
@@ -42,7 +42,7 @@ export function setupAppVersionNotification() {
             NButton,
             {
               onClick() {
-                n?.destroy();
+                notification?.destroy();
                 isShow = false;
               }
             },

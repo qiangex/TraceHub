@@ -2,7 +2,7 @@ import { h } from 'vue';
 import { NButton, NSwitch } from 'naive-ui';
 import { isProtectedAdminRole } from '@/constants/rbac';
 import { formatDateTime } from '@/utils/common';
-import SvgIcon from '@/components/custom/svg-icon.vue';
+import SvgIcon from '@/components/common/svg-icon.vue';
 
 interface ColumnActions {
   canEdit: boolean;
@@ -10,15 +10,15 @@ interface ColumnActions {
   canAssign: boolean;
   canAssignUsers: boolean;
   hasSelection: boolean;
-  onEdit: (row: Api.Role.Role) => void;
-  onRemove: (row: Api.Role.Role) => void;
-  onToggleStatus: (row: Api.Role.Role) => void;
-  onAssignPermission: (row: Api.Role.Role) => void;
-  onAssignUsers: (row: Api.Role.Role) => void;
+  onEdit: (row: Api.Role.ListItem) => void;
+  onRemove: (row: Api.Role.ListItem) => void;
+  onToggleStatus: (row: Api.Role.ListItem) => void;
+  onAssignPermission: (row: Api.Role.ListItem) => void;
+  onAssignUsers: (row: Api.Role.ListItem) => void;
 }
 
 /** 角色列表列定义：树形业务表不使用装饰图标，操作直接对应权限与用户分配。 */
-export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Role.Role>[] {
+export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Role.ListItem>[] {
   const hasActions = actions.canEdit || actions.canRemove || actions.canAssign || actions.canAssignUsers;
 
   return [
@@ -29,7 +29,7 @@ export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<A
             width: 44,
             align: 'center' as const,
             fixed: 'left' as const,
-            disabled: (row: Api.Role.Role) => isProtectedAdminRole(row.role_key)
+            disabled: (row: Api.Role.ListItem) => isProtectedAdminRole(row.role_key)
           }
         ]
       : []),
@@ -103,7 +103,7 @@ export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<A
             align: 'center' as const,
             titleAlign: 'center' as const,
             fixed: 'right' as const,
-            render: (row: Api.Role.Role) =>
+            render: (row: Api.Role.ListItem) =>
               h('div', { class: 'flex justify-center gap-2px' }, [
                 actions.canAssign
                   ? h(

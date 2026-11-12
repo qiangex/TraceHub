@@ -1,8 +1,8 @@
-import { CLOSED_STATUSES } from '@/constants/business';
+import { ITEM_CLOSED_STATUSES } from '@/constants/item';
 import { daysFromToday } from './common';
 
 export function isClosed(status: Api.Item.Status): boolean {
-  return CLOSED_STATUSES.includes(status);
+  return ITEM_CLOSED_STATUSES.includes(status);
 }
 
 /** 过了截止日期且还没结束。 */
