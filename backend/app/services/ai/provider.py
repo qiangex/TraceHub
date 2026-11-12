@@ -32,6 +32,7 @@ def list_providers(db: Session) -> list[AiProvider]:
 
 
 def get_provider(db: Session, provider_id: int) -> AiProvider:
+    """按 ID 读取模型配置。"""
     provider = db.get(AiProvider, provider_id)
     if provider is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="模型配置不存在")
@@ -39,6 +40,7 @@ def get_provider(db: Session, provider_id: int) -> AiProvider:
 
 
 def create_provider(db: Session, payload: ProviderCreate) -> AiProvider:
+    """创建模型配置。"""
     _ensure_name_available(db, payload.name)
     _ensure_base_url_safe(payload.base_url, payload.provider_type)
     provider = AiProvider(
@@ -59,6 +61,7 @@ def create_provider(db: Session, payload: ProviderCreate) -> AiProvider:
 
 
 def update_provider(db: Session, provider: AiProvider, payload: ProviderUpdate) -> AiProvider:
+    """更新模型配置。"""
     fields_set = payload.model_fields_set
     data = payload.model_dump(exclude_unset=True, exclude={"api_key", "clear_api_key"})
     if "name" in data and data["name"] is None:
@@ -101,6 +104,7 @@ def update_provider(db: Session, provider: AiProvider, payload: ProviderUpdate) 
 
 
 def delete_provider(db: Session, provider: AiProvider) -> None:
+    """删除模型配置。"""
     db.delete(provider)
     db.commit()
 
@@ -190,6 +194,7 @@ def refresh_provider_models(db: Session, provider: AiProvider, *, user_id: int |
 
 
 def _ensure_name_available(db: Session, name: str, exclude_id: int | None = None) -> None:
+    """校验服务名称未被占用。"""
     stmt = select(AiProvider.id).where(AiProvider.name == name)
     if exclude_id is not None:
         stmt = stmt.where(AiProvider.id != exclude_id)
@@ -198,6 +203,7 @@ def _ensure_name_available(db: Session, name: str, exclude_id: int | None = None
 
 
 def _provider_api_key(provider: AiProvider) -> str | None:
+    """读取并解密服务密钥。"""
     if not provider.api_key_encrypted:
         return None
     api_key = decrypt_api_key(provider.api_key_encrypted)
@@ -210,6 +216,7 @@ def _provider_api_key(provider: AiProvider) -> str | None:
 
 
 def _ensure_base_url_safe(base_url: str, provider_type: str) -> None:
+    """校验服务地址不指向受限网络。"""
     try:
         validate_ai_base_url(base_url, provider_type)
     except ValueError as exc:
@@ -217,6 +224,7 @@ def _ensure_base_url_safe(base_url: str, provider_type: str) -> None:
 
 
 def _http_error(exc: AiRequestError) -> HTTPException:
+    """把上游 HTTP 错误转换为业务异常。"""
     status_code = status.HTTP_502_BAD_GATEWAY
     if exc.error_type == "auth":
         status_code = status.HTTP_400_BAD_REQUEST

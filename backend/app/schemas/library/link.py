@@ -13,6 +13,7 @@ LibraryRelationType = Literal["source", "evidence", "related"]
 
 
 class LibraryLinkCreate(BaseModel):
+    """资料关联创建入参。"""
     item_id: int
     version_id: int | None = None
     relation_type: LibraryRelationType = "evidence"
@@ -35,6 +36,7 @@ class LibraryLinkedItemOut(BaseModel):
 
 
 class LibraryLinkOut(BaseModel):
+    """资料关联出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int

@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def run_library_job(job_id: int, bind: Engine | Connection) -> None:
+    """在 API 进程内执行资料任务。"""
     with Session(bind=bind, autoflush=False, expire_on_commit=False) as db:
         job = db.get(LibraryJob, job_id)
         if job is None or job.status == "done":

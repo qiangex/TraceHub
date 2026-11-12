@@ -10,6 +10,7 @@ from app.schemas.ledger.item import ItemBrief
 
 
 class ReminderOut(BaseModel):
+    """提醒出参。"""
     kind: str = Field(description="overdue / due_today / due_soon / stale")
     level: str = Field(description="danger / warning / info")
     title: str
@@ -18,6 +19,7 @@ class ReminderOut(BaseModel):
 
 
 class ReminderSummary(BaseModel):
+    """提醒汇总。"""
     total: int = 0
     overdue: int = 0
     due_today: int = 0
@@ -26,5 +28,6 @@ class ReminderSummary(BaseModel):
 
 
 class ReminderListOut(BaseModel):
+    """提醒列表出参。"""
     summary: ReminderSummary
     items: list[ReminderOut]

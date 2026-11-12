@@ -25,6 +25,7 @@ class ItemStatus(StrEnum):
 
 
 class ItemPriority(StrEnum):
+    """记录处理优先级。"""
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"

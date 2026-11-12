@@ -19,6 +19,7 @@ from app.models.enums import WorklogKind
 
 
 class Worklog(Base, TimestampMixin):
+    """一次按人天记录的工时投入，可关联记录和项目。"""
     __tablename__ = "ledger_worklogs"
     __table_args__ = (
         Index("ix_ledger_worklogs_user_date", "user_id", "work_date"),
@@ -59,12 +60,15 @@ class Worklog(Base, TimestampMixin):
 
     @property
     def item_title(self) -> str:
+        """关联记录标题。"""
         return self.item.title if self.item else ""
 
     @property
     def project_name(self) -> str | None:
+        """所属项目名称。"""
         return self.project.name if self.project else None
 
     @property
     def dept_name(self) -> str | None:
+        """所属部门名称。"""
         return self.dept.dept_name if self.dept else None

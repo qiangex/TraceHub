@@ -77,6 +77,7 @@ def commit_import(
     import_task_id: int | None = None,
     commit: bool = True,
 ):
+    """把导入草稿写入资料库或台账。"""
     version = get_version(db, payload.version_id, data_scope) if payload.version_id else document.current_version
     if version is None or version.document_id != document.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择这份资料的有效版本")

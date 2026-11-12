@@ -77,13 +77,16 @@ def _reset_database(engine: Engine) -> Iterator[None]:
 
 @pytest.fixture
 def db_session(engine: Engine, _reset_database) -> Iterator[Session]:
+    """提供绑定测试引擎的数据库会话。"""
     with Session(engine, autoflush=False, expire_on_commit=False) as session:
         yield session
 
 
 @pytest.fixture
 def client(db_session) -> Iterator[TestClient]:
+    """提供覆盖数据库依赖的 FastAPI 测试客户端。"""
     def override_get_db():
+        """让接口复用当前测试会话。"""
         yield db_session
 
     fastapi_app.dependency_overrides[get_db] = override_get_db
@@ -94,6 +97,7 @@ def client(db_session) -> Iterator[TestClient]:
 
 @pytest.fixture
 def admin_user(db_session) -> User:
+    """创建带全部菜单和按钮权限的管理员账号。"""
     dept = Dept(dept_name="测试总部", ancestors="0", order_num=0, status="0")
     admin_role = Role(
         role_name="超级管理员",
@@ -178,6 +182,7 @@ _ADMIN_BUTTON_PERMISSIONS = (
 
 @pytest.fixture
 def auth_headers(client, admin_user) -> dict[str, str]:
+    """使用管理员账号登录并返回认证头。"""
     response = client.post("/api/v1/system/auth/login", json={"username": "admin", "password": "admin123"})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
@@ -185,6 +190,7 @@ def auth_headers(client, admin_user) -> dict[str, str]:
 
 @pytest.fixture
 def project(db_session, admin_user) -> Project:
+    """创建测试项目。"""
     project = Project(name="测试项目", owner_id=admin_user.id, dept_id=admin_user.dept_id)
     db_session.add(project)
     db_session.commit()

@@ -22,6 +22,7 @@ def list_users(
     keyword: Annotated[str | None, Query(description="账号、姓名、邮箱或手机号关键词")] = None,
     dept_id: Annotated[int | None, Query(description="部门 ID")] = None,
 ) -> list[UserOut]:
+    """用户列表。"""
     return [
         UserOut.model_validate(user)
         for user in user_service.list_users(
@@ -55,6 +56,7 @@ def list_user_options(
     ],
     include_inactive: bool = False,
 ) -> list[UserBrief]:
+    """用户下拉选项。"""
     data_scope = resolve_data_scope(db, user)
     return [
         UserBrief.model_validate(item)
@@ -72,11 +74,13 @@ def create_user(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_USER_ADD, "sys_user"))],
 ) -> UserOut:
+    """新增用户。"""
     return UserOut.model_validate(user_service.create_user(db, payload, actor))
 
 
 @router.patch("/{user_id}", response_model=UserOut, summary="更新用户")
 def update_user(user_id: int, payload: UserUpdate, db: DbSession, actor: CurrentUser) -> UserOut:
+    """更新用户。"""
     target = user_service.get_user(db, user_id)
     return UserOut.model_validate(user_service.update_user_as_actor(db, target, payload, actor))
 
@@ -87,4 +91,5 @@ def delete_user(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_USER_REMOVE, "sys_user"))],
 ) -> None:
+    """删除用户。"""
     user_service.delete_user(db, user_service.get_user(db, user_id), actor)

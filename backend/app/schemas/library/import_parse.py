@@ -83,6 +83,7 @@ class LibraryImportOptions(BaseModel):
 
 
 class LibraryImportParseResult(BaseModel):
+    """资料导入解析结果。"""
     filename: str
     file_type: str = Field(description="md / txt / docx / xlsx")
     char_count: int
@@ -120,6 +121,7 @@ class LibraryImportCommitEntry(BaseModel):
 
 
 class LibraryImportCommitRequest(BaseModel):
+    """资料导入确认请求。"""
     import_id: str | None = Field(default=None, description="含图片文档的解析批次")
     project_id: int | None = Field(default=None, description="兜底项目：条目自己没带项目就用它")
     assignee_id: int | None = Field(default=None, description="兜底负责人")
@@ -128,6 +130,7 @@ class LibraryImportCommitRequest(BaseModel):
 
 
 class LibraryImportCommitResult(BaseModel):
+    """资料导入确认结果。"""
     created: int
     worklogs: int
     attachments: int = 0

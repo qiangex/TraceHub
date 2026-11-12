@@ -18,6 +18,7 @@ from app.services.ai.reports import build_weekly_report, render_markdown
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """构建命令行参数解析器。"""
     parser = argparse.ArgumentParser(prog="python -m app.weekly_report", description="生成周报草稿")
     parser.add_argument("--days", type=int, default=7, help="统计最近多少天")
     parser.add_argument("--project", type=int, default=None, help="只看某个项目 ID，默认全部")
@@ -27,6 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """命令行入口。"""
     args = build_parser().parse_args(argv)
     with SessionLocal() as db:
         report = build_weekly_report(db, days=args.days, project_id=args.project)

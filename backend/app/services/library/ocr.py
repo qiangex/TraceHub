@@ -19,6 +19,7 @@ class OcrError(RuntimeError):
 
 
 class OcrEngine(Protocol):
+    """OCR 引擎适配器。"""
     name: str
 
     def image_text(self, image_path: Path, *, languages: str, timeout: int) -> str:
@@ -34,12 +35,14 @@ class TesseractOcrEngine:
     name = "tesseract"
 
     def image_text(self, image_path: Path, *, languages: str, timeout: int) -> str:
+        """识别图片中的文字。"""
         binary = _require_binary(library_policy.TESSERACT_BINARY, "Tesseract")
         command = [binary, str(image_path), "stdout", "-l", languages]
         result = _run(command, timeout=timeout, label=f"图片 OCR {image_path.name}")
         return " ".join(result.stdout.split())
 
     def searchable_pdf(self, source: Path, output: Path, *, languages: str, timeout: int) -> None:
+        """为 PDF 生成可搜索文本层。"""
         binary = _require_binary(library_policy.OCR_BINARY, "OCRmyPDF")
         command = [
             binary,
@@ -71,6 +74,7 @@ def get_engine() -> OcrEngine:
 
 
 def _require_binary(name: str, label: str) -> str:
+    """校验 OCR 可执行文件存在。"""
     binary = shutil.which(name)
     if not binary:
         raise OcrError(f"{label} 服务未就绪")
@@ -78,6 +82,7 @@ def _require_binary(name: str, label: str) -> str:
 
 
 def _run(command: list[str], *, timeout: int, label: str) -> subprocess.CompletedProcess[str]:
+    """执行 OCR 命令并处理失败。"""
     try:
         result = subprocess.run(
             command,

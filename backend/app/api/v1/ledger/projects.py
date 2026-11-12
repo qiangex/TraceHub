@@ -30,6 +30,7 @@ def list_projects(
     user: Annotated[User, Depends(require_menu_access(*BUSINESS_MENUS))],
     include_archived: bool = False,
 ) -> list[ProjectOut]:
+    """项目列表。"""
     return [
         ProjectOut.model_validate(project)
         for project in project_service.list_projects(
@@ -45,6 +46,7 @@ def list_project_summaries(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*BUSINESS_MENUS))],
 ) -> list[ProjectSummary]:
+    """项目维度汇总。"""
     return [
         ProjectSummary(**row)
         for row in project_service.list_project_summaries(
@@ -60,6 +62,7 @@ def create_project(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_PROJECT_ADD, "ledger_projects"))],
 ) -> ProjectOut:
+    """新建项目。"""
     return ProjectOut.model_validate(
         project_service.create_project(
             db,
@@ -77,6 +80,7 @@ def update_project(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_PROJECT_EDIT, "ledger_projects"))],
 ) -> ProjectOut:
+    """更新项目。"""
     data_scope = resolve_data_scope(db, actor)
     project = project_service.get_project(db, project_id, data_scope=data_scope)
     return ProjectOut.model_validate(
@@ -96,6 +100,7 @@ def delete_project(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_PROJECT_REMOVE, "ledger_projects"))],
 ) -> None:
+    """删除项目。"""
     project_service.delete_project(
         db,
         project_service.get_project(db, project_id, data_scope=resolve_data_scope(db, actor)),

@@ -9,6 +9,7 @@ from app.schemas.system.user import UserBrief
 
 
 class UpdateLogOut(BaseModel):
+    """跟进记录出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -20,4 +21,5 @@ class UpdateLogOut(BaseModel):
 
 
 class UpdateLogCreate(BaseModel):
+    """跟进记录创建入参。"""
     body: str = Field(min_length=1, max_length=5000)

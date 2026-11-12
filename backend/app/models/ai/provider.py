@@ -47,8 +47,10 @@ class AiProvider(Base, TimestampMixin):
 
     @property
     def has_api_key(self) -> bool:
+        """是否已保存模型 API Key。"""
         return bool(self.api_key_encrypted)
 
     @property
     def api_key_masked(self) -> str | None:
+        """脱敏后的模型 API Key。"""
         return mask_api_key(decrypt_api_key(self.api_key_encrypted))

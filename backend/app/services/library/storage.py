@@ -29,6 +29,7 @@ def save_incoming(batch_id: str, filename: str, content: bytes) -> str:
 
 
 def read_bytes(storage_key: str) -> bytes:
+    """读取一个字节对象。"""
     try:
         return get_storage().read_bytes(storage_key)
     except FileNotFoundError:
@@ -36,16 +37,19 @@ def read_bytes(storage_key: str) -> bytes:
 
 
 def derived_key(storage_key: str, filename: str) -> str:
+    """生成资料派生文件对象键。"""
     return build_derived_key(storage_key, filename)
 
 
 def write_derived_file(storage_key: str, filename: str, content: bytes) -> str:
+    """写入资料派生文件。"""
     key = derived_key(storage_key, filename)
     get_storage().write_bytes(key, content)
     return key
 
 
 def derived_key_if_exists(storage_key: str, filename: str) -> str | None:
+    """返回实际存在的派生文件对象键。"""
     key = derived_key(storage_key, filename)
     return key if get_storage().exists(key) else None
 
@@ -67,6 +71,7 @@ def copy_derived_to_version(
     version_no: int,
     filename: str,
 ) -> str | None:
+    """把派生文件复制到目标版本。"""
     if not source_key:
         return None
     target_key = document_derived_key(document_id, version_no, filename)
@@ -115,6 +120,7 @@ def discard_staging(storage_key: str | None) -> None:
 
 
 def delete_document_files(document_id: int) -> None:
+    """删除资料及其版本关联的全部文件。"""
     try:
         get_storage().delete_prefix(document_prefix(document_id))
     except Exception:
@@ -122,6 +128,7 @@ def delete_document_files(document_id: int) -> None:
 
 
 def preview_file_key(version: LibraryVersion) -> str | None:
+    """返回资料预览文件对象键。"""
     key = version.searchable_pdf_key or version.preview_key
     if key and get_storage().exists(key):
         return key

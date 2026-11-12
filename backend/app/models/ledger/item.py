@@ -1,6 +1,6 @@
 """记录（需求 / 整改问题 / 待跟进）。
 
-全系统只有这一张主表，用 type 区分类型，这是 docs/architecture.md 的核心决定。
+全系统只有这一张主表，用 type 区分类型；这是台账统一建模和跨入口追溯的基础。
 """
 
 from datetime import date, datetime
@@ -32,6 +32,7 @@ item_tags = Table(
 
 
 class Item(Base, TimestampMixin):
+    """需求、整改问题或待跟进事项，是全系统统一的台账实体。"""
     __tablename__ = "ledger_items"
     __table_args__ = (
         Index("ix_ledger_items_project_status", "project_id", "status"),
@@ -70,7 +71,7 @@ class Item(Base, TimestampMixin):
         ForeignKey("sys_dept.id", ondelete="RESTRICT"), nullable=False, index=True
     )
 
-    # 来源与原文 —— AI 解析的原料，见 docs/architecture.md《关键不变量》
+    # 来源与原文：AI 解析的原料，保留下来才能追溯记录最初来自哪个入口。
     source: Mapped[str | None] = mapped_column(String(255), nullable=True)
     raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -128,6 +129,7 @@ class Item(Base, TimestampMixin):
 
     @property
     def dept_name(self) -> str | None:
+        """所属部门名称。"""
         return self.dept.dept_name if self.dept else None
 
     @property
@@ -138,4 +140,5 @@ class Item(Base, TimestampMixin):
 
     @property
     def worklog_count(self) -> int:
+        """报工记录数量。"""
         return len(self.worklogs)

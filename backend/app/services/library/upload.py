@@ -311,6 +311,7 @@ def list_uploads(
     batch_id: str | None = None,
     pending_only: bool = False,
 ) -> list[LibraryDraft]:
+    """列出上传暂存记录。"""
     stmt = select(LibraryDraft).order_by(LibraryDraft.created_at.desc())
     if data_scope is not None and not data_scope.unrestricted:
         conditions = []
@@ -331,6 +332,7 @@ def get_upload(
     draft_id: int,
     data_scope: DataScope | None,
 ) -> LibraryDraft:
+    """按 ID 读取上传暂存记录。"""
     draft = db.get(LibraryDraft, draft_id)
     if draft is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="上传暂存不存在")
@@ -352,6 +354,7 @@ def _promote_draft(
     match_reason: dict | None,
     actor_id: int | None,
 ) -> LibraryDocument:
+    """把上传草稿转为正式资料版本。"""
     if document is None:
         document = LibraryDocument(
             title=draft.title,
@@ -457,6 +460,7 @@ def _commit_promoted(
 
 
 def _find_exact_duplicate(db: Session, draft: LibraryDraft) -> LibraryVersion | None:
+    """查找内容完全相同的资料。"""
     stmt = apply_library_scope(
         select(LibraryVersion)
         .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
@@ -478,6 +482,7 @@ def _resolve_dept_id(
     project_id: int | None,
     data_scope: DataScope | None,
 ) -> int:
+    """校验并确定上传资料归属部门。"""
     if project_id is not None:
         return project_service.get_project(
             db,
@@ -499,6 +504,7 @@ def _resolve_dept_id(
 
 
 def _get_document_unscoped(db: Session, document_id: int) -> LibraryDocument:
+    """不套数据范围读取资料，供权限校验前使用。"""
     document = db.get(LibraryDocument, document_id)
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料不存在")

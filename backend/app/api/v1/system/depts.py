@@ -37,6 +37,7 @@ def list_dept_tree(
     keyword: Annotated[str | None, Query(description="部门名称关键词")] = None,
     dept_status: Annotated[str | None, Query(alias="status", description="部门状态：0 正常，1 停用")] = None,
 ) -> list[DeptNode]:
+    """部门树。"""
     return dept_service.build_dept_tree(db, keyword, dept_status)
 
 
@@ -45,6 +46,7 @@ def list_dept_options(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_access("sys_dept", "sys_user", "sys_role"))],
 ) -> list[DeptBrief]:
+    """部门树选项。"""
     return dept_service.build_dept_options(db)
 
 
@@ -53,6 +55,7 @@ def list_business_dept_options(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*BUSINESS_MENUS))],
 ) -> list[DeptBrief]:
+    """业务表单可选部门。"""
     data_scope = resolve_data_scope(db, user)
     return dept_service.build_dept_options(db, assignable_dept_ids(db, user, data_scope))
 
@@ -63,6 +66,7 @@ def create_dept(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_DEPT_ADD, "sys_dept"))],
 ) -> DeptOut:
+    """新增部门。"""
     return DeptOut.model_validate(dept_service.create_dept(db, payload))
 
 
@@ -73,6 +77,7 @@ def update_dept(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_DEPT_EDIT, "sys_dept"))],
 ) -> DeptOut:
+    """更新部门。"""
     dept = dept_service.get_dept(db, dept_id)
     return DeptOut.model_validate(dept_service.update_dept(db, dept, payload))
 
@@ -83,4 +88,5 @@ def delete_dept(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_DEPT_REMOVE, "sys_dept"))],
 ) -> None:
+    """删除部门。"""
     dept_service.delete_dept(db, dept_service.get_dept(db, dept_id))

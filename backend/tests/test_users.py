@@ -7,6 +7,7 @@ API = "/api/v1/system/users"
 
 
 def test_create_then_disable_other_member(client, auth_headers):
+    """验证管理员可以创建并停用其他成员。"""
     other = _create(client, auth_headers, "lisi")
 
     disabled = client.patch(f"{API}/{other['id']}", json={"is_active": False}, headers=auth_headers)
@@ -19,6 +20,7 @@ def test_create_then_disable_other_member(client, auth_headers):
 
 
 def test_cannot_disable_self(client, auth_headers, admin_user):
+    """验证用户不能停用自己。"""
     response = client.patch(f"{API}/{admin_user.id}", json={"is_active": False}, headers=auth_headers)
 
     assert response.status_code == 400
@@ -26,6 +28,7 @@ def test_cannot_disable_self(client, auth_headers, admin_user):
 
 
 def test_disabled_user_cannot_login(client, auth_headers):
+    """验证停用账号不能登录。"""
     other = _create(client, auth_headers, "lisi")
     client.patch(f"{API}/{other['id']}", json={"is_active": False}, headers=auth_headers)
 
@@ -36,6 +39,7 @@ def test_disabled_user_cannot_login(client, auth_headers):
 
 
 def test_member_cannot_touch_other_users(client, auth_headers):
+    """验证普通成员不能修改其他用户。"""
     admin_id = client.get("/api/v1/system/auth/me", headers=auth_headers).json()["id"]
     member = _create(client, auth_headers, "wangwu")
     member_headers = _login(client, "wangwu", "pass1234")
@@ -55,6 +59,7 @@ def test_member_cannot_touch_other_users(client, auth_headers):
 
 
 def test_member_cannot_read_other_user_with_empty_patch(client, auth_headers):
+    """验证普通成员不能用空修改读取他人资料。"""
     admin_id = client.get("/api/v1/system/auth/me", headers=auth_headers).json()["id"]
     _create(client, auth_headers, "empty-patch-user")
     member_headers = _login(client, "empty-patch-user", "pass1234")
@@ -66,6 +71,7 @@ def test_member_cannot_read_other_user_with_empty_patch(client, auth_headers):
 
 
 def test_user_options_can_include_inactive_members(client, auth_headers):
+    """验证用户选项可以按需包含停用成员。"""
     user = _create(client, auth_headers, "disabled-option-user")
     disabled = client.patch(f"{API}/{user['id']}", json={"is_active": False}, headers=auth_headers)
     assert disabled.status_code == 200

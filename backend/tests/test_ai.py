@@ -10,6 +10,7 @@ from app.services.ai.parser import parse_due_date, parse_text
 
 
 def test_detect_issue_type_and_priority():
+    """验证问题描述会识别为问题并标记高优先级。"""
     result = parse_text("登录页在 Safari 上报错，尽快修复")
     assert result.type == "issue"
     assert result.priority == "high"
@@ -17,6 +18,7 @@ def test_detect_issue_type_and_priority():
 
 
 def test_detect_requirement_type():
+    """验证新增功能描述会识别为需求。"""
     result = parse_text("希望新增一个按项目筛选的导出功能")
     assert result.type == "requirement"
 
@@ -28,6 +30,7 @@ def test_type_is_decided_by_keyword_count_not_first_match():
 
 
 def test_requirement_wins_when_it_has_more_signals():
+    """验证需求信号更多时不会被单个问题词误判。"""
     result = parse_text("官网改版要支持暗色模式，新增主题切换")
     assert result.type == "requirement"
 
@@ -52,12 +55,14 @@ def test_title_keeps_text_when_only_project_name_given():
 
 
 def test_ambiguous_text_falls_back_to_followup():
+    """验证信息不足时降级为跟进并降低置信度。"""
     result = parse_text("关于那个事的进展")
     assert result.type == "followup"
     assert result.confidence < 0.5
 
 
 def test_parse_relative_dates():
+    """验证明天、N 天、下周、本周和绝对日期的解析。"""
     today = date(2026, 10, 15)  # 周四
     assert parse_due_date("明天给他", today) == date(2026, 10, 16)
     assert parse_due_date("3 天内处理", today) == date(2026, 10, 18)
@@ -68,11 +73,13 @@ def test_parse_relative_dates():
 
 
 def test_past_month_day_rolls_to_next_year():
+    """验证已经过去的月日会顺延到下一年。"""
     today = date(2026, 10, 15)
     assert parse_due_date("1月5日", today) == date(2027, 1, 5)
 
 
 def test_parse_matches_project_and_assignee():
+    """验证文本能同时匹配项目、负责人和截止日期。"""
     result = parse_text(
         "官网改版需要加一个导出功能，让管理员负责，下周三前给",
         projects=["官网改版"],
@@ -84,11 +91,13 @@ def test_parse_matches_project_and_assignee():
 
 
 def test_title_strips_politeness_prefix():
+    """验证标题会去掉“麻烦帮忙”等客套前缀。"""
     result = parse_text("麻烦帮忙看一下登录页白屏的问题")
     assert result.title.startswith("看一下登录页白屏") or result.title.startswith("登录页白屏")
 
 
 def test_parse_endpoint_returns_draft(client, auth_headers, project):
+    """验证解析接口返回规则草稿和命中信息。"""
     response = client.post(
         "/api/v1/ai/parse",
         json={"text": "客户 A 交付需要加导出功能，下周五前给管理员", "use_llm": False},
@@ -103,6 +112,7 @@ def test_parse_endpoint_returns_draft(client, auth_headers, project):
 
 
 def test_quick_add_creates_item(client, auth_headers, project):
+    """验证快速记录会创建台账并保留原文与 AI 元数据。"""
     response = client.post(
         "/api/v1/ai/quick-add",
         json={"text": "登录页报错需要尽快修复", "project_id": project.id, "use_llm": False},
@@ -118,6 +128,7 @@ def test_quick_add_creates_item(client, auth_headers, project):
 
 
 def test_similar_endpoint_finds_duplicate(client, auth_headers):
+    """验证相似接口能找出高相似度的重复记录。"""
     client.post("/api/v1/ledger/items", json={"title": "登录页在 Safari 上白屏"}, headers=auth_headers)
     hits = client.get("/api/v1/ai/similar?title=登录页在 Safari 上白屏", headers=auth_headers).json()
     assert len(hits) == 1
@@ -125,6 +136,7 @@ def test_similar_endpoint_finds_duplicate(client, auth_headers):
 
 
 def test_summarize_falls_back_without_model(client, auth_headers):
+    """验证没有模型时摘要回退到已有跟进内容。"""
     item = client.post("/api/v1/ledger/items", json={"title": "A"}, headers=auth_headers).json()
     client.post(f"/api/v1/ledger/items/{item['id']}/logs", json={"body": "已联系客户"}, headers=auth_headers)
 
@@ -136,6 +148,7 @@ def test_summarize_falls_back_without_model(client, auth_headers):
 
 
 def test_library_reader_can_summarize_linked_item(client, auth_headers, admin_user, db_session):
+    """验证仅有资料库菜单的读者也能读取已关联记录的摘要。"""
     item = client.post("/api/v1/ledger/items", json={"title": "资料库关联记录"}, headers=auth_headers).json()
     client.post(f"/api/v1/ledger/items/{item['id']}/logs", json={"body": "资料库读者可读的跟进"}, headers=auth_headers)
 
@@ -204,6 +217,7 @@ def test_library_reader_can_summarize_linked_item(client, auth_headers, admin_us
 
 
 def test_weekly_report_counts(client, auth_headers):
+    """验证周报统计新增记录并输出固定章节。"""
     client.post("/api/v1/ledger/items", json={"title": "本周新增"}, headers=auth_headers)
     report = client.get("/api/v1/ai/weekly-report?days=7", headers=auth_headers).json()
     assert report["stats"]["created"] == 1

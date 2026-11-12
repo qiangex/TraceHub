@@ -176,6 +176,7 @@ def retry_import_task(
     actor: User,
     data_scope: DataScope,
 ) -> LibraryJob:
+    """重置导入任务并重新解析。"""
     task = get_import_task(db, task_id, data_scope)
     if task.status not in {"failed", "awaiting_confirmation"}:
         raise HTTPException(
@@ -217,6 +218,7 @@ def commit_import_task(
     actor: User,
     data_scope: DataScope,
 ) -> dict:
+    """确认导入任务并生成业务数据。"""
     task = get_import_task(db, task_id, data_scope)
     db.execute(
         select(LibraryImportTask.id)
@@ -318,6 +320,7 @@ def list_import_tasks(
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[LibraryImportTask], int]:
+    """分页查询导入任务。"""
     recover_stale_tasks(db)
     stmt = _apply_task_scope(select(LibraryImportTask), data_scope)
     statuses = VIEW_STATUSES.get(view)
@@ -367,6 +370,7 @@ def get_import_task(
     task_id: int,
     data_scope: DataScope,
 ) -> LibraryImportTask:
+    """按 ID 读取导入任务。"""
     recover_stale_tasks(db)
     task = db.execute(
         _apply_task_scope(
@@ -382,6 +386,7 @@ def get_import_task(
 
 
 def get_import_task_stats(db: Session, data_scope: DataScope) -> LibraryImportTaskStats:
+    """统计导入任务数量。"""
     recover_stale_tasks(db)
     stmt = _apply_task_scope(
         select(LibraryImportTask.status, func.count(LibraryImportTask.id)).group_by(
@@ -443,6 +448,7 @@ def requeue_interrupted_parse(db: Session, task_id: int) -> None:
 
 
 def _active_parse_task_ids(db: Session, now: datetime) -> set[int]:
+    """返回仍在解析中的任务编号。"""
     payloads = db.execute(
         select(LibraryJob.payload).where(
             LibraryJob.kind == "import_parse",
@@ -479,6 +485,7 @@ def _start_commit_heartbeat(
 
 
 def _commit_heartbeat_loop(bind: Engine, task_id: int, stop: threading.Event) -> None:
+    """确认入库期间定时续租任务。"""
     interval = max(
         5,
         min(library_policy.WORKER_HEARTBEAT_SECONDS, library_policy.IMPORT_TASK_STALE_SECONDS // 3),
@@ -502,6 +509,7 @@ def _commit_heartbeat_loop(bind: Engine, task_id: int, stop: threading.Event) ->
 
 
 def _stop_heartbeat(heartbeat: tuple[threading.Event, threading.Thread] | None) -> None:
+    """停止确认入库的心跳线程。"""
     if heartbeat is None:
         return
     stop, thread = heartbeat
@@ -510,6 +518,7 @@ def _stop_heartbeat(heartbeat: tuple[threading.Event, threading.Thread] | None) 
 
 
 def _apply_task_scope(stmt, data_scope: DataScope):
+    """按数据范围过滤导入任务。"""
     if data_scope.unrestricted:
         return stmt
 
@@ -524,10 +533,12 @@ def _apply_task_scope(stmt, data_scope: DataScope):
 
 
 def _now() -> datetime:
+    """返回不带时区的 UTC 当前时间。"""
     return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _error_text(exc: Exception) -> str:
+    """截取可持久化的错误文本。"""
     if isinstance(exc, HTTPException):
         return str(exc.detail)[:4000]
     return str(exc).strip()[:4000] or exc.__class__.__name__

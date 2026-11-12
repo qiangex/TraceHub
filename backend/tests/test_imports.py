@@ -22,6 +22,7 @@ DOCUMENTS_API = "/api/v1/library/documents"
 
 @pytest.fixture(autouse=True)
 def _import_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """构造测试用导入存储目录。"""
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
     monkeypatch.setattr(settings, "library_inline_processing", True)
     monkeypatch.setattr(library_embeddings, "is_available", lambda: False)
@@ -36,6 +37,7 @@ def _upload_document(
     *,
     project_id: int | None = None,
 ) -> tuple[int, int]:
+    """上传一份可解析的测试文档。"""
     response = client.post(
         UPLOADS_API,
         files={"file": (filename, io.BytesIO(content.encode()), "text/markdown")},
@@ -59,6 +61,7 @@ def _upload_document(
 
 
 def _create_tasks(client, headers: dict[str, str], version_ids: list[int], **payload):
+    """按给定文档批量创建导入任务。"""
     response = client.post(
         IMPORTS_API,
         json={"version_ids": version_ids, "mode": "rule", **payload},
@@ -73,6 +76,7 @@ def test_batch_tasks_persist_drafts_and_keep_one_batch(
     auth_headers,
     project,
 ):
+    """验证批量任务会持久化草稿并共用同一批次。"""
     first_document_id, first_version_id = _upload_document(
         client,
         auth_headers,
@@ -132,6 +136,7 @@ def test_commit_task_creates_records_and_fixes_source_version(
     auth_headers,
     project,
 ):
+    """验证确认任务会创建记录并回填来源资料版本。"""
     document_id, version_id = _upload_document(
         client,
         auth_headers,
@@ -214,6 +219,7 @@ def test_import_task_list_sorts_by_title_and_created_time(
     auth_headers,
     project,
 ):
+    """验证任务列表支持按标题和创建时间排序。"""
     _, alpha_version_id = _upload_document(
         client,
         auth_headers,
@@ -238,6 +244,7 @@ def test_import_task_list_sorts_by_title_and_created_time(
     batch_id = created["batch_id"]
 
     def listed(sort: str) -> list[dict]:
+        """模拟任务列表响应中的记录数据。"""
         response = client.get(
             IMPORTS_API,
             params={"batch_id": batch_id, "sort": sort, "pageSize": 200},
@@ -260,6 +267,7 @@ def test_commit_task_rejects_non_half_day_precision(
     auth_headers,
     project,
 ):
+    """验证确认任务会拒绝非半天精度的人天。"""
     _, version_id = _upload_document(
         client,
         auth_headers,
@@ -301,6 +309,7 @@ def test_commit_task_failure_rolls_back_records_and_links(
     db_session,
     monkeypatch,
 ):
+    """验证确认失败会回滚记录和资料关联。"""
     _, version_id = _upload_document(
         client,
         auth_headers,
@@ -322,6 +331,7 @@ def test_commit_task_failure_rolls_back_records_and_links(
     original_add = db_session.add
 
     def fail_import_item(instance):
+        """模拟入库记录时发生失败。"""
         if isinstance(instance, LibraryImportItem):
             raise RuntimeError("模拟任务明细写入失败")
         return original_add(instance)
@@ -360,6 +370,7 @@ def test_one_parse_failure_does_not_block_other_tasks_and_retry_recovers(
     project,
     monkeypatch,
 ):
+    """验证单个解析失败不影响其他任务且可以重试恢复。"""
     _, first_version_id = _upload_document(
         client,
         auth_headers,
@@ -378,6 +389,7 @@ def test_one_parse_failure_does_not_block_other_tasks_and_retry_recovers(
     should_fail = True
 
     def flaky_parse(db, document: LibraryDocument, **kwargs):
+        """模拟首次解析失败、后续成功的解析过程。"""
         nonlocal should_fail
         if document.id == second_document_id and should_fail:
             should_fail = False
@@ -423,6 +435,7 @@ def test_stale_parsing_and_committing_tasks_can_be_retried(
     project,
     db_session,
 ):
+    """验证卡在解析或提交状态的任务可以重试。"""
     _, version_id = _upload_document(
         client,
         auth_headers,
@@ -487,6 +500,7 @@ def test_worker_lease_recovery_requeues_interrupted_parse(
     project,
     db_session,
 ):
+    """验证 Worker 租约过期后会重新排队中断的解析任务。"""
     _, version_id = _upload_document(
         client,
         auth_headers,
@@ -529,6 +543,7 @@ def test_invalid_version_is_reported_without_blocking_valid_tasks(
     auth_headers,
     project,
 ):
+    """验证无效资料版本会被单独报告且不阻塞有效任务。"""
     _, version_id = _upload_document(
         client,
         auth_headers,

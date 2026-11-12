@@ -45,6 +45,7 @@ class LibraryImportTaskCreate(BaseModel):
 
 
 class LibraryImportTaskCommitRequest(BaseModel):
+    """资料导入任务确认请求。"""
     project_id: int | None = None
     assignee_id: int | None = None
     create_worklogs: bool | None = None
@@ -52,6 +53,7 @@ class LibraryImportTaskCommitRequest(BaseModel):
 
 
 class LibraryImportItemOut(BaseModel):
+    """导入任务明细出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -62,6 +64,7 @@ class LibraryImportItemOut(BaseModel):
 
 
 class LibraryImportTaskOut(BaseModel):
+    """资料导入任务出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -98,20 +101,24 @@ class LibraryImportTaskOut(BaseModel):
     @field_validator("warnings", mode="before")
     @classmethod
     def _warnings_list(cls, value: object) -> object:
+        """把可空警告规范为列表。"""
         return value or []
 
     @computed_field
     @property
     def display_status(self) -> str:
+        """对外展示的处理状态。"""
         return LIBRARY_IMPORT_TASK_STATUS_LABELS.get(self.status, self.status)
 
 
 class LibraryImportTaskDetail(LibraryImportTaskOut):
+    """资料导入任务详情出参。"""
     draft: LibraryImportParseResult | None = None
     items: list[LibraryImportItemOut] = Field(default_factory=list)
 
 
 class LibraryImportTaskStats(BaseModel):
+    """资料导入任务统计。"""
     total: int = 0
     running: int = 0
     awaiting: int = 0
@@ -120,6 +127,7 @@ class LibraryImportTaskStats(BaseModel):
 
 
 class LibraryImportTaskBatchCreateResult(BaseModel):
+    """资料导入任务批量创建结果。"""
     batch_id: str
     tasks: list[LibraryImportTaskOut] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)

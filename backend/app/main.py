@@ -35,6 +35,7 @@ TraceHub —— 研发与运维追溯平台。
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """应用启动与关闭时的生命周期钩子。"""
     get_storage()
     if settings.environment == "production":
         _ensure_default_admin_password_changed()
@@ -42,6 +43,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 def _ensure_default_admin_password_changed() -> None:
+    """生产环境拒绝仍使用内置默认密码的管理员账号。"""
     with SessionLocal() as db:
         admin = db.execute(select(User).where(User.username == "admin")).scalar_one_or_none()
         if admin is not None and verify_password("admin123", admin.hashed_password):
@@ -71,6 +73,7 @@ app.include_router(api_router, prefix=settings.api_prefix)
 
 @app.get("/health", tags=["系统"], summary="健康检查")
 def health(db: DbSession) -> dict:
+    """健康检查。"""
     try:
         db.execute(text("select 1"))
     except SQLAlchemyError as exc:

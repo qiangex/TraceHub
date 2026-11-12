@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class LibraryPreviewOut(BaseModel):
+    """资料预览出参。"""
     kind: Literal["pdf", "text", "markdown", "sheet", "unavailable"]
     filename: str
     content_type: str | None = None

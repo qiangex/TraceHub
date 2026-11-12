@@ -20,6 +20,7 @@ from app.schemas.system.dept import DeptBrief, DeptCreate, DeptNode, DeptOut, De
 
 
 def get_dept(db: Session, dept_id: int) -> Dept:
+    """按 ID 读取部门。"""
     dept = db.get(Dept, dept_id)
     if dept is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="部门不存在")
@@ -68,6 +69,7 @@ def build_dept_tree(
             children[dept.parent_id].append(dept)
 
     def make_node(dept: Dept) -> DeptNode:
+        """递归构建部门树节点。"""
         base = DeptOut.model_validate(dept).model_copy(
             update={"leader_name": leader_names.get(dept.leader_id)}
         )
@@ -104,6 +106,7 @@ def build_dept_options(db: Session, allowed_ids: set[int] | None = None) -> list
         children[parent_id].append(dept)
 
     def make_node(dept: Dept) -> DeptBrief:
+        """递归构建部门选项节点。"""
         node = DeptBrief(
             id=dept.id,
             parent_id=dept.parent_id,
@@ -117,6 +120,7 @@ def build_dept_options(db: Session, allowed_ids: set[int] | None = None) -> list
 
 
 def create_dept(db: Session, payload: DeptCreate) -> Dept:
+    """创建部门。"""
     parent = _get_parent(db, payload.parent_id)
     _ensure_name_available(db, payload.dept_name, payload.parent_id)
     _ensure_leader_exists(db, payload.leader_id)
@@ -132,6 +136,7 @@ def create_dept(db: Session, payload: DeptCreate) -> Dept:
 
 
 def update_dept(db: Session, dept: Dept, payload: DeptUpdate) -> Dept:
+    """更新部门。"""
     data = payload.model_dump(exclude_unset=True)
     next_parent_id = data.get("parent_id", dept.parent_id)
     parent = _get_parent(db, next_parent_id)
@@ -156,6 +161,7 @@ def update_dept(db: Session, dept: Dept, payload: DeptUpdate) -> Dept:
 
 
 def delete_dept(db: Session, dept: Dept) -> None:
+    """删除部门。"""
     if db.execute(select(Dept.id).where(Dept.parent_id == dept.id).limit(1)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先删除该部门下的子部门")
     if db.execute(select(User.id).where(User.dept_id == dept.id).limit(1)).scalar_one_or_none():
@@ -189,12 +195,14 @@ def delete_dept(db: Session, dept: Dept) -> None:
 
 
 def _get_parent(db: Session, parent_id: int | None) -> Dept | None:
+    """读取并校验父部门。"""
     if parent_id is None:
         return None
     return get_dept(db, parent_id)
 
 
 def _ancestors_for(parent: Dept | None) -> str:
+    """生成部门祖先链。"""
     if parent is None:
         return "0"
     return f"{parent.ancestors},{parent.id}"
@@ -206,6 +214,7 @@ def _ensure_name_available(
     parent_id: int | None,
     exclude_id: int | None = None,
 ) -> None:
+    """校验同级部门名称不重复。"""
     stmt = select(Dept.id).where(
         Dept.dept_name == dept_name,
         Dept.parent_id.is_(None) if parent_id is None else Dept.parent_id == parent_id,
@@ -217,6 +226,7 @@ def _ensure_name_available(
 
 
 def _ensure_leader_exists(db: Session, leader_id: int | None) -> None:
+    """校验负责人账号存在。"""
     if leader_id is not None and db.get(User, leader_id) is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="部门负责人不存在")
 
@@ -227,6 +237,7 @@ def _update_descendant_ancestors(
     old_ancestors: str,
     new_ancestors: str,
 ) -> None:
+    """部门移动后刷新后代祖先链。"""
     old_prefix = f"{old_ancestors},{dept_id}"
     new_prefix = f"{new_ancestors},{dept_id}"
     descendants = list(

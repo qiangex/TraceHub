@@ -11,6 +11,7 @@ LibraryVersionStatus = Literal["processing", "ready", "failed"]
 
 
 class LibraryVersionOut(BaseModel):
+    """资料版本出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int

@@ -13,6 +13,7 @@ from app.services.system import menu as menu_service
 
 
 def _create_role(client, headers, role_name: str, menu_ids: list[int] | None = None) -> dict:
+    """创建带指定菜单和数据范围的测试角色。"""
     response = client.post(
         "/api/v1/system/roles",
         json={
@@ -34,6 +35,7 @@ def _create_role(client, headers, role_name: str, menu_ids: list[int] | None = N
 
 
 def _assign_permissions(client, headers, role_id: int, menu_ids: list[int], **overrides):
+    """给角色分配菜单和按钮权限。"""
     payload = {
         "data_scope": "1",
         "menu_check_strictly": True,
@@ -46,6 +48,7 @@ def _assign_permissions(client, headers, role_id: int, menu_ids: list[int], **ov
 
 
 def _menu_option_ids(nodes: list[dict]) -> set[int]:
+    """收集菜单选项树中的编号。"""
     result: set[int] = set()
     stack = list(nodes)
     while stack:
@@ -56,6 +59,7 @@ def _menu_option_ids(nodes: list[dict]) -> set[int]:
 
 
 def test_dept_tree_cycle_and_delete_guards(client, auth_headers):
+    """验证部门树会阻止循环、删除有子节点部门和仍被引用的部门。"""
     root = _create_dept(client, auth_headers, "研发中心")
     child = _create_dept(client, auth_headers, "平台组", root["id"])
 
@@ -82,6 +86,7 @@ def test_dept_tree_cycle_and_delete_guards(client, auth_headers):
 
 
 def test_moving_root_dept_updates_only_its_own_subtree(client, auth_headers, db_session):
+    """验证移动根部门只更新自身子树的祖先链。"""
     target = _create_dept(client, auth_headers, "目标中心")
     source = _create_dept(client, auth_headers, "迁移中心")
     child = _create_dept(client, auth_headers, "迁移子部门", source["id"])
@@ -106,6 +111,7 @@ def test_moving_root_dept_updates_only_its_own_subtree(client, auth_headers, db_
 
 
 def test_deleting_department_leader_clears_reference(client, auth_headers, db_session):
+    """验证删除部门负责人账号会清空部门引用。"""
     leader = _create_user(client, auth_headers, "dept-leader", [])
     dept = _create_dept(client, auth_headers, "负责人测试部门")
     assigned = client.patch(
@@ -124,6 +130,7 @@ def test_deleting_department_leader_clears_reference(client, auth_headers, db_se
 
 
 def test_department_options_keep_disabled_nodes_and_hierarchy(client, auth_headers):
+    """验证部门选项保留停用节点和层级。"""
     root = _create_dept(client, auth_headers, "选项根部门")
     child = _create_dept(client, auth_headers, "停用子部门", root["id"])
     disabled = client.patch(
@@ -141,6 +148,7 @@ def test_department_options_keep_disabled_nodes_and_hierarchy(client, auth_heade
 
 
 def test_user_can_have_multiple_roles_and_me_returns_rbac(client, auth_headers):
+    """验证用户可拥有多角色且当前用户接口返回合并后的 RBAC。"""
     first = _create_role(client, auth_headers, "developer")
     second = _create_role(client, auth_headers, "reviewer")
     user = _create_user(client, auth_headers, "multi-role", [first["id"], second["id"]])
@@ -156,6 +164,7 @@ def test_user_can_have_multiple_roles_and_me_returns_rbac(client, auth_headers):
 
 
 def test_user_create_respects_initial_active_status(client, auth_headers):
+    """验证创建用户时尊重初始启用状态。"""
     response = client.post(
         "/api/v1/system/users",
         json={
@@ -178,6 +187,7 @@ def test_user_create_respects_initial_active_status(client, auth_headers):
 
 
 def test_role_key_is_generated_and_cannot_be_changed(client, auth_headers):
+    """验证角色标识自动生成且不可修改。"""
     role = _create_role(client, auth_headers, "自动权限字符")
 
     response = client.patch(
@@ -189,6 +199,7 @@ def test_role_key_is_generated_and_cannot_be_changed(client, auth_headers):
 
 
 def test_role_create_cannot_carry_permissions(client, auth_headers, db_session):
+    """验证创建角色请求不能直接携带权限。"""
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
 
     response = client.post(
@@ -208,6 +219,7 @@ def test_role_create_cannot_carry_permissions(client, auth_headers, db_session):
 
 
 def test_button_permission_does_not_grant_page_api(client, auth_headers, db_session):
+    """验证只有按钮权限不能访问页面接口。"""
     role_edit_button = Menu(
         menu_name="角色修改",
         menu_type="F",
@@ -251,6 +263,7 @@ def test_role_editor_cannot_grant_pages_outside_own_menu_access(
     auth_headers,
     db_session,
 ):
+    """验证角色编辑者不能授予自己无权访问的页面。"""
     role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     user_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
     assign_button = db_session.execute(
@@ -290,6 +303,7 @@ def test_role_editor_cannot_grant_pages_outside_own_menu_access(
 
 
 def test_user_edit_button_without_page_cannot_manage_others(client, auth_headers, db_session):
+    """验证只有用户编辑按钮但无页面权限时不能管理他人。"""
     user_edit_button = Menu(
         menu_name="用户修改",
         menu_type="F",
@@ -322,6 +336,7 @@ def test_user_edit_button_without_page_cannot_manage_others(client, auth_headers
 
 
 def test_current_user_returns_assigned_menu_route_keys(client, auth_headers, db_session):
+    """验证当前用户接口返回已分配菜单路由键。"""
     system_directory = Menu(
         menu_name="系统管理",
         menu_type="M",
@@ -375,6 +390,7 @@ def test_current_user_returns_assigned_menu_route_keys(client, auth_headers, db_
 
 
 def test_menu_access_guards_business_apis(client, auth_headers, db_session):
+    """验证菜单权限守卫会保护业务接口。"""
     system_directory = db_session.execute(
         select(Menu).where(Menu.path == "/system", Menu.menu_type == "M")
     ).scalar_one()
@@ -405,6 +421,7 @@ def test_menu_access_guards_business_apis(client, auth_headers, db_session):
 
 
 def test_directory_grant_does_not_grant_child_page_or_api(client, auth_headers, db_session):
+    """验证授予目录不会自动授予子页面或接口。"""
     system_directory = db_session.execute(
         select(Menu).where(Menu.path == "/system", Menu.menu_type == "M")
     ).scalar_one()
@@ -420,6 +437,7 @@ def test_directory_grant_does_not_grant_child_page_or_api(client, auth_headers, 
 
 
 def test_disabled_menu_parent_revokes_page_and_button_permissions(client, auth_headers, db_session):
+    """验证停用父菜单会撤销页面和按钮权限。"""
     system_directory = db_session.execute(
         select(Menu).where(Menu.path == "/system", Menu.menu_type == "M")
     ).scalar_one()
@@ -461,6 +479,7 @@ def test_disabled_menu_parent_revokes_page_and_button_permissions(client, auth_h
 
 
 def test_unassigned_menu_parent_revokes_child_permission(client, auth_headers, db_session):
+    """验证未分配父菜单会撤销子菜单权限。"""
     dept_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_dept")).scalar_one()
     add_button = Menu(
         menu_name="部门新增",
@@ -505,6 +524,7 @@ def test_read_only_record_menus_cannot_write_worklogs_or_attachments(
     db_session,
     project,
 ):
+    """验证只读记录菜单不能写报工和附件。"""
     search_menu = db_session.execute(select(Menu).where(Menu.route_name == "search")).scalar_one()
     role = _create_role(client, auth_headers, "record_reader", [search_menu.id])
     user = _create_user(client, auth_headers, "record-reader", [role["id"]])
@@ -535,6 +555,7 @@ def test_page_menu_without_button_permission_cannot_write(
     auth_headers,
     db_session,
 ):
+    """验证只有页面菜单没有按钮权限时不能写入。"""
     ledger_menu = db_session.execute(
         select(Menu).where(Menu.route_name == "ledger_items")
     ).scalar_one()
@@ -560,6 +581,7 @@ def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
     db_session,
     admin_user,
 ):
+    """验证非管理员不能管理管理员角色或重置管理员密码。"""
     user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     member_button = db_session.execute(
@@ -625,6 +647,7 @@ def test_operator_cannot_manage_users_or_roles_above_own_privileges(
     auth_headers,
     db_session,
 ):
+    """验证操作者不能管理权限高于自己的用户或角色。"""
     user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     ledger_menu = db_session.execute(
@@ -693,6 +716,7 @@ def test_role_permission_assignment_cannot_exceed_operator_scope(
     auth_headers,
     db_session,
 ):
+    """验证角色授权不能超过操作者自身权限范围。"""
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     assign_button = db_session.execute(
         select(Menu).where(Menu.perms == "system:role:assign")
@@ -758,6 +782,7 @@ def test_role_permission_assignment_cannot_exceed_operator_scope(
 
 
 def test_purge_requires_record_write_menu(client, auth_headers, db_session, project):
+    """验证彻底清理需要记录写权限菜单。"""
     search_menu = db_session.execute(select(Menu).where(Menu.route_name == "search")).scalar_one()
     role = _create_role(client, auth_headers, "trash_reader", [search_menu.id])
     _create_user(client, auth_headers, "trash-reader", [role["id"]])
@@ -778,6 +803,7 @@ def test_purge_requires_record_write_menu(client, auth_headers, db_session, proj
 
 
 def test_reminder_menu_matches_item_detail_access(client, auth_headers, db_session, project):
+    """验证提醒入口与记录详情访问权限一致。"""
     projects_menu = db_session.execute(
         select(Menu).where(Menu.route_name == "ledger_projects")
     ).scalar_one()
@@ -791,6 +817,7 @@ def test_reminder_menu_matches_item_detail_access(client, auth_headers, db_sessi
 
 
 def test_menu_route_name_is_only_allowed_for_pages(client, auth_headers):
+    """验证只有页面菜单可以设置路由名。"""
     for menu_type in ("M", "F"):
         response = client.post(
             "/api/v1/system/menus",
@@ -807,6 +834,7 @@ def test_menu_route_name_is_only_allowed_for_pages(client, auth_headers):
 
 
 def test_any_role_can_be_renamed_disabled_and_deleted(client, auth_headers):
+    """验证普通角色可以重命名、停用和删除。"""
     role = _create_role(client, auth_headers, "动态角色")
     user = _create_user(client, auth_headers, "dynamic-role-user", [role["id"]])
 
@@ -835,6 +863,7 @@ def test_any_role_can_be_renamed_disabled_and_deleted(client, auth_headers):
 
 
 def test_role_menu_assignment_persists_and_updates_permissions(client, auth_headers, db_session):
+    """验证角色菜单分配会持久化并刷新权限。"""
     role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     menu_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_menu")).scalar_one()
 
@@ -859,6 +888,7 @@ def test_role_menu_assignment_persists_and_updates_permissions(client, auth_head
 
 
 def test_role_users_can_be_assigned_and_unassigned(client, auth_headers):
+    """验证角色成员可以分配和移除。"""
     role = _create_role(client, auth_headers, "role_members")
     first = _create_user(client, auth_headers, "role-member-a", [])
     second = _create_user(client, auth_headers, "role-member-b", [])
@@ -882,6 +912,7 @@ def test_role_users_can_be_assigned_and_unassigned(client, auth_headers):
 
 
 def test_menu_page_must_use_registered_static_route(client, auth_headers):
+    """验证页面菜单必须使用已注册的静态路由。"""
     response = client.post(
         "/api/v1/system/menus",
         json=MenuCreate(
@@ -897,6 +928,7 @@ def test_menu_page_must_use_registered_static_route(client, auth_headers):
 
 
 def test_page_menu_route_fields_come_from_registered_static_route(db_session):
+    """验证页面菜单的路由字段来自已注册静态路由。"""
     menu = menu_service.create_menu(
         db_session,
         MenuCreate(
@@ -914,6 +946,7 @@ def test_page_menu_route_fields_come_from_registered_static_route(db_session):
 
 
 def test_menu_page_cannot_bind_a_directory_route(client, auth_headers):
+    """验证页面菜单不能绑定目录路由。"""
     response = client.post(
         "/api/v1/system/menus",
         json={
@@ -930,6 +963,7 @@ def test_menu_page_cannot_bind_a_directory_route(client, auth_headers):
 
 
 def test_menu_icon_must_use_iconify_name_format(client, auth_headers):
+    """验证菜单图标必须使用 Iconify 名称格式。"""
     invalid = client.post(
         "/api/v1/system/menus",
         json={"menu_name": "图标格式错误", "menu_type": "M", "icon": "mdi menu", "status": "0"},
@@ -947,6 +981,7 @@ def test_menu_icon_must_use_iconify_name_format(client, auth_headers):
 
 
 def test_system_management_routes_use_system_namespace(client, auth_headers):
+    """验证系统管理路由使用 sys 命名空间。"""
     response = client.get("/api/v1/system/menus/routes", headers=auth_headers)
     assert response.status_code == 200
 
@@ -959,6 +994,7 @@ def test_system_management_routes_use_system_namespace(client, auth_headers):
 
 
 def test_button_menu_cannot_be_parent(client, auth_headers):
+    """验证按钮菜单不能作为父节点。"""
     button = client.post(
         "/api/v1/system/menus",
         json={
@@ -981,6 +1017,7 @@ def test_button_menu_cannot_be_parent(client, auth_headers):
 
 
 def test_menu_with_children_cannot_become_button(client, auth_headers):
+    """验证有子节点的菜单不能改成按钮。"""
     parent = client.post(
         "/api/v1/system/menus",
         json={"menu_name": "临时目录", "menu_type": "M", "path": "/temporary", "status": "0"},
@@ -1011,6 +1048,7 @@ def test_menu_with_children_cannot_become_button(client, auth_headers):
 
 
 def test_cascade_delete_removes_selected_menu_subtree(client, auth_headers):
+    """验证级联删除会移除选中的菜单子树。"""
     parent = client.post(
         "/api/v1/system/menus",
         json={"menu_name": "临时目录", "menu_type": "M", "path": "/temporary", "status": "0"},
@@ -1049,6 +1087,7 @@ def test_cascade_delete_removes_selected_menu_subtree(client, auth_headers):
 
 
 def test_removing_assigned_roles_revokes_permissions(client, auth_headers, db_session):
+    """验证移除已分配角色会撤销权限。"""
     role_page = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     role = _create_role(client, auth_headers, "temporary_auditor", [role_page.id])
     user = _create_user(client, auth_headers, "former-auditor", [role["id"]])
@@ -1070,6 +1109,7 @@ def test_disabling_role_revokes_permissions_until_it_is_enabled_again(
     auth_headers,
     db_session,
 ):
+    """验证停用角色会撤销权限，重新启用后恢复。"""
     dept_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_dept")).scalar_one()
     role = _create_role(client, auth_headers, "temporary_dept_role", [dept_menu.id])
     _create_user(client, auth_headers, "temporary-dept-user", [role["id"]])
@@ -1098,6 +1138,7 @@ def test_disabling_role_revokes_permissions_until_it_is_enabled_again(
 
 
 def test_deleting_user_keeps_last_admin(client, db_session, auth_headers, admin_user):
+    """验证删除用户时会保留最后一个管理员。"""
     response = client.delete(f"/api/v1/system/users/{admin_user.id}", headers=auth_headers)
     assert response.status_code == 400
     assert response.json()["detail"] == "不能删除当前登录的账号"
@@ -1106,6 +1147,7 @@ def test_deleting_user_keeps_last_admin(client, db_session, auth_headers, admin_
 
 
 def test_custom_role_can_receive_all_system_permissions(client, auth_headers, db_session):
+    """验证自定义角色可以获得全部系统权限。"""
     menus = list(db_session.execute(select(Menu).where(Menu.status == "0")).scalars())
     system_menu_ids = [
         menu.id
@@ -1129,6 +1171,7 @@ def test_custom_role_can_receive_all_system_permissions(client, auth_headers, db
 
 
 def test_admin_role_can_be_assigned_to_any_user(client, auth_headers, admin_user):
+    """验证管理员角色可以分配给任意用户。"""
     user = _create_user(client, auth_headers, "new-admin", [])
     admin_role = admin_user.roles[0]
 
@@ -1153,6 +1196,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
     db_session,
     admin_user,
 ):
+    """验证受保护的管理员角色和账号不能删除。"""
     admin_role = admin_user.roles[0]
 
     deleted = client.delete(f"/api/v1/system/roles/{admin_role.id}", headers=auth_headers)
@@ -1225,6 +1269,7 @@ def test_protected_admin_role_and_admin_user_cannot_be_removed(
 
 
 def test_role_assign_permission_is_independent_from_role_edit(client, auth_headers, db_session):
+    """验证角色分配权限独立于角色编辑权限。"""
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     assign_button = db_session.execute(
         select(Menu).where(Menu.perms == "system:role:assign")
@@ -1260,6 +1305,7 @@ def test_role_menu_options_are_filtered_by_operator_grant_scope(
     auth_headers,
     db_session,
 ):
+    """验证角色菜单选项会按操作者授权范围过滤。"""
     system_directory = db_session.execute(
         select(Menu).where(Menu.path == "/system", Menu.menu_type == "M")
     ).scalar_one()
@@ -1292,6 +1338,7 @@ def test_role_menu_options_are_filtered_by_operator_grant_scope(
 
 
 def test_admin_role_menu_options_include_full_tree(client, auth_headers, db_session):
+    """验证管理员配置角色时能看到完整菜单树。"""
     expected_ids = set(db_session.execute(select(Menu.id)).scalars())
 
     response = client.get("/api/v1/system/roles/menu-options", headers=auth_headers)
@@ -1304,6 +1351,7 @@ def test_limited_assigner_cannot_edit_higher_role_menu_permissions(
     auth_headers,
     db_session,
 ):
+    """验证受限分配者不能编辑更高角色的菜单权限。"""
     role_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_role")).scalar_one()
     assign_button = db_session.execute(
         select(Menu).where(Menu.perms == "system:role:assign")
@@ -1363,6 +1411,7 @@ def test_user_editor_cannot_assign_roles_without_member_permission(
     db_session,
     admin_user,
 ):
+    """验证用户编辑者没有成员权限时不能分配角色。"""
     user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
     add_button = db_session.execute(select(Menu).where(Menu.perms == "system:user:add")).scalar_one()
     role = _create_role(client, auth_headers, "user_editor", [user_menu.id, add_button.id])
@@ -1422,6 +1471,7 @@ def test_role_member_can_assign_roles_without_user_edit_permission(
     auth_headers,
     db_session,
 ):
+    """验证角色成员权限可以在没有用户编辑权限时分配角色。"""
     user_menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_user")).scalar_one()
     member_button = db_session.execute(
         select(Menu).where(Menu.perms == "system:role:member")

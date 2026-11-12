@@ -15,6 +15,7 @@ DEFAULT_LOG_BODY_MAX_CHARS = 100_000
 
 @dataclass(frozen=True)
 class AiRuntimeSettings:
+    """一次请求使用的 AI 运行时设置。"""
     total_timeout_seconds: float = DEFAULT_TOTAL_TIMEOUT_SECONDS
     log_capture_bodies: bool = DEFAULT_LOG_CAPTURE_BODIES
     log_body_max_chars: int = DEFAULT_LOG_BODY_MAX_CHARS
@@ -35,6 +36,7 @@ def resolve_ai_settings(db: Session | None) -> AiRuntimeSettings:
 
 
 def update_ai_settings(db: Session, payload: AiSettingUpdate) -> AiSetting:
+    """更新 AI 调用设置。"""
     row = db.get(AiSetting, AI_SETTING_ID)
     if row is None:
         row = AiSetting(

@@ -52,25 +52,31 @@ SAMPLE_MD = """# 1、问题记录
 
 
 class ServiceResponse:
+    """模拟服务层响应对象，供模型调用补丁使用。"""
     def __init__(self, status_code: int, body: dict):
+        """保存状态码和响应体。"""
         self.status_code = status_code
         self.body = body
 
     @property
     def text(self) -> str:
+        """把预设响应体序列化为文本。"""
         return json.dumps(self.body, ensure_ascii=False)
 
     def json(self) -> dict:
+        """返回预设响应体。"""
         return self.body
 
 
 def _db_and_actor(client):
+    """创建数据库会话和管理员上下文。"""
     db = next(fastapi_app.dependency_overrides[get_db]())
     actor = db.execute(select(User).where(User.username == "admin")).scalar_one()
     return db, actor
 
 
 def _upload(client, headers, content: bytes, filename: str, **params):
+    """上传测试文档并返回上传结果。"""
     del headers
     db, actor = _db_and_actor(client)
     try:
@@ -89,6 +95,7 @@ def _upload(client, headers, content: bytes, filename: str, **params):
 
 
 def test_parsed_entry_normalizes_day_values_to_half_day_steps():
+    """验证解析草稿的人天统一按半天步进取整。"""
     for raw, expected in ((0.1, 0.5), (0.7, 0.5), (1.2, 1.0), (2.26, 2.5)):
         entry = ParsedEntry(
             title="带小数人天的草稿",
@@ -102,6 +109,7 @@ def test_parsed_entry_normalizes_day_values_to_half_day_steps():
 
 
 def _commit(client, headers, payload: dict):
+    """提交解析草稿并返回入库结果。"""
     del headers
     db, actor = _db_and_actor(client)
     try:
@@ -120,6 +128,7 @@ def _commit(client, headers, payload: dict):
 
 
 def _enable_llm(client) -> None:
+    """启用测试用 LLM 配置。"""
     db, _ = _db_and_actor(client)
     db.add(
         AiProvider(
@@ -136,6 +145,7 @@ def _enable_llm(client) -> None:
 
 
 def test_document_options(client, auth_headers):
+    """验证文档解析选项返回格式限制和模型可用性。"""
     response = client.get(OPTIONS_API, headers=auth_headers)
     assert response.status_code == 200, response.text
     body = response.json()
@@ -147,6 +157,7 @@ def test_document_options(client, auth_headers):
 
 
 def test_parse_markdown_structure(client, auth_headers):
+    """验证 Markdown 标题、分组、日期和人天能解析成草稿。"""
     response = _upload(client, auth_headers, SAMPLE_MD.encode("utf-8"), "问题记录.md")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -184,6 +195,7 @@ def test_parse_markdown_structure(client, auth_headers):
 
 
 def test_markdown_title_uses_semantic_excerpt_not_truncation(client, auth_headers):
+    """验证 Markdown 标题取语义摘要而不是简单截断。"""
     rename = (
         "修改档案利用方式的中文名称（系统所有位置，包括但不限于两类借阅申请单、借阅台账、"
         "借阅办理、待归还台账、流程条件配置等所有出现过利用方式的地方）：浏览改为【在线浏览】，"
@@ -219,6 +231,7 @@ def test_markdown_title_uses_semantic_excerpt_not_truncation(client, auth_header
 
 
 def test_description_drops_clauses_already_summarized_by_title(client, auth_headers):
+    """验证正文会去掉已被标题概括的从句。"""
     content = (
         "## 2026-10-15 周四\n\n"
         "- [ ] 【利用管理】的案卷选项卡和数据定向发布的案卷窗口，有时会出现不稳定的情况，"
@@ -235,6 +248,7 @@ def test_description_drops_clauses_already_summarized_by_title(client, auth_head
 
 
 def test_description_omits_number_when_only_title_remains():
+    """验证正文只剩标题时不再保留序号。"""
     from app.services.library.parsing.md import make_description
 
     title = "产品结构树归档，6004影响结构树存在相同节点时xml的接收"
@@ -242,6 +256,7 @@ def test_description_omits_number_when_only_title_remains():
 
 
 def test_description_does_not_start_with_leftover_punctuation():
+    """验证正文清理后不会以残留标点开头。"""
     from app.services.library.parsing.md import make_description
 
     title = "档案数据模块信息包上传时要调用四性检测，失败的跳过并记录原因"
@@ -250,6 +265,7 @@ def test_description_does_not_start_with_leftover_punctuation():
 
 
 def test_markdown_image_is_kept_as_visible_placeholder(client, auth_headers):
+    """验证 Markdown 图片会保留为可见占位标记。"""
     content = """## 2026-10-15 周四
 
 - [x] 归档审核，数据移动，详细需求见图片描述
@@ -265,6 +281,7 @@ def test_markdown_image_is_kept_as_visible_placeholder(client, auth_headers):
 
 
 def test_parse_rejects_old_and_unknown_formats(client, auth_headers):
+    """验证解析接口会拒绝旧版和不支持的格式。"""
     legacy = _upload(client, auth_headers, b"\xd0\xcf\x11\xe0", "接口规范.doc")
     assert legacy.status_code == 400
     assert "docx" in legacy.json()["detail"]
@@ -274,6 +291,7 @@ def test_parse_rejects_old_and_unknown_formats(client, auth_headers):
 
 
 def test_parse_docx(client, auth_headers):
+    """验证 Word 段落、枚举和分组能解析成草稿。"""
     from docx import Document
 
     document = Document()
@@ -309,6 +327,7 @@ def test_parse_docx(client, auth_headers):
 
 
 def test_docx_images_are_committed_as_attachments(client, auth_headers, tmp_path, monkeypatch):
+    """验证 Word 内嵌图片会在入库时写成附件。"""
     from docx import Document
     from docx.shared import Inches
 
@@ -360,6 +379,7 @@ def test_docx_images_are_committed_as_attachments(client, auth_headers, tmp_path
 
 
 def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_path, monkeypatch):
+    """验证自动模式会用语义模型处理排版灵活的 Word。"""
     from docx import Document
     from docx.shared import Inches
 
@@ -371,6 +391,7 @@ def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_pa
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
+        """伪造模型返回结构化 JSON 的响应。"""
         prompts.append(user)
         return {
             "entries": [
@@ -430,6 +451,7 @@ def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
     tmp_path,
     monkeypatch,
 ):
+    """验证超长 Word 在超过单次上限后改用分块解析。"""
     from docx import Document
 
     from app.core.config import settings
@@ -440,6 +462,7 @@ def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
+        """伪造模型返回结构化 JSON 的响应。"""
         prompts.append(user)
         document_text = user.split("文档内容：\n", 1)[1]
         return {
@@ -481,6 +504,7 @@ def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
 
 
 def test_document_chunks_split_an_oversized_single_paragraph():
+    """验证单个超长段落也会被切分成可处理的块。"""
     from app.services.library.parsing import llm
 
     text = "长" * (llm.CHUNK_SIZE * 2 + 10)
@@ -492,6 +516,7 @@ def test_document_chunks_split_an_oversized_single_paragraph():
 
 
 def test_fallback_chunks_stay_within_single_minute_request_budget():
+    """验证回退分块控制在单分钟请求预算内。"""
     from app.services.library.parsing import llm
 
     text = "\n\n".join(f"第 {index} 条：{'内容' * 240}" for index in range(13))
@@ -502,12 +527,14 @@ def test_fallback_chunks_stay_within_single_minute_request_budget():
 
 
 def test_normal_document_uses_one_model_request(monkeypatch):
+    """验证普通长度文档只调用一次模型。"""
     from app.services.library.parsing import llm
 
     monkeypatch.setattr(llm, "is_available", lambda db=None: True)
     calls: list[dict] = []
 
     def fake_chat_json(system, user, **kwargs):
+        """伪造模型返回结构化 JSON 的响应。"""
         calls.append({"user": user, **kwargs})
         return {
             "entries": [
@@ -533,12 +560,14 @@ def test_normal_document_uses_one_model_request(monkeypatch):
 
 
 def test_single_request_failure_retries_with_large_chunks(monkeypatch):
+    """验证单次调用失败后会用较大分块重试。"""
     from app.services.library.parsing import llm
 
     monkeypatch.setattr(llm, "is_available", lambda db=None: True)
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
+        """伪造模型返回结构化 JSON 的响应。"""
         prompts.append(user)
         if "当前片段：整篇文档" in user:
             return None
@@ -565,12 +594,14 @@ def test_single_request_failure_retries_with_large_chunks(monkeypatch):
 
 
 def test_many_expected_entries_skip_single_request(monkeypatch):
+    """验证预期条目很多时跳过单次整文请求。"""
     from app.services.library.parsing import llm
 
     monkeypatch.setattr(llm, "is_available", lambda db=None: True)
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
+        """伪造模型返回结构化 JSON 的响应。"""
         prompts.append(user)
         return {"entries": [{"title": "分块结果", "raw_text": "原文"}]}
 
@@ -587,6 +618,7 @@ def test_many_expected_entries_skip_single_request(monkeypatch):
 
 
 def test_chunk_failures_are_not_exposed_as_user_warnings(monkeypatch):
+    """验证分块失败不会把技术细节暴露给用户。"""
     from app.services.library.parsing import llm
 
     monkeypatch.setattr(llm, "is_available", lambda db=None: True)
@@ -603,6 +635,7 @@ def test_full_model_failure_falls_back_to_rules_without_technical_warning(
     auth_headers,
     monkeypatch,
 ):
+    """验证模型完全失败时回退规则且不提示技术错误。"""
     from app.services.library.parsing import llm
 
     _enable_llm(client)
@@ -624,11 +657,13 @@ def test_partial_model_failure_falls_back_to_rules_without_user_warning(
     auth_headers,
     monkeypatch,
 ):
+    """验证模型部分失败时按规则回退且不提示技术错误。"""
     from app.services.library.parsing import llm
 
     _enable_llm(client)
 
     def fake_chat_json(system, user, **kwargs):
+        """伪造模型返回结构化 JSON 的响应。"""
         if "当前片段：1/2" not in user:
             return None
         block = user.split("文档内容：\n", 1)[1]
@@ -664,6 +699,7 @@ def test_partial_model_failure_falls_back_to_rules_without_user_warning(
 
 
 def test_markdown_data_uri_images_are_imported(client, auth_headers, tmp_path, monkeypatch):
+    """验证 Markdown data URI 图片会随草稿导入。"""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
@@ -684,6 +720,7 @@ def test_markdown_data_uri_images_are_imported(client, auth_headers, tmp_path, m
 
 
 def test_parse_xlsx(client, auth_headers):
+    """验证带标准表头的 Excel 能按行解析成人天草稿。"""
     from openpyxl import Workbook
 
     workbook = Workbook()
@@ -713,6 +750,7 @@ def test_parse_xlsx(client, auth_headers):
 
 
 def test_xlsx_without_details_does_not_repeat_title(client, auth_headers):
+    """验证 Excel 没有明细时正文不会重复标题。"""
     from openpyxl import Workbook
 
     workbook = Workbook()
@@ -729,6 +767,7 @@ def test_xlsx_without_details_does_not_repeat_title(client, auth_headers):
 
 
 def test_xlsx_embedded_image_is_mapped_to_its_row(client, auth_headers, tmp_path, monkeypatch):
+    """验证 Excel 内嵌图片会归属到所在行。"""
     from openpyxl import Workbook
 
     from app.core.config import settings
@@ -787,6 +826,7 @@ def test_xlsx_embedded_image_is_mapped_to_its_row(client, auth_headers, tmp_path
 
 
 def test_commit_creates_items_and_worklogs(client, auth_headers, project):
+    """验证确认导入会创建记录并按人天生成报工。"""
     payload = {
         "project_id": project.id,
         "create_worklogs": True,
@@ -826,6 +866,7 @@ def test_commit_creates_items_and_worklogs(client, auth_headers, project):
 
 
 def test_commit_keeps_content_and_raw_text_separate(client, auth_headers):
+    """验证入库时正文与原文分别保存。"""
     raw_text = "- [x] 3、修复归档接口日志输出\n- 保留完整原文，不做摘要"
     response = _commit(
         client,
@@ -849,6 +890,7 @@ def test_commit_keeps_content_and_raw_text_separate(client, auth_headers):
 
 
 def test_parse_then_commit_roundtrip(client, auth_headers):
+    """验证解析到确认入库的完整往返流程。"""
     parsed = _upload(client, auth_headers, SAMPLE_MD.encode("utf-8"), "问题记录.md").json()
     entries = [
         {
@@ -876,6 +918,7 @@ MESSY_TEXT = """这周的会开完了，几个事记一下。
 
 
 def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
+    """验证规则解析不到内容时会尝试 AI 解析。"""
     from app.services.library.parsing import llm
 
     _enable_llm(client)
@@ -927,6 +970,7 @@ def test_ai_fallback_when_rules_find_nothing(client, auth_headers, monkeypatch):
 
 
 def test_llm_description_is_not_rewritten_by_rule_cleanup(client, auth_headers, monkeypatch):
+    """验证模型整理过的正文不会被规则二次改写。"""
     from app.services.library.parsing import llm
 
     description = "归档时间，改在和归档人一块写。字段显示在归档人姓名旁边，保存后同步更新时间。"
@@ -952,11 +996,13 @@ def test_llm_description_is_not_rewritten_by_rule_cleanup(client, auth_headers, 
 
 
 def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
+    """验证规则模式不会调用模型。"""
     from app.services.library.parsing import llm
 
     _enable_llm(client)
 
     def _explode(system, user):
+        """一旦被调用就断言规则模式误用了模型。"""
         raise AssertionError("mode=rule 时不应该调用大模型")
 
     monkeypatch.setattr(llm, "chat_json", _explode)
@@ -968,11 +1014,13 @@ def test_rule_mode_never_calls_the_model(client, auth_headers, monkeypatch):
 
 
 def test_auto_structured_markdown_uses_the_model_when_available(client, auth_headers, monkeypatch):
+    """验证自动模式在模型可用时优先语义解析 Markdown。"""
     from app.services.library.parsing import llm
 
     prompts: list[str] = []
 
     def fake_chat_json(system, user, **kwargs):
+        """伪造模型返回结构化 JSON 的响应。"""
         prompts.append(user)
         return {
             "entries": [

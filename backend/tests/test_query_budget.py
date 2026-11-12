@@ -20,9 +20,11 @@ from app.services.system import user as user_service
 
 @pytest.fixture
 def query_counter(engine):
+    """统计测试中执行的 SQL 语句。"""
     statements: list[str] = []
 
     def count_statement(*args, **kwargs) -> None:
+        """记录 SQLAlchemy 执行语句数量。"""
         statements.append(args[2])
 
     event.listen(engine, "before_cursor_execute", count_statement)
@@ -31,6 +33,7 @@ def query_counter(engine):
 
 
 def _seed_rows(db_session, admin_user, project) -> None:
+    """写入查询预算测试所需的数据。"""
     today = date.today()
     from app.db.base import utcnow
 
@@ -74,6 +77,7 @@ def _seed_rows(db_session, admin_user, project) -> None:
 
 
 def _count_queries(statements: list[str], db_session, action) -> int:
+    """执行操作并返回产生的查询数量。"""
     db_session.expire_all()
     statements.clear()
     action()
@@ -91,13 +95,16 @@ def test_main_list_endpoints_stay_within_query_budget(
     data_scope = resolve_data_scope(db_session, admin_user)
 
     def list_items() -> None:
+        """执行记录列表查询。"""
         rows, _ = item_service.list_items(db_session, item_service.ItemFilters(), data_scope=data_scope)
         [ItemBrief.model_validate(row) for row in rows]
 
     def list_projects() -> None:
+        """执行项目列表查询。"""
         project_service.list_project_summaries(db_session, data_scope=data_scope)
 
     def list_worklogs() -> None:
+        """执行报工列表查询。"""
         rows, _ = worklog_service.list_worklogs(
             db_session,
             worklog_service.WorklogFilters(),
@@ -106,10 +113,12 @@ def test_main_list_endpoints_stay_within_query_budget(
         [WorklogOut.model_validate(row) for row in rows]
 
     def list_documents() -> None:
+        """执行资料列表查询。"""
         rows, _ = document_service.list_documents(db_session, data_scope=data_scope)
         [LibraryDocumentBrief.model_validate(row) for row in rows]
 
     def list_users() -> None:
+        """执行用户列表查询。"""
         user_service.list_users(db_session, data_scope=data_scope)
 
     budgets = {

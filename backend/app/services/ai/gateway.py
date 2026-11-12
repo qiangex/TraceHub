@@ -83,6 +83,7 @@ class AiRequestError(Exception):
         upstream_request_id: str | None = None,
         retry_after_seconds: float | None = None,
     ):
+        """初始化 AiRequestError。"""
         super().__init__(message)
         self.message = message
         self.error_type = error_type
@@ -94,6 +95,7 @@ class AiRequestError(Exception):
 
 
 def _url(base_url: str, path: str) -> str:
+    """拼接服务地址与接口路径。"""
     return f"{base_url.rstrip('/')}/{path.lstrip('/')}"
 
 
@@ -108,6 +110,7 @@ def _sleep(seconds: float) -> None:
 
 
 def _provider_slot(candidate: "_ProviderCandidate") -> _ProviderSlot:
+    """取得同一模型的串行槽位。"""
     provider_key = candidate.provider_id if candidate.provider_id is not None else candidate.base_url
     key = f"{provider_key}:{candidate.model}"
     with _slots_guard:
@@ -129,6 +132,7 @@ def _wait_for_provider_turn(slot: _ProviderSlot, min_interval_seconds: float) ->
 
 
 def _retry_after_seconds(response: httpx.Response) -> float | None:
+    """从响应头解析重试等待秒数。"""
     raw = response.headers.get("retry-after")
     if not raw:
         return None
@@ -163,6 +167,7 @@ def effective_timeout(configured_seconds: float, total_timeout_seconds: float) -
 
 
 def _headers(api_key: str | None) -> dict[str, str]:
+    """构造上游请求头并隐藏空密钥。"""
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -226,6 +231,7 @@ def _chat_payload(
     temperature: float,
     max_tokens: int | None,
 ) -> dict[str, Any]:
+    """构造 OpenAI 兼容聊天请求体。"""
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
@@ -258,6 +264,7 @@ def _response_error(
     latency_ms: int,
     payload: object | None = None,
 ) -> AiRequestError:
+    """从上游响应中提取可读错误。"""
     detail = ""
     body_text = response.text
     try:
@@ -368,6 +375,7 @@ def list_provider_models(
 
 
 def _content_text(message: object) -> str | None:
+    """提取聊天响应中的文本内容。"""
     if not isinstance(message, dict):
         return None
     content = message.get("content")
@@ -546,6 +554,7 @@ def write_call_log(
 
 @dataclass(frozen=True)
 class _ProviderCandidate:
+    """一次网关调用可尝试的服务候选。"""
     provider_id: int | None
     name: str
     base_url: str
@@ -558,6 +567,7 @@ class _ProviderCandidate:
 
 
 def _candidate_from_provider(provider: AiProvider) -> _ProviderCandidate:
+    """把数据库服务配置转换为调用候选。"""
     api_key = decrypt_api_key(provider.api_key_encrypted) if provider.api_key_encrypted else None
     config_error = None
     if provider.api_key_encrypted and api_key is None:
@@ -576,6 +586,7 @@ def _candidate_from_provider(provider: AiProvider) -> _ProviderCandidate:
 
 
 def _role_provider(db: Session, role: str) -> AiProvider | None:
+    """读取默认或备用角色绑定的服务。"""
     return db.execute(
         select(AiProvider).where(
             AiProvider.role == role,

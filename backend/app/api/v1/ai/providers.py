@@ -30,6 +30,7 @@ def list_providers(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_access("sys_ai_models"))],
 ) -> list[AiProviderOut]:
+    """模型配置列表。"""
     return [AiProviderOut.model_validate(provider) for provider in ai_provider_service.list_providers(db)]
 
 
@@ -44,6 +45,7 @@ def create_provider(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_PROVIDER_ADD, "sys_ai_models"))],
 ) -> AiProviderOut:
+    """新增模型配置。"""
     return AiProviderOut.model_validate(ai_provider_service.create_provider(db, payload))
 
 
@@ -54,6 +56,7 @@ def update_provider(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_PROVIDER_EDIT, "sys_ai_models"))],
 ) -> AiProviderOut:
+    """更新模型配置。"""
     provider = ai_provider_service.get_provider(db, provider_id)
     return AiProviderOut.model_validate(ai_provider_service.update_provider(db, provider, payload))
 
@@ -68,6 +71,7 @@ def delete_provider(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_PROVIDER_REMOVE, "sys_ai_models"))],
 ) -> None:
+    """删除模型配置。"""
     ai_provider_service.delete_provider(db, ai_provider_service.get_provider(db, provider_id))
 
 
@@ -77,6 +81,7 @@ def refresh_provider_models(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_AI_PROVIDER_TEST, "sys_ai_models"))],
 ) -> AiProviderModelsOut:
+    """拉取模型列表。"""
     provider = ai_provider_service.get_provider(db, provider_id)
     models = ai_provider_service.refresh_provider_models(db, provider, user_id=actor.id)
     return AiProviderModelsOut(
@@ -93,6 +98,7 @@ def set_default_provider(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_PROVIDER_EDIT, "sys_ai_models"))],
 ) -> AiProviderOut:
+    """设为默认模型。"""
     provider = ai_provider_service.get_provider(db, provider_id)
     return AiProviderOut.model_validate(ai_provider_service.set_provider_role(db, provider, "default"))
 
@@ -103,5 +109,6 @@ def set_fallback_provider(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_PROVIDER_EDIT, "sys_ai_models"))],
 ) -> AiProviderOut:
+    """设为备用模型。"""
     provider = ai_provider_service.get_provider(db, provider_id)
     return AiProviderOut.model_validate(ai_provider_service.set_provider_role(db, provider, "fallback"))

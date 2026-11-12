@@ -102,6 +102,7 @@ def apply_filters(
     filters: WorklogFilters,
     data_scope: DataScope | None = None,
 ) -> Select:
+    """把报工筛选条件套到查询上。"""
     stmt = apply_worklog_scope(stmt, data_scope)
     if filters.user_id is not None:
         stmt = stmt.where(Worklog.user_id == filters.user_id)
@@ -123,6 +124,7 @@ def apply_filters(
 
 
 def _base_query(filters: WorklogFilters, data_scope: DataScope | None = None) -> Select:
+    """构造带关联加载的报工基础查询。"""
     stmt = select(Worklog).options(selectinload(Worklog.item))
     return apply_filters(stmt, filters, data_scope)
 
@@ -146,6 +148,7 @@ def list_worklogs(
     page_size: int = 20,
     data_scope: DataScope | None = None,
 ) -> tuple[list[Worklog], int]:
+    """分页查询报工明细。"""
     total = db.execute(
         apply_filters(select(func.count(Worklog.id)), filters, data_scope)
     ).scalar_one()
@@ -164,6 +167,7 @@ def fetch_all_worklogs(
     data_scope: DataScope | None = None,
     ids: list[int] | None = None,
 ) -> list[Worklog]:
+    """按筛选条件读取全部报工，供导出使用。"""
     stmt = apply_sort(_base_query(filters, data_scope), filters.sort)
     if ids is not None:
         unique_ids = list(dict.fromkeys(ids))
@@ -180,6 +184,7 @@ def count_all_worklogs(
     data_scope: DataScope | None = None,
     ids: list[int] | None = None,
 ) -> int:
+    """统计筛选条件下的报工数量。"""
     stmt = apply_filters(select(func.count(Worklog.id)), filters, data_scope)
     if ids is not None:
         unique_ids = list(dict.fromkeys(ids))
@@ -194,6 +199,7 @@ def get_worklog(
     worklog_id: int,
     data_scope: DataScope | None = None,
 ) -> Worklog:
+    """按 ID 读取报工。"""
     worklog = db.get(Worklog, worklog_id)
     if worklog is None or not can_access_worklog(worklog, data_scope):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="报工记录不存在")
@@ -206,6 +212,7 @@ def create_worklog(
     actor: User,
     data_scope: DataScope | None = None,
 ) -> Worklog:
+    """新增报工。"""
     item = item_service.get_item(db, payload.item_id, data_scope=data_scope) if payload.item_id else None
     title = (payload.title or (item.title if item else "") or payload.content or "").strip()
     content = (payload.content or title).strip()
@@ -268,6 +275,7 @@ def update_worklog(
     actor: User,
     data_scope: DataScope | None = None,
 ) -> Worklog:
+    """更新报工。"""
     data = payload.model_dump(exclude_unset=True)
     if "user_id" in data:
         _ensure_user_in_scope(db, data["user_id"], data_scope)
@@ -300,6 +308,7 @@ def update_worklog(
 
 
 def _get_project(db: Session, project_id: int | None, data_scope: DataScope | None) -> Project | None:
+    """读取并校验报工关联项目。"""
     if project_id is None:
         return None
     stmt = apply_project_scope(
@@ -322,6 +331,7 @@ def _resolve_worklog_dept_id(
     project: Project | None,
     reporting_user: User,
 ) -> int:
+    """按记录项目或显式部门确定报工归属。"""
     if data_scope is None or data_scope.unrestricted:
         dept_id = (
             preferred_dept_id
@@ -358,6 +368,7 @@ def _validate_dept_id(
     data_scope: DataScope | None,
     dept_id: int | None,
 ) -> int:
+    """校验报工部门存在且启用。"""
     if dept_id is None:
         if data_scope is None:
             resolved = actor.dept_id or _first_active_dept_id(db)
@@ -375,12 +386,14 @@ def _validate_dept_id(
 
 
 def _first_active_dept_id(db: Session) -> int | None:
+    """返回第一个启用部门编号。"""
     return db.execute(
         select(Dept.id).where(Dept.status == "0").order_by(Dept.id).limit(1)
     ).scalar_one_or_none()
 
 
 def delete_worklog(db: Session, worklog: Worklog) -> None:
+    """删除报工。"""
     db.delete(worklog)
     db.commit()
 
@@ -390,6 +403,7 @@ def batch_delete_worklogs(
     worklog_ids: list[int],
     data_scope: DataScope | None = None,
 ) -> tuple[int, list[int]]:
+    """批量删除报工。"""
     unique_ids = list(dict.fromkeys(worklog_ids))
     stmt = apply_worklog_scope(select(Worklog).where(Worklog.id.in_(unique_ids)), data_scope)
     found = list(db.execute(stmt).scalars())
@@ -401,6 +415,7 @@ def batch_delete_worklogs(
 
 
 def _round(value: object) -> float:
+    """把工时四舍五入到两位小数。"""
     return float(round(Decimal(str(value or 0)), 2))
 
 
@@ -706,6 +721,7 @@ def to_xlsx(worklogs: list[Worklog]) -> bytes:
 
 
 def xlsx_filename(prefix: str = "worklog") -> str:
+    """生成报工导出文件名。"""
     return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M')}.xlsx"
 
 

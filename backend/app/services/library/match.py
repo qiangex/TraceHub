@@ -31,6 +31,7 @@ HEADING_RE = re.compile(
 
 @dataclass
 class MatchCandidate:
+    """资料相似匹配候选。"""
     document: LibraryDocument
     version: LibraryVersion | None
     score: float
@@ -41,6 +42,7 @@ class MatchCandidate:
 
 
 def normalize_name(filename: str) -> str:
+    """把资料名归一化后用于相似度比较。"""
     stem = Path(filename or "").stem
     stem = VERSION_NOISE_RE.sub("", stem)
     return NON_TEXT_RE.sub("", stem).lower()
@@ -154,6 +156,7 @@ def _semantic_candidate_ids(
     project_id: int | None,
     data_scope: DataScope | None,
 ) -> set[int]:
+    """用向量检索召回相似资料候选。"""
     vector = library_embeddings.embed_query(text[:4000])
     if not vector:
         return set()
@@ -209,6 +212,7 @@ def content_similarity(left: str, right: str) -> float:
 
 
 def structure_similarity(left: str, right: str) -> float:
+    """计算两份资料的结构相似度。"""
     left_heads = _headings(left)
     right_heads = _headings(right)
     if not left_heads or not right_heads:
@@ -217,6 +221,7 @@ def structure_similarity(left: str, right: str) -> float:
 
 
 def _metadata_score(document: LibraryDocument, category: str) -> float:
+    """计算标题、项目等元数据相似分。"""
     score = 0.4
     if document.category == category:
         score += 0.6
@@ -224,10 +229,12 @@ def _metadata_score(document: LibraryDocument, category: str) -> float:
 
 
 def _headings(text: str) -> set[str]:
+    """提取文本标题用于比较。"""
     return {NON_TEXT_RE.sub("", item).lower() for item in HEADING_RE.findall(text[:100_000]) if item.strip()}
 
 
 def _shingles(text: str, size: int = 3) -> set[int]:
+    """生成用于内容相似度的字符片段。"""
     if len(text) < size:
         return {hash(text)}
     return {hash(text[index : index + size]) for index in range(0, len(text) - size + 1, 2)}

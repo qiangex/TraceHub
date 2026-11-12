@@ -28,6 +28,7 @@ def list_projects(
     *,
     include_archived: bool = False,
 ) -> list[Project]:
+    """列出数据范围内的项目。"""
     stmt = apply_project_scope(select(Project), data_scope)
     if not include_archived:
         stmt = stmt.where(Project.status == "active")
@@ -126,6 +127,7 @@ def get_project(
     *,
     require_active: bool = False,
 ) -> Project:
+    """按 ID 读取项目。"""
     stmt = apply_project_scope(select(Project).where(Project.id == project_id), data_scope)
     if require_active:
         stmt = stmt.where(Project.status == "active")
@@ -141,6 +143,7 @@ def create_project(
     actor: User,
     data_scope: DataScope | None = None,
 ) -> Project:
+    """创建项目。"""
     if db.execute(select(Project).where(Project.name == payload.name)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="项目名称已存在")
     owner_id = payload.owner_id or actor.id
@@ -164,6 +167,7 @@ def update_project(
     actor: User,
     data_scope: DataScope | None = None,
 ) -> Project:
+    """更新项目。"""
     data = payload.model_dump(exclude_unset=True)
     if name := data.get("name"):
         existing = db.execute(
@@ -194,6 +198,7 @@ def _resolve_dept_id(
     data_scope: DataScope | None,
     preferred_dept_id: int | None,
 ) -> int:
+    """校验并解析项目归属部门。"""
     if data_scope is None:
         dept_id = preferred_dept_id or actor.dept_id
         if dept_id is None:
@@ -220,6 +225,7 @@ def _ensure_owner_access(
     owner_id: int | None,
     data_scope: DataScope | None,
 ) -> None:
+    """校验负责人属于当前数据范围。"""
     if owner_id is None:
         return
     owner = db.get(User, owner_id)

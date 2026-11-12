@@ -36,6 +36,7 @@ def upload_item_attachment(
     actor: Annotated[User, Depends(require_menu_permission(PERM_ATTACHMENT_ADD, *ITEM_WRITE_MENUS))],
     file: Annotated[UploadFile, File(description="截图、文档等")],
 ):
+    """上传附件。"""
     item = item_service.get_item(
         db,
         item_id,
@@ -59,6 +60,7 @@ def download_item_attachment(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
 ) -> StreamingResponse:
+    """下载附件。"""
     attachment = db.get(Attachment, attachment_id)
     if attachment is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")
@@ -81,6 +83,7 @@ def delete_item_attachment(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ATTACHMENT_REMOVE, *ITEM_WRITE_MENUS))],
 ) -> Message:
+    """删除附件。"""
     attachment = db.get(Attachment, attachment_id)
     if attachment is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")

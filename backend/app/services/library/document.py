@@ -33,6 +33,7 @@ def list_documents(
     keyword: str | None = None,
     deleted: bool = False,
 ) -> tuple[list[LibraryDocument], int]:
+    """分页查询资料。"""
     stmt = apply_library_scope(select(LibraryDocument), data_scope)
     stmt = stmt.where(LibraryDocument.deleted_at.is_not(None) if deleted else LibraryDocument.deleted_at.is_(None))
     if project_id is not None:
@@ -110,6 +111,7 @@ def get_document(
     *,
     include_deleted: bool = False,
 ) -> LibraryDocument:
+    """按 ID 读取资料。"""
     stmt = apply_library_scope(
         select(LibraryDocument).where(LibraryDocument.id == document_id),
         data_scope,
@@ -135,6 +137,7 @@ def update_document(
     actor: User,
     data_scope: DataScope | None,
 ) -> LibraryDocument:
+    """更新资料信息。"""
     data = payload.model_dump(exclude_unset=True)
     if "project_id" in data and data["project_id"] is not None:
         project = project_service.get_project(
@@ -153,6 +156,7 @@ def update_document(
 
 
 def move_document_to_recycle(db: Session, document: LibraryDocument, actor: User) -> None:
+    """把资料移入回收站。"""
     document.status = "recycling"
     document.deleted_at = datetime.now(UTC).replace(tzinfo=None)
     add_event(db, document.id, "delete", "资料移入回收站", actor_id=actor.id)
@@ -160,6 +164,7 @@ def move_document_to_recycle(db: Session, document: LibraryDocument, actor: User
 
 
 def restore_document(db: Session, document: LibraryDocument, actor: User) -> LibraryDocument:
+    """从回收站恢复资料。"""
     document.status = "active"
     document.deleted_at = None
     add_event(db, document.id, "restore", "从回收站恢复资料", actor_id=actor.id)

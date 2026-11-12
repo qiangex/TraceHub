@@ -94,10 +94,12 @@ class LibraryImportTask(Base, TimestampMixin):
 
     @property
     def display_status(self) -> str:
+        """对外展示的处理状态。"""
         return IMPORT_TASK_STATUS_LABELS.get(self.status, self.status)
 
     @property
     def warning_count(self) -> int:
+        """告警数量。"""
         return len(self.warnings or [])
 
 

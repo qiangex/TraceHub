@@ -37,6 +37,7 @@ def list_roles(
     keyword: Annotated[str | None, Query(description="角色名称或标识关键词")] = None,
     role_status: Annotated[str | None, Query(alias="status", description="角色状态：0 正常，1 停用")] = None,
 ) -> list[RoleOut]:
+    """角色列表。"""
     return role_service.list_roles(db, keyword, role_status)
 
 
@@ -45,6 +46,7 @@ def list_role_options(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_access("sys_user"))],
 ) -> list[RoleBrief]:
+    """角色下拉选项。"""
     return role_service.list_role_options(db)
 
 
@@ -53,6 +55,7 @@ def list_role_menu_options(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_ASSIGN, "sys_role"))],
 ) -> list[MenuNode]:
+    """角色权限分配菜单树。"""
     return role_service.list_role_menu_options(db, actor)
 
 
@@ -62,6 +65,7 @@ def get_role_detail(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_access("sys_role"))],
 ) -> RoleDetail:
+    """角色详情。"""
     return role_service.get_role_detail(db, role_service.get_role(db, role_id))
 
 
@@ -71,6 +75,7 @@ def create_role(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_ADD, "sys_role"))],
 ) -> RoleDetail:
+    """新增角色。"""
     return role_service.get_role_detail(db, role_service.create_role(db, payload))
 
 
@@ -81,6 +86,7 @@ def update_role(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_EDIT, "sys_role"))],
 ) -> RoleDetail:
+    """更新角色。"""
     role = role_service.get_role(db, role_id)
     return role_service.get_role_detail(db, role_service.update_role(db, role, payload, actor))
 
@@ -92,6 +98,7 @@ def assign_role_permissions(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_ASSIGN, "sys_role"))],
 ) -> RoleDetail:
+    """分配角色权限。"""
     role = role_service.get_role(db, role_id)
     return role_service.assign_role_permissions(db, role, payload, actor)
 
@@ -102,6 +109,7 @@ def list_role_users(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_MEMBER, "sys_role"))],
 ) -> list[UserOut]:
+    """角色用户列表。"""
     role = role_service.get_role(db, role_id)
     return [
         UserOut.model_validate(user)
@@ -115,6 +123,7 @@ def list_role_user_options(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_MEMBER, "sys_role"))],
 ) -> list[UserOut]:
+    """角色候选用户。"""
     role_service.get_role(db, role_id)
     return [
         UserOut.model_validate(user)
@@ -129,6 +138,7 @@ def update_role_users(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_MEMBER, "sys_role"))],
 ) -> list[UserOut]:
+    """同步角色用户。"""
     role = role_service.get_role(db, role_id)
     users = role_service.set_role_users(db, role, payload.user_ids, actor)
     return [UserOut.model_validate(user) for user in users]
@@ -140,4 +150,5 @@ def delete_role(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_ROLE_REMOVE, "sys_role"))],
 ) -> None:
+    """删除角色。"""
     role_service.delete_role(db, role_service.get_role(db, role_id), actor)

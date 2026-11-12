@@ -7,6 +7,7 @@ from app.db.base import Base, TimestampMixin
 
 
 class Tag(Base, TimestampMixin):
+    """跨项目复用的记录标签。"""
     __tablename__ = "ledger_tags"
 
     id: Mapped[int] = mapped_column(primary_key=True)

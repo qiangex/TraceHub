@@ -16,6 +16,7 @@ from app.services.ai.setting import AiRuntimeSettings
 
 
 def _create_provider(client, headers, name: str = "本地 Ollama", **overrides):
+    """创建测试用模型服务并返回响应。"""
     payload = {
         "name": name,
         "provider_type": "local",
@@ -33,6 +34,7 @@ def _create_provider(client, headers, name: str = "本地 Ollama", **overrides):
 
 
 def _set_ai_settings(db_session, **overrides) -> None:
+    """更新 AI 全局设置。"""
     row = db_session.get(AiSetting, 1)
     if row is None:
         row = AiSetting(
@@ -48,6 +50,7 @@ def _set_ai_settings(db_session, **overrides) -> None:
 
 
 def test_provider_crud_masks_key_and_keeps_it_on_blank_update(client, auth_headers, db_session):
+    """验证模型服务增删改查、密钥脱敏和空值更新保留原密钥。"""
     created = _create_provider(client, auth_headers)
     assert created["has_api_key"] is True
     assert created["api_key_masked"] == "••••••••1234"
@@ -81,6 +84,7 @@ def test_provider_crud_masks_key_and_keeps_it_on_blank_update(client, auth_heade
 
 
 def test_provider_base_url_rejects_ssrf_and_credentials(client, auth_headers):
+    """验证服务地址会拒绝 SSRF 目标和内嵌凭据。"""
     for base_url in ("http://127.0.0.1:11434/v1", "http://192.168.1.10:11434/v1"):
         response = client.post(
             "/api/v1/ai/providers",
@@ -110,6 +114,7 @@ def test_provider_base_url_rejects_ssrf_and_credentials(client, auth_headers):
 
 
 def test_local_provider_requires_allowlisted_host(client, auth_headers):
+    """验证本地模型服务只允许白名单主机。"""
     response = client.post(
         "/api/v1/ai/providers",
         json={
@@ -125,36 +130,46 @@ def test_local_provider_requires_allowlisted_host(client, auth_headers):
 
 
 def test_model_requests_use_the_pinned_ip_with_original_host_and_sni(monkeypatch):
+    """验证模型请求使用固定 IP，同时保留原始 Host 和 SNI。"""
     calls = []
 
     class FakeResponse:
+        """模拟 httpx 响应的最小接口。"""
         status_code = 200
         headers = {}
         is_error = False
         reason_phrase = "OK"
 
         def __init__(self, payload: dict):
+            """保存响应体并生成文本表示。"""
             self._payload = payload
             self.text = str(payload)
 
         def json(self):
+            """返回预设 JSON 数据。"""
             return self._payload
 
     class FakeClient:
+        """模拟 httpx 客户端并按请求返回预设响应。"""
         def __init__(self, *args, **kwargs):
+            """接受 httpx 客户端参数但不建立真实连接。"""
             pass
 
         def __enter__(self):
+            """返回客户端自身以支持 with 语句。"""
             return self
 
         def __exit__(self, *args):
+            """退出 with 语句时不吞异常。"""
             return False
 
         def get(self, url, **kwargs):
+            """返回预设的 GET 响应。"""
             calls.append(("GET", url, kwargs))
             return FakeResponse({"data": [{"id": "pinned-model"}]})
 
         def post(self, url, **kwargs):
+            """返回预设的 POST 响应。"""
             calls.append(("POST", url, kwargs))
             return FakeResponse(
                 {
@@ -165,6 +180,7 @@ def test_model_requests_use_the_pinned_ip_with_original_host_and_sni(monkeypatch
             )
 
     def fake_getaddrinfo(host, port, *args, **kwargs):
+        """返回可控的 DNS 解析结果。"""
         assert host == "api.example.com"
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
 
@@ -199,6 +215,7 @@ def test_model_requests_use_the_pinned_ip_with_original_host_and_sni(monkeypatch
 
 
 def test_provider_base_url_change_requires_new_api_key(client, auth_headers):
+    """验证修改服务地址时必须重新填写密钥。"""
     created = _create_provider(client, auth_headers)
     response = client.patch(
         f"/api/v1/ai/providers/{created['id']}",
@@ -221,6 +238,7 @@ def test_provider_base_url_change_requires_new_api_key(client, auth_headers):
 
 
 def test_only_one_default_and_one_fallback(client, auth_headers):
+    """验证默认模型和备用模型各只能有一个。"""
     first = _create_provider(client, auth_headers, "配置 A")
     second = _create_provider(client, auth_headers, "配置 B")
 
@@ -240,6 +258,7 @@ def test_only_one_default_and_one_fallback(client, auth_headers):
 
 
 def test_role_model_cannot_be_disabled_or_cleared(client, auth_headers, db_session):
+    """验证承担角色的模型不能被停用或清空。"""
     provider = _create_provider(client, auth_headers)
     assert client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers).status_code == 200
 
@@ -266,6 +285,7 @@ def test_role_model_cannot_be_disabled_or_cleared(client, auth_headers, db_sessi
 
 
 def test_provider_models_are_cached_and_audited(client, auth_headers, monkeypatch, db_session):
+    """验证模型列表会缓存并写入审计日志。"""
     created = _create_provider(client, auth_headers)
     _set_ai_settings(db_session, log_capture_bodies=True)
     monkeypatch.setattr(
@@ -299,6 +319,7 @@ def test_provider_models_are_cached_and_audited(client, auth_headers, monkeypatc
 
 
 def test_provider_test_endpoints_and_fields_are_removed(client, auth_headers):
+    """验证旧的测试接口和相关字段已经移除。"""
     created = _create_provider(client, auth_headers)
 
     for endpoint in ("test-connection", "test-chat"):
@@ -321,6 +342,7 @@ def test_default_failure_falls_back_and_records_tokens(
     monkeypatch,
     db_session,
 ):
+    """验证默认模型失败后会切换备用并记录 token。"""
     primary = _create_provider(client, auth_headers, "主模型")
     fallback = _create_provider(
         client,
@@ -345,6 +367,7 @@ def test_default_failure_falls_back_and_records_tokens(
         max_tokens=None,
         provider_type="local",
     ):
+        """记录网关调用并返回预设结果。"""
         calls.append((model, max_tokens))
         if model == "qwen2.5:7b":
             raise gateway.AiRequestError("HTTP 429: rate limited", error_type="rate_limit", latency_ms=120)
@@ -390,6 +413,7 @@ def test_success_log_keeps_requested_and_upstream_models(
     monkeypatch,
     db_session,
 ):
+    """验证成功日志同时保留请求模型和上游模型。"""
     provider = _create_provider(client, auth_headers, current_model="requested-model")
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
 
@@ -435,6 +459,7 @@ def test_call_log_detail_keeps_request_and_response_bodies(
     monkeypatch,
     db_session,
 ):
+    """验证调用详情保留请求体和响应体。"""
     provider = _create_provider(client, auth_headers)
     _set_ai_settings(db_session, log_capture_bodies=True)
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
@@ -502,11 +527,13 @@ def test_failed_call_detail_keeps_upstream_error_body(
     monkeypatch,
     db_session,
 ):
+    """验证失败调用详情保留上游错误响应。"""
     provider = _create_provider(client, auth_headers)
     _set_ai_settings(db_session, log_capture_bodies=True)
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
 
     def fail_chat(*args, **kwargs):
+        """模拟模型调用失败。"""
         raise gateway.AiRequestError(
             "HTTP 429: rate limited",
             error_type="rate_limit",
@@ -544,6 +571,7 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
     monkeypatch,
     db_session,
 ):
+    """验证请求响应体捕获有上限且可以关闭。"""
     provider = _create_provider(client, auth_headers)
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
     _set_ai_settings(db_session, log_body_max_chars=80)
@@ -586,11 +614,13 @@ def test_call_log_body_capture_is_bounded_and_can_be_disabled(
 
 
 def test_gateway_without_database_provider_returns_none(db_session):
+    """验证数据库没有可用服务时网关返回空。"""
     assert chat_service.is_llm_available(db_session) is False
     assert chat_service.chat([{"role": "user", "content": "hi"}], db=db_session) is None
 
 
 def test_ai_settings_defaults_and_update(client, auth_headers, db_session):
+    """验证 AI 设置的默认值和更新行为。"""
     defaults = client.get("/api/v1/ai/settings", headers=auth_headers)
     assert defaults.status_code == 200, defaults.text
     assert defaults.json() == {
@@ -624,6 +654,7 @@ def test_ai_settings_defaults_and_update(client, auth_headers, db_session):
 
 
 def test_call_log_summary_and_options(client, auth_headers):
+    """验证调用日志概览和筛选选项。"""
     provider = _create_provider(client, auth_headers)
     client.post(f"/api/v1/ai/providers/{provider['id']}/default", headers=auth_headers)
 
@@ -641,6 +672,7 @@ def test_call_log_summary_and_options(client, auth_headers):
 
 
 def test_non_admin_cannot_manage_providers(client, auth_headers, db_session):
+    """验证非管理员不能管理模型服务。"""
     from app.core.security import hash_password
     from app.models import Menu, Role, User
 
@@ -674,6 +706,7 @@ def test_non_admin_cannot_manage_providers(client, auth_headers, db_session):
 
 
 def test_attempt_timeout_bounds_each_try_by_remaining_budget():
+    """验证单次尝试超时受剩余总预算限制。"""
     assert gateway.attempt_timeout(60, 5) == 5
     assert gateway.attempt_timeout(3, 5) == 3
     # 剩余预算不足 1 秒时不再发起连接
@@ -681,6 +714,7 @@ def test_attempt_timeout_bounds_each_try_by_remaining_budget():
 
 
 def test_upstream_cost_is_optional_and_keeps_reported_currency():
+    """验证上游费用可选且保留上游上报的币种。"""
     assert gateway._usage_cost({"prompt_tokens": 10}) == (None, None)
     assert gateway._usage_cost({"cost": "0.00123456", "currency": "CNY"}) == (
         Decimal("0.00123456"),
@@ -689,16 +723,19 @@ def test_upstream_cost_is_optional_and_keeps_reported_currency():
 
 
 def test_effective_timeout_never_exceeds_total_budget():
+    """验证有效超时不会超过总预算。"""
     assert gateway.effective_timeout(60, 10.0) == 10.0
     assert gateway.effective_timeout(4, 10.0) == 4.0
 
 
 def test_provider_single_calls_use_total_budget(client, auth_headers, monkeypatch, db_session):
+    """验证单服务调用同样使用总预算。"""
     created = _create_provider(client, auth_headers, timeout_seconds=300)
     _set_ai_settings(db_session, total_timeout_seconds=10.0)
     captured: dict[str, float] = {}
 
     def fake_list(base_url, api_key, timeout, provider_type="local"):
+        """返回预设的模型列表。"""
         captured["timeout"] = timeout
         return gateway.ModelListResult(models=["qwen2.5:7b"], latency_ms=1, request_url=f"{base_url}/models")
 
@@ -715,6 +752,7 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
     monkeypatch,
     db_session,
 ):
+    """验证预算耗尽后停止继续降级尝试。"""
     primary = _create_provider(client, auth_headers, "主模型")
     fallback = _create_provider(client, auth_headers, "备用模型", current_model="fallback-model")
     client.post(f"/api/v1/ai/providers/{primary['id']}/default", headers=auth_headers)
@@ -734,6 +772,7 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
         max_tokens=None,
         provider_type="local",
     ):
+        """记录网关调用并返回预设结果。"""
         attempted.append((model, timeout_seconds))
         raise gateway.AiRequestError("模型调用超时", error_type="timeout", latency_ms=5000)
 
@@ -759,6 +798,7 @@ def test_gateway_stops_falling_back_once_budget_is_spent(
 
 
 def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
+    """验证同一模型的并发调用会被串行化。"""
     provider = SimpleNamespace(
         id=None,
         name="串行模型",
@@ -790,6 +830,7 @@ def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
         max_tokens=None,
         provider_type="local",
     ):
+        """记录网关调用并返回预设结果。"""
         nonlocal active, max_active
         with guard:
             active += 1
@@ -817,6 +858,7 @@ def test_gateway_serializes_calls_for_the_same_model(monkeypatch):
 
 
 def test_gateway_retries_rate_limit_and_honors_output_budget(monkeypatch):
+    """验证网关会重试限流并遵守输出 token 预算。"""
     provider = SimpleNamespace(
         id=None,
         name="重试模型",
@@ -847,6 +889,7 @@ def test_gateway_retries_rate_limit_and_honors_output_budget(monkeypatch):
         max_tokens=None,
         provider_type="local",
     ):
+        """记录网关调用并返回预设结果。"""
         calls.append(max_tokens)
         if len(calls) == 1:
             raise gateway.AiRequestError(

@@ -35,6 +35,7 @@ R_ID = f"{{{R_NS}}}id"
 
 @dataclass(frozen=True)
 class DocxLine:
+    """Word 文档中的一行文本。"""
     text: str
     images: list[ExtractedImage]
 
@@ -128,6 +129,7 @@ def xlsx_images_by_row(source: bytes) -> dict[int, list[ExtractedImage]]:
 
 
 def _paragraph_text(paragraph: ElementTree.Element) -> str:
+    """提取 Word 段落文本。"""
     parts: list[str] = []
     for node in paragraph.iter():
         if node.tag == W_T and node.text:
@@ -144,6 +146,7 @@ def _table_lines(
     relationships: dict[str, tuple[str, bool]],
     archive: zipfile.ZipFile,
 ) -> list[DocxLine]:
+    """把 Word 表格转换为文本行。"""
     lines: list[DocxLine] = []
     for row in table.findall(W_TR):
         cells: list[str] = []
@@ -164,6 +167,7 @@ def _element_images(
     archive: zipfile.ZipFile,
     base_dir: str,
 ) -> list[ExtractedImage]:
+    """提取 XML 元素关联的内嵌图片。"""
     images: list[ExtractedImage] = []
     seen: set[str] = set()
     for node in element.iter():
@@ -201,6 +205,7 @@ def _element_images(
 
 
 def _relationships(archive: zipfile.ZipFile, part_path: str) -> dict[str, tuple[str, bool]]:
+    """读取 OOXML 关系文件。"""
     rels_path = _rels_path(part_path)
     if rels_path not in archive.namelist():
         return {}
@@ -216,6 +221,7 @@ def _relationships(archive: zipfile.ZipFile, part_path: str) -> dict[str, tuple[
 
 
 def _first_sheet_path(archive: zipfile.ZipFile) -> str | None:
+    """找到工作簿首个工作表路径。"""
     workbook_path = "xl/workbook.xml"
     if workbook_path not in archive.namelist():
         return None
@@ -230,6 +236,7 @@ def _first_sheet_path(archive: zipfile.ZipFile) -> str | None:
 
 
 def _resolve_part(base_dir: str, target: str) -> str | None:
+    """解析 OOXML 包内的相对部件路径。"""
     clean = target.replace("\\", "/")
     path = (
         posixpath.normpath(clean.lstrip("/"))
@@ -240,14 +247,17 @@ def _resolve_part(base_dir: str, target: str) -> str | None:
 
 
 def _part_dir(part_path: str) -> str:
+    """返回 OOXML 部件所在目录。"""
     return posixpath.dirname(part_path)
 
 
 def _rels_path(part_path: str) -> str:
+    """返回 OOXML 部件的关系文件路径。"""
     return posixpath.join(_part_dir(part_path), "_rels", f"{posixpath.basename(part_path)}.rels")
 
 
 def _bytes_io(source: bytes):
+    """把字节包装为可定位文件对象。"""
     from io import BytesIO
 
     return BytesIO(source)

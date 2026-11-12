@@ -15,6 +15,7 @@ def add_event(
     version_id: int | None = None,
     meta: dict | None = None,
 ) -> None:
+    """追加资料处理事件。"""
     db.add(
         LibraryEvent(
             document_id=document_id,

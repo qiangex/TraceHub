@@ -7,6 +7,7 @@ from app.schemas.library.document import LibraryDocumentHit
 
 
 class AiAskRequest(BaseModel):
+    """AI 问答请求。"""
     question: str = Field(min_length=1, max_length=500, description="用一句话提问")
     limit: int = Field(default=10, ge=1, le=50, description="最多返回多少条支撑记录")
     use_llm: bool = Field(default=True, description="是否允许调用大模型润色回答")

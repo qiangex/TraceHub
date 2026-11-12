@@ -11,6 +11,7 @@ API = "/api/v1/ledger/worklogs"
 
 
 def _create_item(client, headers, **overrides) -> dict:
+    """创建报工测试用记录。"""
     payload = {"title": "示例需求", "type": "requirement", **overrides}
     response = client.post("/api/v1/ledger/items", json=payload, headers=headers)
     assert response.status_code == 201, response.text
@@ -18,6 +19,7 @@ def _create_item(client, headers, **overrides) -> dict:
 
 
 def _add_worklog(client, headers, item_id: int, days: float, work_date: str, **overrides):
+    """创建测试报工。"""
     payload = {"item_id": item_id, "work_date": work_date, "days": days, **overrides}
     response = client.post(API, json=payload, headers=headers)
     assert response.status_code == 201, response.text
@@ -25,6 +27,7 @@ def _add_worklog(client, headers, item_id: int, days: float, work_date: str, **o
 
 
 def test_create_and_list_worklog(client, auth_headers):
+    """验证创建报工后可以在列表中查到。"""
     item = _create_item(client, auth_headers, estimated_days=3)
     created = _add_worklog(client, auth_headers, item["id"], 1.5, "2026-04-10", note="联调")
 
@@ -42,6 +45,7 @@ def test_create_and_list_worklog(client, auth_headers):
 
 
 def test_worklog_filters_by_month_and_item(client, auth_headers):
+    """验证报工可以按月份和记录筛选。"""
     item = _create_item(client, auth_headers)
     _add_worklog(client, auth_headers, item["id"], 2, "2026-03-31")
     _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-01")
@@ -55,6 +59,7 @@ def test_worklog_filters_by_month_and_item(client, auth_headers):
 
 
 def test_worklog_filters_by_item_link_status(client, auth_headers):
+    """验证报工可以按是否关联记录筛选。"""
     item = _create_item(client, auth_headers)
     linked = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-01")
     standalone = client.post(
@@ -74,6 +79,7 @@ def test_worklog_filters_by_item_link_status(client, auth_headers):
 
 
 def test_worklog_list_supports_table_sorting(client, auth_headers):
+    """验证报工列表支持表格排序。"""
     item = _create_item(client, auth_headers)
     _add_worklog(client, auth_headers, item["id"], 2, "2026-04-01")
     _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-03")
@@ -97,6 +103,7 @@ def test_worklog_list_supports_table_sorting(client, auth_headers):
 
 
 def test_standalone_worklog_without_item(client, auth_headers, project):
+    """验证不关联记录的独立报工可以创建。"""
     response = client.post(
         API,
         json={
@@ -130,6 +137,7 @@ def test_standalone_worklog_without_item(client, auth_headers, project):
 
 
 def test_worklog_requires_content_or_item(client, auth_headers):
+    """验证报工必须填写内容或关联记录。"""
     response = client.post(
         API,
         json={"work_date": "2026-04-11", "days": 1},
@@ -139,6 +147,7 @@ def test_worklog_requires_content_or_item(client, auth_headers):
 
 
 def test_worklog_must_use_half_day_precision(client, auth_headers):
+    """验证报工工时必须使用半天精度。"""
     item = _create_item(client, auth_headers)
     response = client.post(
         API,
@@ -153,6 +162,7 @@ def test_worklog_must_use_half_day_precision(client, auth_headers):
 
 
 def test_linked_worklog_project_must_match_item(client, auth_headers, project):
+    """验证关联报工的项目必须与记录一致。"""
     item = _create_item(client, auth_headers, project_id=project.id)
     other = client.post(
         "/api/v1/ledger/projects",
@@ -185,6 +195,7 @@ def test_linked_worklog_project_must_match_item(client, auth_headers, project):
 
 
 def test_summary_groups_by_month_user_and_project(client, auth_headers, db_session, admin_user, project):
+    """验证报工汇总按月份、人员和项目分组。"""
     other = User(
         username="lisi",
         display_name="李四",
@@ -216,6 +227,7 @@ def test_summary_groups_by_month_user_and_project(client, auth_headers, db_sessi
 
 
 def test_report_and_excel_export(client, auth_headers):
+    """验证报工报表和 Excel 导出。"""
     item = _create_item(client, auth_headers, title="回收站加清空按钮")
     _add_worklog(client, auth_headers, item["id"], 2, "2026-04-02")
 
@@ -256,6 +268,7 @@ def test_worklog_export_escapes_formulas_and_reports_truncation(
     auth_headers,
     monkeypatch,
 ):
+    """验证报工导出会转义公式并提示截断。"""
     created = client.post(
         API,
         json={
@@ -283,6 +296,7 @@ def test_worklog_export_escapes_formulas_and_reports_truncation(
 
 
 def test_worklog_title_is_separate_from_content(client, auth_headers):
+    """验证报工标题与内容分别保存。"""
     created = client.post(
         API,
         json={
@@ -303,6 +317,7 @@ def test_worklog_title_is_separate_from_content(client, auth_headers):
 
 
 def test_item_detail_exposes_estimate_and_actual(client, auth_headers):
+    """验证记录详情同时返回估点和实际工时。"""
     item = _create_item(client, auth_headers, estimated_days=3)
     _add_worklog(client, auth_headers, item["id"], 3.5, "2026-04-08")
 
@@ -313,6 +328,7 @@ def test_item_detail_exposes_estimate_and_actual(client, auth_headers):
 
 
 def test_update_and_delete_worklog(client, auth_headers):
+    """验证报工可以修改和删除。"""
     item = _create_item(client, auth_headers)
     worklog = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-09")
 
@@ -326,6 +342,7 @@ def test_update_and_delete_worklog(client, auth_headers):
 
 
 def test_batch_delete_worklogs(client, auth_headers):
+    """验证报工支持批量删除。"""
     item = _create_item(client, auth_headers)
     first = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-09")
     second = _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-10")
@@ -345,6 +362,7 @@ def test_batch_delete_worklogs(client, auth_headers):
 
 
 def test_report_can_limit_to_selected_worklogs(client, auth_headers):
+    """验证报工报表可以只统计选中的报工。"""
     item = _create_item(client, auth_headers)
     first = _add_worklog(client, auth_headers, item["id"], 1, "2026-04-09")
     second = _add_worklog(client, auth_headers, item["id"], 0.5, "2026-04-10")
@@ -369,6 +387,7 @@ def test_report_can_limit_to_selected_worklogs(client, auth_headers):
 
 
 def test_worklog_rejects_unknown_item_and_bad_month(client, auth_headers):
+    """验证报工会拒绝未知记录和非法月份。"""
     missing = client.post(API, json={"item_id": 9999, "work_date": "2026-04-01", "days": 1}, headers=auth_headers)
     assert missing.status_code == 404
 

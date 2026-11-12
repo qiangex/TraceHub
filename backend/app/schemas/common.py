@@ -15,10 +15,12 @@ class Page[T](BaseModel):
 
     @property
     def pages(self) -> int:
+        """总页数。"""
         if self.page_size <= 0:
             return 0
         return (self.total + self.page_size - 1) // self.page_size
 
 
 class Message(BaseModel):
+    """通用消息。"""
     detail: str

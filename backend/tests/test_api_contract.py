@@ -11,10 +11,12 @@ FRONTEND_API_DIR = Path(__file__).resolve().parents[2] / "frontend" / "src" / "s
 
 
 def _normalize(path: str) -> str:
+    """规范化路由路径以便前后端比较。"""
     return re.sub(r"\$\{[^}]+\}|\{[^}]+\}", "{p}", path)
 
 
 def _frontend_calls() -> set[tuple[str, str]]:
+    """从前端 service 中提取请求路径。"""
     calls: set[tuple[str, str]] = set()
     for file in sorted(FRONTEND_API_DIR.glob("*.ts")):
         current_url: str | None = None
@@ -41,6 +43,7 @@ def _frontend_calls() -> set[tuple[str, str]]:
 
 
 def _backend_routes() -> set[tuple[str, str]]:
+    """提取后端业务路由。"""
     routes: set[tuple[str, str]] = set()
     for path, operations in app.openapi()["paths"].items():
         for method in operations:
@@ -49,6 +52,7 @@ def _backend_routes() -> set[tuple[str, str]]:
 
 
 def test_frontend_service_paths_exist_in_backend() -> None:
+    """验证前端使用的业务接口都存在于后端。"""
     if not FRONTEND_API_DIR.is_dir():
         pytest.skip("前端源码不在当前测试上下文中")
 
@@ -57,6 +61,7 @@ def test_frontend_service_paths_exist_in_backend() -> None:
 
 
 def test_backend_has_no_unused_business_routes() -> None:
+    """验证后端没有未被前端调用的业务路由。"""
     if not FRONTEND_API_DIR.is_dir():
         pytest.skip("前端源码不在当前测试上下文中")
 

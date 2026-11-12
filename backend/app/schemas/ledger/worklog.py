@@ -13,6 +13,7 @@ from app.schemas.system.user import UserBrief
 
 
 class WorklogCreate(BaseModel):
+    """报工创建入参。"""
     item_id: int | None = Field(default=None, description="关联记录 ID，可不传")
     title: str | None = Field(default=None, max_length=255, description="工时标题；不传时用关联记录标题")
     content: str | None = Field(default=None, max_length=255, description="工作内容明细；不传时与标题相同")
@@ -35,6 +36,7 @@ class WorklogCreate(BaseModel):
 
 
 class WorklogUpdate(BaseModel):
+    """报工更新入参。"""
     title: str | None = Field(default=None, max_length=255)
     content: str | None = Field(default=None, max_length=255)
     project_id: int | None = None
@@ -47,15 +49,18 @@ class WorklogUpdate(BaseModel):
 
 
 class WorklogBatchDeleteRequest(BaseModel):
+    """报工批量删除请求。"""
     ids: list[int] = Field(min_length=1, max_length=200, description="要删除的报工 ID")
 
 
 class WorklogBatchDeleteResult(BaseModel):
+    """报工批量删除结果。"""
     deleted: int = Field(description="实际删除的报工数")
     missing: list[int] = Field(default_factory=list, description="不存在或无权访问的报工 ID")
 
 
 class WorklogOut(BaseModel):
+    """报工出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -87,6 +92,7 @@ class WorklogSummaryRow(BaseModel):
 
 
 class WorklogSummaryOut(BaseModel):
+    """报工汇总出参。"""
     total_days: float
     total_count: int
     item_count: int
@@ -109,12 +115,14 @@ class WorklogReportEntry(BaseModel):
 
 
 class WorklogReportGroup(BaseModel):
+    """报工上报分组。"""
     user: UserBrief | None = None
     days: float
     entries: list[WorklogReportEntry] = Field(default_factory=list)
 
 
 class WorklogReportOut(BaseModel):
+    """报工上报清单。"""
     start: date | None = None
     end: date | None = None
     total_days: float

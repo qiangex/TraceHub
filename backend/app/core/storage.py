@@ -37,35 +37,57 @@ class StoredObject:
 class Storage(Protocol):
     """业务层依赖的最小对象存储接口。"""
 
-    def write_bytes(self, key: str, content: bytes) -> None: ...
+    def write_bytes(self, key: str, content: bytes) -> None:
+        """写入一个字节对象。"""
+        ...
 
-    def write_chunks(self, key: str, chunks: Iterable[bytes]) -> int: ...
+    def write_chunks(self, key: str, chunks: Iterable[bytes]) -> int:
+        """按块写入文件流。"""
+        ...
 
-    def read_bytes(self, key: str) -> bytes: ...
+    def read_bytes(self, key: str) -> bytes:
+        """读取一个字节对象。"""
+        ...
 
-    def exists(self, key: str) -> bool: ...
+    def exists(self, key: str) -> bool:
+        """判断对象是否存在。"""
+        ...
 
-    def delete(self, key: str) -> None: ...
+    def delete(self, key: str) -> None:
+        """删除单个对象。"""
+        ...
 
-    def delete_prefix(self, prefix: str) -> None: ...
+    def delete_prefix(self, prefix: str) -> None:
+        """删除指定前缀下的全部对象。"""
+        ...
 
-    def move(self, source_key: str, target_key: str) -> None: ...
+    def move(self, source_key: str, target_key: str) -> None:
+        """移动对象。"""
+        ...
 
-    def copy(self, source_key: str, target_key: str) -> None: ...
+    def copy(self, source_key: str, target_key: str) -> None:
+        """复制对象。"""
+        ...
 
-    def iter_bytes(self, key: str, chunk_size: int = 1024 * 1024) -> Iterator[bytes]: ...
+    def iter_bytes(self, key: str, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
+        """按块读取对象内容。"""
+        ...
 
-    def iter_objects(self, prefix: str) -> Iterator[StoredObject]: ...
+    def iter_objects(self, prefix: str) -> Iterator[StoredObject]:
+        """遍历指定前缀下的对象。"""
+        ...
 
 
 class LocalStorage:
     """开发环境使用的本地文件后端。"""
 
     def __init__(self, root: Path):
+        """初始化 LocalStorage。"""
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
     def write_bytes(self, key: str, content: bytes) -> None:
+        """写入一个字节对象。"""
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
@@ -76,6 +98,7 @@ class LocalStorage:
             temporary.unlink(missing_ok=True)
 
     def write_chunks(self, key: str, chunks: Iterable[bytes]) -> int:
+        """按块写入文件流。"""
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
@@ -93,15 +116,19 @@ class LocalStorage:
             temporary.unlink(missing_ok=True)
 
     def read_bytes(self, key: str) -> bytes:
+        """读取一个字节对象。"""
         return self._path(key).read_bytes()
 
     def exists(self, key: str) -> bool:
+        """判断对象是否存在。"""
         return self._path(key).is_file()
 
     def delete(self, key: str) -> None:
+        """删除单个对象。"""
         self._path(key).unlink(missing_ok=True)
 
     def delete_prefix(self, prefix: str) -> None:
+        """删除指定前缀下的全部对象。"""
         target = self._path(prefix)
         if target.is_dir():
             shutil.rmtree(target)
@@ -109,19 +136,23 @@ class LocalStorage:
             target.unlink(missing_ok=True)
 
     def move(self, source_key: str, target_key: str) -> None:
+        """移动对象。"""
         source, target = self._move_pair(source_key, target_key)
         shutil.move(str(source), target)
 
     def copy(self, source_key: str, target_key: str) -> None:
+        """复制对象。"""
         source, target = self._move_pair(source_key, target_key)
         shutil.copy2(source, target)
 
     def iter_bytes(self, key: str, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
+        """按块读取对象内容。"""
         with self._path(key).open("rb") as file:
             while chunk := file.read(chunk_size):
                 yield chunk
 
     def iter_objects(self, prefix: str) -> Iterator[StoredObject]:
+        """遍历指定前缀下的对象。"""
         target = self.root if not prefix else self._path(prefix)
         if not target.is_dir():
             return
@@ -136,6 +167,7 @@ class LocalStorage:
             )
 
     def _path(self, key: str) -> Path:
+        """把相对对象键安全解析到存储根目录。"""
         relative = checked_key(key)
         target = (self.root / relative).resolve()
         if target != self.root and self.root not in target.parents:
@@ -143,6 +175,7 @@ class LocalStorage:
         return target
 
     def _move_pair(self, source_key: str, target_key: str) -> tuple[Path, Path]:
+        """解析移动或复制的源目标路径并创建目标目录。"""
         source = self._path(source_key)
         target = self._path(target_key)
         if target.exists():
@@ -183,27 +216,33 @@ def shard_for(identifier: int) -> str:
 
 
 def attachment_key(item_id: int, suffix: str) -> str:
+    """生成附件对象键。"""
     suffix = normalized_suffix(suffix)
     return f"{ATTACHMENTS_ROOT}/{shard_for(item_id)}/{item_id}/{uuid.uuid4().hex}{suffix}"
 
 
 def attachment_prefix(item_id: int) -> str:
+    """返回附件对象键前缀。"""
     return f"{ATTACHMENTS_ROOT}/{shard_for(item_id)}/{item_id}"
 
 
 def document_prefix(document_id: int) -> str:
+    """返回资料对象键前缀。"""
     return f"{DOCUMENTS_ROOT}/{shard_for(document_id)}/{document_id}"
 
 
 def document_version_prefix(document_id: int, version_no: int) -> str:
+    """返回资料版本对象键前缀。"""
     return f"{document_prefix(document_id)}/v{version_no}"
 
 
 def document_original_key(document_id: int, version_no: int, suffix: str) -> str:
+    """生成资料原文件对象键。"""
     return f"{document_version_prefix(document_id, version_no)}/original{normalized_suffix(suffix)}"
 
 
 def document_derived_key(document_id: int, version_no: int, filename: str) -> str:
+    """生成资料派生文件对象键。"""
     return f"{document_version_prefix(document_id, version_no)}/derived/{filename}"
 
 
@@ -213,6 +252,7 @@ def staging_upload_prefix(
     upload_token: str | None = None,
     created_at: datetime | None = None,
 ) -> str:
+    """返回上传暂存区前缀。"""
     stamp = created_at or datetime.now(UTC)
     token = upload_token or uuid.uuid4().hex
     return f"{STAGING_ROOT}/{stamp:%Y/%m}/{batch_token(batch_id)}/{token}"
@@ -225,6 +265,7 @@ def staging_original_key(
     upload_token: str | None = None,
     created_at: datetime | None = None,
 ) -> str:
+    """生成暂存原文件对象键。"""
     prefix = staging_upload_prefix(batch_id, upload_token=upload_token, created_at=created_at)
     return f"{prefix}/original{normalized_suffix(suffix)}"
 
@@ -246,6 +287,7 @@ def import_batch_prefix(import_id: str) -> str:
 
 
 def new_import_id(now: datetime | None = None) -> str:
+    """生成上传批次标识。"""
     stamp = (now or datetime.now(UTC)).strftime("%Y%m%d%H%M%S")
     return f"{stamp}{uuid.uuid4().hex}"
 
@@ -256,6 +298,7 @@ def batch_token(batch_id: str) -> str:
 
 
 def normalized_suffix(suffix: str) -> str:
+    """规范化文件扩展名。"""
     if not suffix:
         return ""
     value = suffix.lower()

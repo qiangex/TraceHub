@@ -18,6 +18,7 @@ def get_ai_settings(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_access("sys_ai_models"))],
 ) -> AiSettingOut:
+    """AI 调用设置。"""
     return AiSettingOut.model_validate(ai_setting_service.resolve_ai_settings(db))
 
 
@@ -27,4 +28,5 @@ def update_ai_settings(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_PROVIDER_EDIT, "sys_ai_models"))],
 ) -> AiSettingOut:
+    """更新 AI 调用设置。"""
     return AiSettingOut.model_validate(ai_setting_service.update_ai_settings(db, payload))

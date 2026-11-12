@@ -42,6 +42,7 @@ def resolve_data_scope(db: Session, user: User) -> DataScope:
         children.setdefault(parent_id, []).append(dept_id)
 
     def descendants(root_ids: set[int]) -> set[int]:
+        """返回给定部门及其全部后代部门。"""
         result = set(root_ids)
         stack = list(root_ids)
         while stack:
@@ -109,6 +110,7 @@ def default_business_dept_id(
 
 
 def can_access_user(user: User, data_scope: DataScope | None) -> bool:
+    """判断数据范围是否允许访问指定用户。"""
     if data_scope is None or data_scope.unrestricted:
         return True
     if data_scope.include_self and user.id == data_scope.user_id:
@@ -132,6 +134,7 @@ def apply_user_scope(stmt: Select, data_scope: DataScope | None) -> Select:
 
 
 def can_access_worklog(worklog: Worklog, data_scope: DataScope | None) -> bool:
+    """判断数据范围是否允许访问指定报工。"""
     if data_scope is None or data_scope.unrestricted:
         return True
     if worklog.dept_id in data_scope.dept_ids:
@@ -140,6 +143,7 @@ def can_access_worklog(worklog: Worklog, data_scope: DataScope | None) -> bool:
 
 
 def _scope_filter(*conditions):
+    """单个条件直接返回，多个条件用 OR 合并。"""
     return conditions[0] if len(conditions) == 1 else or_(*conditions)
 
 

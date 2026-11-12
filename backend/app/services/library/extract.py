@@ -20,8 +20,6 @@ from app.services.library.parsing.ooxml import docx_text_with_images, xlsx_image
 logger = logging.getLogger(__name__)
 
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown"}
-OFFICE_EXTENSIONS = {".doc", ".docx"}
-SHEET_EXTENSIONS = {".xls", ".xlsx"}
 
 IMAGE_TOKEN_RE = re.compile(r"\[\[TRACEHUB_IMAGE_\d+]]")
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
@@ -30,6 +28,7 @@ SHEET_PREVIEW_FILENAME = "preview.xlsx"
 
 @dataclass
 class ExtractionResult:
+    """资料文本抽取结果。"""
     text: str
     chunks: list[dict] = field(default_factory=list)
     preview_key: str | None = None
@@ -82,11 +81,13 @@ def sheet_source_bytes(storage_key: str, extension: str) -> bytes | None:
 
 
 def _text_document(storage_key: str, source: bytes) -> ExtractionResult:
+    """提取纯文本资料内容。"""
     text = _decode(source)
     return ExtractionResult(text=text, chunks=_chunk_plain_text(text), preview_status="ready")
 
 
 def _docx_document(storage_key: str, source: bytes) -> ExtractionResult:
+    """提取 Word 正文和图片。"""
     try:
         text, images = docx_text_with_images(source)
     except (ImportError, ValueError, KeyError):
@@ -116,6 +117,7 @@ def _docx_document(storage_key: str, source: bytes) -> ExtractionResult:
 
 
 def _legacy_word_document(storage_key: str) -> ExtractionResult:
+    """转换并提取旧版 Word 内容。"""
     docx = _convert_storage_file(storage_key, "docx")
     preview = _convert_storage_file(storage_key, "pdf")
     warnings: list[str] = []
@@ -150,6 +152,7 @@ def _legacy_word_document(storage_key: str) -> ExtractionResult:
 
 
 def _sheet_document(storage_key: str, source: bytes, extension: str) -> ExtractionResult:
+    """提取 Excel 工作表内容。"""
     sheets = _read_sheets(source)
     text_parts: list[str] = []
     chunks: list[dict] = []
@@ -199,6 +202,7 @@ def _sheet_document(storage_key: str, source: bytes, extension: str) -> Extracti
 
 
 def _legacy_sheet_document(storage_key: str) -> ExtractionResult:
+    """转换并提取旧版 Excel 内容。"""
     source = library_storage.read_bytes(storage_key)
     converted, preview_key = _legacy_sheet_workbook_bytes(storage_key, source)
     warnings: list[str] = []
@@ -217,6 +221,7 @@ def _legacy_sheet_document(storage_key: str) -> ExtractionResult:
 
 
 def _pdf_document(storage_key: str, source: bytes, filename: str) -> ExtractionResult:
+    """提取 PDF 文本并按页执行 OCR。"""
     warnings: list[str] = []
     if _load_pdf_reader() is None:
         warnings.append("服务端未安装 PDF 文本提取组件，暂时只能预览、不能全文检索")
@@ -259,6 +264,7 @@ def _pdf_document(storage_key: str, source: bytes, filename: str) -> ExtractionR
 
 
 def _read_sheets(source: bytes, *, max_rows: int = 200) -> list[dict]:
+    """读取工作簿的全部工作表。"""
     try:
         workbook = load_workbook(io.BytesIO(source), read_only=True, data_only=True)
     except Exception:  # noqa: BLE001 - 损坏或加密的工作簿只返回空预览
@@ -281,6 +287,7 @@ def _read_sheets(source: bytes, *, max_rows: int = 200) -> list[dict]:
 
 
 def _decode(source: bytes) -> str:
+    """依次尝试常见中文编码解码文本。"""
     for encoding in ("utf-8", "utf-8-sig", "gb18030"):
         try:
             return source.decode(encoding)
@@ -290,6 +297,7 @@ def _decode(source: bytes) -> str:
 
 
 def _chunk_plain_text(text: str, *, size: int = 420, overlap: int = 60) -> list[dict]:
+    """把纯文本切分为检索块。"""
     clean = IMAGE_TOKEN_RE.sub("", text).strip()
     if not clean:
         return []
@@ -311,6 +319,7 @@ def _chunk_plain_text(text: str, *, size: int = 420, overlap: int = 60) -> list[
 
 
 def _section_chunks(text: str) -> list[tuple[str, str]]:
+    """按标题层级切分章节块。"""
     matches = list(HEADING_RE.finditer(text))
     if not matches:
         return []
@@ -326,6 +335,7 @@ def _section_chunks(text: str) -> list[tuple[str, str]]:
 
 
 def _split_chunks(sections: list[tuple[str, str]], *, size: int, overlap: int) -> list[dict]:
+    """把长章节切到目标长度。"""
     chunks: list[dict] = []
     for title, body in sections:
         for piece in _windows(body, size, overlap):
@@ -344,6 +354,7 @@ def _split_chunks(sections: list[tuple[str, str]], *, size: int, overlap: int) -
 
 
 def _windows(text: str, size: int, overlap: int) -> list[str]:
+    """生成带重叠的滑动文本窗口。"""
     if len(text) <= size:
         return [text]
     result: list[str] = []
@@ -358,6 +369,7 @@ def _windows(text: str, size: int, overlap: int) -> list[str]:
 
 
 def _load_pdf_reader():
+    """加载 PDF 解析依赖。"""
     try:
         from pypdf import PdfReader
     except ImportError:
@@ -366,6 +378,7 @@ def _load_pdf_reader():
 
 
 def _extract_pdf_pages(source: bytes) -> tuple[list[str], str]:
+    """逐页提取 PDF 文本。"""
     reader_type = _load_pdf_reader()
     if reader_type is None:
         return [], "unavailable"
@@ -386,6 +399,7 @@ def _extract_pdf_pages(source: bytes) -> tuple[list[str], str]:
 
 
 def _chunk_pdf_pages(pages: list[str], fallback_text: str, ocr_pages: set[int]) -> list[dict]:
+    """把 PDF 页面内容切成检索块。"""
     chunks: list[dict] = []
     for page_number, page_text in enumerate(pages, start=1):
         for piece in _windows(page_text, 420, 60):
@@ -408,6 +422,7 @@ def _chunk_pdf_pages(pages: list[str], fallback_text: str, ocr_pages: set[int]) 
 def _ocr_embedded_images(
     images: dict[str, ExtractedImage],
 ) -> tuple[list[dict], str, str, list[str]]:
+    """对文档内嵌图片执行 OCR。"""
     chunks: list[dict] = []
     text_parts: list[str] = []
     warnings: list[str] = []
@@ -442,6 +457,7 @@ def _sheet_image_chunks(
     source: bytes,
     default_sheet_name: str,
 ) -> tuple[list[dict], str, str, list[str]]:
+    """把表格图片的 OCR 结果并入块。"""
     try:
         images_by_row = xlsx_images_by_row(source)
     except (KeyError, ValueError):
@@ -482,6 +498,7 @@ def _sheet_image_chunks(
 
 
 def _image_ocr_status(attempted: int, succeeded: int, warnings: list[str]) -> str:
+    """汇总图片 OCR 状态。"""
     if not attempted:
         return "not_needed"
     if succeeded:
@@ -492,10 +509,12 @@ def _image_ocr_status(attempted: int, succeeded: int, warnings: list[str]) -> st
 
 
 def _dedupe_warnings(warnings: list[str]) -> list[str]:
+    """去重并保持警告顺序。"""
     return list(dict.fromkeys(warnings))
 
 
 def _ocr_image_bytes(content: bytes, filename: str) -> tuple[str | None, str | None]:
+    """对图片字节执行 OCR。"""
     if not library_policy.IMAGE_OCR_ENABLED:
         return None, None
     try:
@@ -521,6 +540,7 @@ def _ocr_image_bytes(content: bytes, filename: str) -> tuple[str | None, str | N
 
 
 def _run_ocr(storage_key: str, filename: str) -> bytes | None:
+    """调用指定 OCR 引擎并捕获可读错误。"""
     try:
         engine = library_ocr.get_engine()
     except library_ocr.OcrError as exc:
@@ -545,11 +565,13 @@ def _run_ocr(storage_key: str, filename: str) -> bytes | None:
 
 
 def _convert_storage_file(storage_key: str, target_extension: str) -> bytes | None:
+    """转换存储中的旧格式文件。"""
     source = library_storage.read_bytes(storage_key)
     return _convert_bytes(source, Path(storage_key).suffix, target_extension)
 
 
 def _convert_bytes(source: bytes, source_extension: str, target_extension: str) -> bytes | None:
+    """转换内存中的旧格式文件。"""
     with tempfile.TemporaryDirectory(prefix="tracehub-convert-") as temp_dir:
         source_path = Path(temp_dir) / f"source{source_extension}"
         source_path.write_bytes(source)
@@ -560,6 +582,7 @@ def _legacy_sheet_workbook_bytes(
     storage_key: str,
     source: bytes,
 ) -> tuple[bytes | None, str | None]:
+    """把旧版表格转换为新工作簿字节。"""
     cached_key = library_storage.derived_key_if_exists(storage_key, SHEET_PREVIEW_FILENAME)
     if cached_key:
         return library_storage.read_bytes(cached_key), cached_key
@@ -575,6 +598,7 @@ def _legacy_sheet_workbook_bytes(
 
 
 def _convert_path(source: Path, target_extension: str) -> bytes | None:
+    """调用 LibreOffice 转换文件格式。"""
     binary = shutil.which(library_policy.SOFFICE_BINARY)
     if not binary:
         return None

@@ -4,12 +4,14 @@ from pydantic import BaseModel, Field
 
 
 class AiSummarizeOut(BaseModel):
+    """AI 跟进总结。"""
     summary: str
     source: str
     log_count: int
 
 
 class AiReportStats(BaseModel):
+    """AI 报表统计。"""
     days: int
     created: int
     completed: int
@@ -19,6 +21,7 @@ class AiReportStats(BaseModel):
 
 
 class AiWeeklyReportOut(BaseModel):
+    """AI 周报。"""
     text: str
     stats: AiReportStats
     sections: dict[str, list[str]]

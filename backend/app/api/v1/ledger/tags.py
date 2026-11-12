@@ -29,6 +29,7 @@ def list_tags(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_access(*TAG_READ_MENUS))],
 ) -> list[TagOut]:
+    """标签列表。"""
     return [TagOut.model_validate(tag) for tag in tag_service.list_tags(db)]
 
 
@@ -38,6 +39,7 @@ def create_tag(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_TAG_ADD, "sys_tag"))],
 ) -> TagOut:
+    """新建标签。"""
     return TagOut.model_validate(tag_service.create_tag(db, payload))
 
 
@@ -48,6 +50,7 @@ def update_tag(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_TAG_EDIT, "sys_tag"))],
 ) -> TagOut:
+    """更新标签。"""
     tag = tag_service.get_tag(db, tag_id)
     return TagOut.model_validate(tag_service.update_tag(db, tag, payload))
 
@@ -58,4 +61,5 @@ def delete_tag(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_TAG_REMOVE, "sys_tag"))],
 ) -> None:
+    """删除标签。"""
     tag_service.delete_tag(db, tag_service.get_tag(db, tag_id))

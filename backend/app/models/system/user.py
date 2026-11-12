@@ -10,6 +10,7 @@ from app.models.system.role import user_roles
 
 
 class User(Base, TimestampMixin):
+    """系统账号，通过角色获得菜单、按钮和数据范围权限。"""
     __tablename__ = "sys_user"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -34,4 +35,5 @@ class User(Base, TimestampMixin):
 
     @property
     def dept_name(self) -> str | None:
+        """所属部门名称。"""
         return self.dept.dept_name if self.dept else None

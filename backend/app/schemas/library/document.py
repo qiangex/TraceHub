@@ -14,6 +14,7 @@ LibraryImportStatus = Literal["processing", "ready", "importing", "imported", "u
 
 
 class LibraryDocumentBrief(BaseModel):
+    """资料摘要出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -36,6 +37,7 @@ class LibraryDocumentBrief(BaseModel):
 
 
 class LibraryVersionCandidateOut(BaseModel):
+    """资料版本候选版本出参。"""
     document: LibraryDocumentBrief
     score: float
     content_score: float
@@ -45,11 +47,13 @@ class LibraryVersionCandidateOut(BaseModel):
 
 
 class LibraryDocumentDetail(LibraryDocumentBrief):
+    """资料详情出参。"""
     versions: list[LibraryVersionOut] = Field(default_factory=list)
     events: list["LibraryEventOut"] = Field(default_factory=list)
 
 
 class LibraryEventOut(BaseModel):
+    """资料事件出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -62,6 +66,7 @@ class LibraryEventOut(BaseModel):
 
 
 class LibraryDocumentUpdate(BaseModel):
+    """资料更新入参。"""
     title: str | None = Field(default=None, min_length=1, max_length=255)
     project_id: int | None = None
     category: str | None = Field(default=None, min_length=1, max_length=32)
@@ -69,6 +74,7 @@ class LibraryDocumentUpdate(BaseModel):
 
 
 class LibraryDocumentHit(BaseModel):
+    """资料命中项。"""
     document: LibraryDocumentBrief
     version: LibraryVersionOut | None = None
     snippet: str | None = None

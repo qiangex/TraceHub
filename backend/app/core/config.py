@@ -57,6 +57,7 @@ def build_database_url(
 
 
 class Settings(BaseSettings):
+    """应用运行时配置。"""
     # 本地后端和 docker compose 共用仓库根目录的 .env；容器内仍由 compose 注入环境变量。
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore", case_sensitive=False)
 
@@ -108,6 +109,7 @@ class Settings(BaseSettings):
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
+        """拆分逗号分隔的 CORS 来源。"""
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
@@ -115,6 +117,7 @@ class Settings(BaseSettings):
     @field_validator("local_ai_allowed_hosts", mode="before")
     @classmethod
     def _split_hosts(cls, value: object) -> object:
+        """拆分并规范化主机白名单。"""
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
@@ -122,6 +125,7 @@ class Settings(BaseSettings):
     @field_validator("trusted_proxy_ips", mode="before")
     @classmethod
     def _split_trusted_proxies(cls, value: object) -> object:
+        """拆分可信代理网段配置。"""
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
@@ -129,6 +133,7 @@ class Settings(BaseSettings):
     @field_validator("trusted_proxy_ips")
     @classmethod
     def _validate_trusted_proxies(cls, value: list[str]) -> list[str]:
+        """校验可信代理配置中的每个 CIDR。"""
         for item in value:
             try:
                 ipaddress.ip_network(item, strict=False)
@@ -139,6 +144,7 @@ class Settings(BaseSettings):
     @field_validator("storage_dir", mode="before")
     @classmethod
     def _resolve_storage_dir(cls, value: object) -> Path:
+        """把存储目录解析为绝对路径。"""
         if value in (None, ""):
             return DEFAULT_STORAGE_DIR
         return _project_path(value)
@@ -146,12 +152,14 @@ class Settings(BaseSettings):
     @field_validator("library_embedding_cache_dir", mode="before")
     @classmethod
     def _resolve_cache_dir(cls, value: object) -> Path | None:
+        """把缓存目录解析为绝对路径。"""
         if value in (None, ""):
             return None
         return _project_path(value)
 
     @model_validator(mode="after")
     def _reject_insecure_production_defaults(self) -> "Settings":
+        """生产环境拒绝默认密钥和弱数据库配置。"""
         if "database_url" not in self.model_fields_set and self.postgres_password:
             self.database_url = build_database_url(
                 self.postgres_user,
@@ -195,6 +203,7 @@ def _project_path(value: object) -> Path:
 
 @lru_cache
 def get_settings() -> Settings:
+    """获取进程级配置单例。"""
     return Settings()
 
 

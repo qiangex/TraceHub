@@ -36,6 +36,7 @@ def list_reminders(
     kind: Annotated[Literal["overdue", "due_today", "due_soon", "stale"] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ReminderListOut:
+    """待处理提醒。"""
     result = reminder_service.collect_reminders(
         db,
         user_id=user.id if scope == "mine" else None,

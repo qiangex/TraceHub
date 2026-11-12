@@ -166,6 +166,7 @@ def image_marker(src: str, alt: str = "") -> str:
 
 
 def _html_image_marker(match: re.Match) -> str:
+    """把 HTML 图片替换为可见占位。"""
     tag = match.group(0)
     src_match = HTML_IMG_SRC_RE.search(tag)
     alt_match = HTML_IMG_ALT_RE.search(tag)
@@ -198,6 +199,7 @@ def render_markdown_with_images(text: str) -> tuple[str, dict[str, ExtractedImag
     media: dict[str, ExtractedImage] = {}
 
     def replace(image: ExtractedImage | None, src: str, alt: str) -> str:
+        """把可读取图片替换为模型可引用的占位标记。"""
         if image is None:
             return image_marker(src, alt)
         token = image_token(len(media) + 1)
@@ -205,10 +207,12 @@ def render_markdown_with_images(text: str) -> tuple[str, dict[str, ExtractedImag
         return token
 
     def markdown_replace(match: re.Match) -> str:
+        """处理 Markdown 图片语法中的内嵌图片。"""
         alt, src = match.group(1), match.group(2)
         return replace(_data_uri_image(src, alt), src, alt)
 
     def html_replace(match: re.Match) -> str:
+        """处理 HTML img 标签中的内嵌图片。"""
         tag = match.group(0)
         src_match = HTML_IMG_SRC_RE.search(tag)
         if not src_match:
@@ -221,6 +225,7 @@ def render_markdown_with_images(text: str) -> tuple[str, dict[str, ExtractedImag
 
 
 def _data_uri_image(src: str, alt: str = "") -> ExtractedImage | None:
+    """解析 data URI 图片并生成暂存对象。"""
     match = DATA_URI_RE.match(src.strip())
     if not match:
         return None
@@ -392,6 +397,7 @@ def _clean_fragment(fragment: str) -> str:
 
 
 def _looks_explanatory(fragment: str) -> bool:
+    """判断段落更像补充说明而非新条目。"""
     return fragment.startswith(EXPLANATORY_PREFIXES) or any(noise in fragment for noise in NOISE_FRAGMENTS)
 
 
@@ -597,6 +603,7 @@ def parse_markdown(
     in_code_block = False
 
     def flush() -> None:
+        """把当前条目写入结果列表并清空累积状态。"""
         nonlocal current, pending_images
         if current is None:
             return
@@ -693,6 +700,7 @@ def _to_entry(
     section: str | None,
     images: list[ParsedImage],
 ) -> ParsedEntry:
+    """把内部累积结构转换为导入草稿。"""
     cleaned = clean_inline(body.replace("\n", " "))
     meta = parse_meta(body)
     days = extract_days(cleaned)
@@ -747,4 +755,5 @@ def _store_images(
     import_batch: DocumentImportBatch | None,
     images: list[ExtractedImage],
 ) -> list[ParsedImage]:
+    """暂存条目图片并返回可提交的图片信息。"""
     return import_batch.add_many(images) if import_batch is not None else []

@@ -33,6 +33,7 @@ def list_library_documents(
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
 ) -> Page[LibraryDocumentBrief]:
+    """资料列表。"""
     rows, total = document_service.list_documents(
         db,
         data_scope=resolve_data_scope(db, user),
@@ -58,6 +59,7 @@ def get_library_document(
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
     include_deleted: Annotated[bool, Query(description="允许查看回收站资料")] = False,
 ) -> LibraryDocumentDetail:
+    """资料详情。"""
     document = document_service.get_document(
         db,
         document_id,
@@ -74,6 +76,7 @@ def update_library_document(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
+    """更新资料信息。"""
     data_scope = resolve_data_scope(db, actor)
     document = document_service.get_document(db, document_id, data_scope)
     return LibraryDocumentDetail.model_validate(
@@ -87,6 +90,7 @@ def delete_library_document(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_REMOVE, *LIBRARY_WRITE_MENUS))],
 ) -> Message:
+    """资料移入回收站。"""
     document = document_service.get_document(db, document_id, resolve_data_scope(db, actor))
     document_service.move_document_to_recycle(db, document, actor)
     return Message(detail="已移入回收站")
@@ -98,6 +102,7 @@ def restore_library_document(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
+    """恢复资料。"""
     document = document_service.get_document(
         db,
         document_id,
@@ -118,6 +123,7 @@ def merge_library_document(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
+    """把误拆的资料并入另一份资料。"""
     data_scope = resolve_data_scope(db, actor)
     source = document_service.get_document(db, document_id, data_scope)
     target = document_service.get_document(db, target_document_id, data_scope)
@@ -133,5 +139,6 @@ def get_library_document_preview(
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
     version_id: Annotated[int | None, Query(description="指定版本，默认当前版本")] = None,
 ) -> LibraryPreviewOut:
+    """资料预览。"""
     document = document_service.get_document(db, document_id, resolve_data_scope(db, user))
     return preview_service.preview_document(db, document, version_id)

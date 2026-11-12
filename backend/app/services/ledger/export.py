@@ -131,4 +131,5 @@ def to_xlsx(items: Iterable[Item]) -> bytes:
 
 
 def filename(prefix: str = "tracehub") -> str:
+    """生成导出文件名。"""
     return f"{prefix}-{datetime.now().strftime('%Y%m%d-%H%M')}.xlsx"

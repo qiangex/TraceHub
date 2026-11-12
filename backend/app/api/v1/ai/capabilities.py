@@ -27,6 +27,7 @@ def parse_item_draft(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_access(*ITEM_WRITE_MENUS))],
 ) -> AiParseResultOut:
+    """解析自然语言为草稿。"""
     return ingest.parse_item_draft(
         db,
         payload.text,
@@ -48,6 +49,7 @@ def quick_create_item(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_ADD, *ITEM_WRITE_MENUS))],
 ) -> ItemDetail:
+    """一句话录入（解析并直接创建）。"""
     _, item = ingest.ingest_text(
         db,
         payload.text,
@@ -72,6 +74,7 @@ def list_similar_items(
     project_id: Annotated[int | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
 ) -> list[AiSimilarHit]:
+    """相似记录查重。"""
     hits = similar_items(
         db,
         title,
@@ -89,6 +92,7 @@ def summarize_item(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
 ) -> AiSummarizeOut:
+    """总结跟进记录。"""
     item = get_readable_item(db, user, item_id)
     return AiSummarizeOut(**ingest.summarize_item(db, item, user_id=user.id))
 
@@ -100,6 +104,7 @@ def build_weekly_report(
     days: Annotated[int, Query(ge=1, le=90)] = 7,
     project_id: Annotated[int | None, Query()] = None,
 ) -> AiWeeklyReportOut:
+    """生成周期报表草稿。"""
     return AiWeeklyReportOut(
         **ingest.build_weekly_report(
             db,

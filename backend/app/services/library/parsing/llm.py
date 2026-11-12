@@ -72,6 +72,7 @@ SYSTEM_PROMPT = """你在把「需求 / 整改问题」类文档拆成台账条�
 
 
 def is_available(db=None) -> bool:
+    """判断向量模型是否可用。"""
     return is_llm_available(db)
 
 
@@ -167,6 +168,7 @@ def _output_token_budget(expected_entries: int, text: str, *, single: bool) -> i
 
 
 def _entry_dicts(parsed: dict | None) -> list[dict]:
+    """过滤模型返回的条目字典。"""
     if not parsed:
         return []
     entries = parsed.get("entries")
@@ -184,6 +186,7 @@ def _relevant_hint_text(chunk: str, hints: list[dict[str, object]]) -> str:
 
 
 def _hint_overlaps_chunk(hint: dict[str, object], chunk: str) -> bool:
+    """判断规则线索是否与当前分块重叠。"""
     candidate = _overlap_key(str(hint.get("原文片段") or ""))
     probe = _overlap_key(chunk)
     if not candidate or not probe:
@@ -200,6 +203,7 @@ def _hint_overlaps_chunk(hint: dict[str, object], chunk: str) -> bool:
 
 
 def _overlap_key(text: str) -> str:
+    """生成规则线索与分块的去重键。"""
     return re.sub(r"[\s，,、:：；;。.!！?？…—\--]+", "", text).lower()
 
 

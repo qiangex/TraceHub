@@ -35,6 +35,7 @@ def _open_items(
     user_id: int | None,
     data_scope: DataScope | None = None,
 ) -> list[Item]:
+    """返回未关闭且未删除的记录查询。"""
     stmt = (
         select(Item)
         .where(Item.deleted_at.is_(None), Item.status.not_in(list(ITEM_CLOSED_STATUSES)))

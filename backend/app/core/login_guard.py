@@ -35,6 +35,7 @@ def ensure_login_allowed(key: str, limit: int) -> None:
 
 
 def record_login_failure(key: str) -> None:
+    """记录一次登录失败，用于进程内限流。"""
     now = time.monotonic()
     with _lock:
         attempts = _attempts.get(key)
@@ -51,6 +52,7 @@ def record_login_failure(key: str) -> None:
 
 
 def clear_login_failures(key: str) -> None:
+    """清空账号和来源的登录失败计数。"""
     with _lock:
         _attempts.pop(key, None)
 
@@ -62,6 +64,7 @@ def reset_login_failures() -> None:
 
 
 def _prune(attempts: deque[float], now: float) -> None:
+    """清理过期的登录失败记录。"""
     cutoff = now - settings.login_window_seconds
     while attempts and attempts[0] <= cutoff:
         attempts.popleft()

@@ -102,6 +102,7 @@ def _enabled_menus(db: Session, user: User) -> list[Menu]:
     status_cache: dict[int, bool] = {}
 
     def is_enabled(menu: Menu) -> bool:
+        """判断菜单自身及完整父链是否都处于启用状态。"""
         if menu.id in status_cache:
             return status_cache[menu.id]
         parent = all_menus.get(menu.parent_id) if menu.parent_id is not None else None
@@ -245,11 +246,13 @@ def ensure_can_configure_role(
 
 
 def _ensure_role_key_assignable(actor: User, role_key: str) -> None:
+    """校验角色标识不会越权授予。"""
     if role_key == PROTECTED_ADMIN_ROLE_KEY:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有内置管理员可以分配系统管理员角色")
 
 
 def _ensure_permissions_assignable(db: Session, actor: User, permissions: set[str]) -> None:
+    """校验操作者只能授予自己拥有的权限。"""
     actor_permissions = set(collect_permissions(db, actor))
     if "*" in actor_permissions:
         return
@@ -281,6 +284,7 @@ def _ensure_data_scope_assignable(
     dept_ids: set[int],
     dept_check_strictly: bool,
 ) -> None:
+    """校验操作者不能配置超出自身范围的数据权限。"""
     actor_scope = resolve_data_scope(db, actor)
     if actor_scope.unrestricted:
         return
@@ -297,6 +301,7 @@ def _ensure_data_scope_assignable(
 
 
 def _descendant_dept_ids(db: Session, root_ids: set[int]) -> set[int]:
+    """返回部门自身及全部后代编号。"""
     if not root_ids:
         return set()
     children: dict[int | None, list[int]] = {}

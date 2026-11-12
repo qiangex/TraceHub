@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
+    """领取一个可执行的资料任务。"""
     now = datetime.now(UTC).replace(tzinfo=None)
     stale_jobs = list(
         db.execute(
@@ -70,6 +71,7 @@ def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
 
 
 def run_job(db: Session, job: LibraryJob) -> None:
+    """执行资料任务并更新队列状态。"""
     started = time.monotonic()
     stop_heartbeat = threading.Event()
     heartbeat = threading.Thread(
@@ -152,6 +154,7 @@ def _heartbeat_loop(job_id: int, worker_id: str, stop: threading.Event) -> None:
 
 
 def _renew_lease(db: Session, job_id: int, worker_id: str) -> bool:
+    """为当前 Worker 续租任务。"""
     if not worker_id:
         return False
     now = datetime.now(UTC).replace(tzinfo=None)

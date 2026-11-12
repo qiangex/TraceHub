@@ -19,6 +19,7 @@ LibraryUploadStatus = Literal[
 
 
 class LibraryUploadDraftOut(BaseModel):
+    """上传暂存出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -46,6 +47,7 @@ class LibraryUploadDraftOut(BaseModel):
     @computed_field
     @property
     def display_status(self) -> str:
+        """对外展示的处理状态。"""
         return {
             "processing": "处理中",
             "needs_confirmation": "待确认版本",
@@ -56,10 +58,12 @@ class LibraryUploadDraftOut(BaseModel):
 
 
 class LibraryUploadResult(BaseModel):
+    """上传草稿处理结果。"""
     draft: LibraryUploadDraftOut
 
 
 class LibraryUploadResolveRequest(BaseModel):
+    """上传草稿归并请求。"""
     action: Literal["merge", "new_document", "ignore"]
     document_id: int | None = Field(default=None, description="merge 时的目标资料")
     title: str | None = Field(default=None, max_length=255, description="new_document 时的资料标题")

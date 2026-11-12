@@ -64,6 +64,7 @@ def parse_docx(
     cleaned_lines = [clean_inline(line.text) for line in lines]
 
     def flush() -> None:
+        """把当前 Word 条目写入结果列表。"""
         nonlocal current
         if current is None:
             return
@@ -179,12 +180,14 @@ HEADER_KEYS = {
 
 
 def _cell_text(value: object) -> str:
+    """把表格单元格转为去空白文本。"""
     if value is None:
         return ""
     return str(value).strip()
 
 
 def _parse_days_cell(value: object) -> float | None:
+    """从工作量单元格解析人天。"""
     text = _cell_text(value)
     if not text:
         return None
@@ -264,6 +267,7 @@ def parse_xlsx(
         images_by_row = {}
 
     def flush() -> None:
+        """把当前 Excel 行组写入结果列表。"""
         nonlocal current
         if current is None:
             return
@@ -342,10 +346,12 @@ def _store_images(
     import_batch: DocumentImportBatch | None,
     images: list[ExtractedImage],
 ) -> list[ParsedImage]:
+    """暂存 Word 或 Excel 图片并返回图片信息。"""
     return import_batch.add_many(images) if import_batch is not None else []
 
 
 def _pick(values: list[str], index: int | None, raw: bool = False):
+    """从多个候选列中取第一个非空值。"""
     if index is None or index >= len(values):
         return None if raw else ""
     return values[index]

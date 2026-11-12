@@ -43,6 +43,7 @@ STATIC_ROUTES: dict[str, dict[str, str]] = {
 
 
 def get_menu(db: Session, menu_id: int) -> Menu:
+    """按 ID 读取菜单。"""
     menu = db.get(Menu, menu_id)
     if menu is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="菜单不存在")
@@ -54,6 +55,7 @@ def build_menu_tree(
     keyword: str | None = None,
     menu_status: str | None = None,
 ) -> list[MenuNode]:
+    """构建菜单树。"""
     all_menus = list(db.execute(select(Menu).order_by(Menu.order_num, Menu.id)).scalars())
     return build_menu_tree_from_menus(all_menus, keyword, menu_status)
 
@@ -92,6 +94,7 @@ def build_menu_tree_from_menus(
             children[menu.parent_id].append(menu)
 
     def make_node(menu: Menu) -> MenuNode:
+        """递归构建菜单树节点。"""
         node = MenuNode.model_validate(menu)
         node.children = [make_node(child) for child in children.get(menu.id, [])]
         return node
@@ -103,6 +106,7 @@ def build_menu_tree_from_menus(
 
 
 def create_menu(db: Session, payload: MenuCreate) -> Menu:
+    """创建菜单。"""
     _validate_parent(db, payload.parent_id)
     data = payload.model_dump()
     _validate_menu_payload(db, data)
@@ -119,6 +123,7 @@ def create_menu(db: Session, payload: MenuCreate) -> Menu:
 
 
 def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
+    """更新菜单。"""
     data = payload.model_dump(exclude_unset=True)
     if (
         data.get("menu_type") == MenuType.BUTTON
@@ -154,6 +159,7 @@ def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
 
 
 def delete_menu(db: Session, menu: Menu) -> None:
+    """删除菜单。"""
     if db.execute(select(Menu.id).where(Menu.parent_id == menu.id).limit(1)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先删除该菜单下的子菜单")
     db.delete(menu)
@@ -186,6 +192,7 @@ def cascade_delete_menus(db: Session, menu_ids: list[int]) -> None:
 
 
 def _validate_parent(db: Session, parent_id: int | None, exclude_id: int | None = None) -> None:
+    """校验父菜单存在且不是按钮。"""
     if parent_id is None:
         return
     parent = get_menu(db, parent_id)
@@ -200,6 +207,7 @@ def _validate_parent(db: Session, parent_id: int | None, exclude_id: int | None 
 
 
 def _validate_menu_payload(db: Session, data: dict, exclude_id: int | None = None) -> None:
+    """校验菜单类型、路由和权限字段组合。"""
     menu_type = data.get("menu_type")
     route_name = data.get("route_name")
     perms = data.get("perms")

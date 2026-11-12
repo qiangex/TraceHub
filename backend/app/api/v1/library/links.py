@@ -24,6 +24,7 @@ def list_item_library_links(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
 ) -> list[LibraryLinkOut]:
+    """记录的依据资料。"""
     return [
         LibraryLinkOut.model_validate(link)
         for link in link_service.list_item_links(db, item_id, resolve_data_scope(db, user))
@@ -41,6 +42,7 @@ def list_library_document_links(
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
     include_deleted: Annotated[bool, Query(description="允许查看回收站资料")] = False,
 ) -> list[LibraryLinkOut]:
+    """引用资料的台账记录。"""
     return [
         LibraryLinkOut.model_validate(link)
         for link in link_service.list_document_links(
@@ -64,6 +66,7 @@ def create_library_link(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_LINK_ADD, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryLinkOut:
+    """关联记录。"""
     data_scope = resolve_data_scope(db, actor)
     document = document_service.get_document(db, document_id, data_scope)
     return LibraryLinkOut.model_validate(
@@ -77,6 +80,7 @@ def delete_library_link(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_LINK_REMOVE, *LIBRARY_WRITE_MENUS))],
 ) -> Message:
+    """解除资料关联。"""
     link = db.get(LibraryItemLink, link_id)
     if link is None:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="资料关联不存在")

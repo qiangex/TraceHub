@@ -11,6 +11,7 @@ ProjectStatus = Literal["active", "archived"]
 
 
 class ProjectCreate(BaseModel):
+    """项目创建入参。"""
     name: str = Field(min_length=1, max_length=128)
     description: str | None = None
     dept_id: int | None = None
@@ -20,6 +21,7 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectUpdate(BaseModel):
+    """项目更新入参。"""
     name: str | None = Field(default=None, min_length=1, max_length=128)
     description: str | None = None
     dept_id: int | None = None
@@ -29,6 +31,7 @@ class ProjectUpdate(BaseModel):
 
 
 class ProjectOut(BaseModel):
+    """项目出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int

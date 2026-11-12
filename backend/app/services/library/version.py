@@ -26,6 +26,7 @@ def get_version(
     version_id: int,
     data_scope: DataScope | None = None,
 ) -> LibraryVersion:
+    """按 ID 读取资料版本。"""
     version = db.execute(
         select(LibraryVersion)
         .join(LibraryDocument, LibraryVersion.document_id == LibraryDocument.id)
@@ -110,6 +111,7 @@ def set_current_version(
     version: LibraryVersion,
     actor: User,
 ) -> LibraryDocument:
+    """把指定版本设为资料当前版本。"""
     if version.document_id != document.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="版本不属于这份资料")
     if version.status != "ready":
@@ -134,6 +136,7 @@ def split_version(
     version: LibraryVersion,
     actor: User,
 ) -> LibraryDocument:
+    """把版本拆分为独立资料。"""
     if version.document_id != document.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="版本不属于这份资料")
     source_version_no = version.version_no
@@ -200,6 +203,7 @@ def find_version_candidates(
 
 
 def _repair_current_version(db: Session, document: LibraryDocument) -> None:
+    """修复资料当前版本指针。"""
     latest = db.execute(
         select(LibraryVersion)
         .where(LibraryVersion.document_id == document.id)

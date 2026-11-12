@@ -18,6 +18,7 @@ def _create_role(
     dept_ids: list[int] | None = None,
     dept_check_strictly: bool = True,
 ) -> dict:
+    """创建带指定数据范围的测试角色。"""
     response = client.post(
         "/api/v1/system/roles",
         json={
@@ -54,6 +55,7 @@ def _create_item(
     dept_id: int | None = None,
     project_id: int | None = None,
 ) -> dict:
+    """创建指定归属部门和人员的测试记录。"""
     payload = {
         "title": title,
         "type": "requirement",
@@ -80,6 +82,7 @@ def _create_worklog(
     days: float,
     dept_id: int | None = None,
 ) -> dict:
+    """创建指定归属部门和人员的测试报工。"""
     response = client.post(
         "/api/v1/ledger/worklogs",
         json={
@@ -102,6 +105,7 @@ def _create_project(
     dept_id: int,
     owner_id: int,
 ) -> dict:
+    """创建指定归属部门和负责人的测试项目。"""
     response = client.post(
         "/api/v1/ledger/projects",
         json={"name": name, "dept_id": dept_id, "owner_id": owner_id},
@@ -112,14 +116,17 @@ def _create_project(
 
 
 def _ledger_menu_id(db_session) -> int:
+    """返回台账菜单编号。"""
     return db_session.execute(select(Menu.id).where(Menu.route_name == "ledger_items")).scalar_one()
 
 
 def _route_menu_id(db_session, route_name: str) -> int:
+    """按路由名返回菜单编号。"""
     return db_session.execute(select(Menu.id).where(Menu.route_name == route_name)).scalar_one()
 
 
 def _button_menu_ids(db_session, *permissions: str) -> list[int]:
+    """返回指定按钮权限的菜单编号。"""
     return list(db_session.execute(select(Menu.id).where(Menu.perms.in_(permissions))).scalars())
 
 
@@ -128,6 +135,7 @@ def test_self_data_scope_filters_records_worklogs_project_summary_and_reminders(
     auth_headers,
     db_session,
 ):
+    """验证仅本人范围会过滤记录、报工、项目汇总和提醒。"""
     dept = _create_dept(client, auth_headers, "数据范围测试部")
     ledger_menu = _ledger_menu_id(db_session)
     role = _create_role(
@@ -176,6 +184,7 @@ def test_self_data_scope_filters_records_worklogs_project_summary_and_reminders(
 
 
 def test_department_data_scope_can_include_children(client, auth_headers, db_session):
+    """验证部门范围可以选择包含下级部门。"""
     parent = _create_dept(client, auth_headers, "范围父部门")
     child = _create_dept(client, auth_headers, "范围子部门", parent["id"])
     outsider = _create_dept(client, auth_headers, "范围外部部门")
@@ -213,6 +222,7 @@ def test_department_data_scope_can_include_children(client, auth_headers, db_ses
 
 
 def test_empty_custom_scope_cannot_create_business_data(client, auth_headers, db_session):
+    """验证空的自定义部门范围不能创建业务数据。"""
     dept = _create_dept(client, auth_headers, "空范围部门")
     menu_ids = [
         _route_menu_id(db_session, "ledger_items"),
@@ -277,6 +287,7 @@ def test_empty_custom_scope_cannot_create_business_data(client, auth_headers, db
 
 
 def test_user_and_role_member_management_respect_data_scope(client, auth_headers, db_session):
+    """验证用户与角色成员管理遵守数据范围。"""
     own_dept = _create_dept(client, auth_headers, "成员范围本部门")
     other_dept = _create_dept(client, auth_headers, "成员范围其他部门")
     manager_role = _create_role(
@@ -373,6 +384,7 @@ def test_user_and_role_member_management_respect_data_scope(client, auth_headers
 
 
 def test_purge_all_respects_self_data_scope(client, auth_headers, db_session):
+    """验证彻底清理全部记录时仍遵守仅本人范围。"""
     dept = _create_dept(client, auth_headers, "彻底删除范围测试部")
     ledger_menu = _ledger_menu_id(db_session)
     role = _create_role(
@@ -405,6 +417,7 @@ def test_purge_all_respects_self_data_scope(client, auth_headers, db_session):
 
 
 def test_custom_department_and_multiple_roles_are_unioned(client, auth_headers, db_session):
+    """验证多角色的自定义部门范围按并集合并。"""
     first = _create_dept(client, auth_headers, "联合范围 A")
     second = _create_dept(client, auth_headers, "联合范围 B")
     ledger_menu = _ledger_menu_id(db_session)
@@ -433,6 +446,7 @@ def test_custom_department_scope_does_not_implicitly_include_self(
     auth_headers,
     db_session,
 ):
+    """验证自定义部门范围不会隐式包含本人。"""
     own_dept = _create_dept(client, auth_headers, "自定义范围本人部门")
     selected_dept = _create_dept(client, auth_headers, "自定义范围目标部门")
     ledger_menu = _ledger_menu_id(db_session)
@@ -463,6 +477,7 @@ def test_custom_department_scope_does_not_implicitly_include_self(
 
 
 def test_ai_draft_similar_records_respect_data_scope(client, auth_headers, db_session):
+    """验证 AI 草稿的相似记录查询遵守数据范围。"""
     dept = _create_dept(client, auth_headers, "AI 查重范围测试部")
     ledger_menu = _ledger_menu_id(db_session)
     role = _create_role(client, auth_headers, "AI 查重仅本人", [ledger_menu], "5")
@@ -489,6 +504,7 @@ def test_department_scope_uses_business_ownership_after_user_moves(
     auth_headers,
     db_session,
 ):
+    """验证人员调岗后部门范围仍按业务归属判断。"""
     old_dept = _create_dept(client, auth_headers, "调岗前部门")
     new_dept = _create_dept(client, auth_headers, "调岗后部门")
     ledger_menu = _ledger_menu_id(db_session)
@@ -517,6 +533,7 @@ def test_self_scope_keeps_historical_records_after_user_moves(
     auth_headers,
     db_session,
 ):
+    """验证人员调岗后仅本人范围仍能看到历史记录。"""
     old_dept = _create_dept(client, auth_headers, "本人历史旧部门")
     new_dept = _create_dept(client, auth_headers, "本人历史新部门")
     ledger_menu = _ledger_menu_id(db_session)
@@ -538,6 +555,7 @@ def test_self_scope_keeps_historical_records_after_user_moves(
 
 
 def test_explicit_department_outside_scope_is_rejected(client, auth_headers, db_session):
+    """验证显式选择范围外部门会被拒绝。"""
     own_dept = _create_dept(client, auth_headers, "显式归属本人部门")
     other_dept = _create_dept(client, auth_headers, "显式归属其他部门")
     ledger_menu = _ledger_menu_id(db_session)
@@ -571,6 +589,7 @@ def test_project_list_summary_and_user_options_respect_department_scope(
     auth_headers,
     db_session,
 ):
+    """验证项目列表、汇总和用户选项都遵守部门范围。"""
     own_dept = _create_dept(client, auth_headers, "项目范围本人部门")
     other_dept = _create_dept(client, auth_headers, "项目范围其他部门")
     ledger_menu = _ledger_menu_id(db_session)

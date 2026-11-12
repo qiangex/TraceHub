@@ -195,6 +195,7 @@ def _detect_type(text: str) -> tuple[str, bool]:
 
 
 def _detect_priority(text: str) -> tuple[str, bool]:
+    """从文本语气和关键词推断优先级。"""
     if any(keyword in text for keyword in HIGH_PRIORITY_KEYWORDS):
         return ItemPriority.HIGH, True
     if any(keyword in text for keyword in LOW_PRIORITY_KEYWORDS):
@@ -211,6 +212,7 @@ def _match_longest(text: str, names: list[str]) -> str | None:
 
 
 def _match_assignee(text: str, users: list[str]) -> str | None:
+    """从文本中匹配负责人姓名。"""
     for name in sorted({name for name in users if name}, key=len, reverse=True):
         if re.search(rf"(给|由|让|找|请)\s*{re.escape(name)}", text):
             return name
@@ -222,6 +224,7 @@ def _match_assignee(text: str, users: list[str]) -> str | None:
 
 
 def _make_title(text: str, project_name: str | None = None) -> str:
+    """生成去掉客套和项目名的简短标题。"""
     cleaned = re.sub(r"\s+", " ", text).strip()
     # 口语前缀可能连续出现（"麻烦帮忙看一下"），因此整组允许重复
     cleaned = re.sub(
@@ -343,6 +346,7 @@ def parse_with_llm(
         due = None
 
     def _pick(value, allowed: list[str], default: str) -> str:
+        """选择第一个命中的候选词。"""
         return value if value in allowed else default
 
     return ParseResult(

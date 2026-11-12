@@ -132,6 +132,7 @@ def parse_document(
     rules_stored = False
 
     def parse_with_rules(*, store_images: bool = True) -> tuple[list[ParsedEntry], list[str]]:
+        """用内置规则解析当前文件，并按需暂存图片。"""
         nonlocal rules_stored
         parsed, rule_warnings = (
             parse_markdown(
@@ -222,6 +223,7 @@ def _structure_with_llm(
     import_batch: assets.DocumentImportBatch,
     rule_hints: list[ParsedEntry],
 ) -> tuple[list[ParsedEntry], list[str]]:
+    """调用模型把文档结构化为导入草稿。"""
     if not text.strip():
         return [], []
     context = ingest.build_context(db, project_id, data_scope)
@@ -299,6 +301,7 @@ def _merge_rule_facts(entries: list[ParsedEntry], hints: list[ParsedEntry]) -> N
 
 
 def _best_rule_hint(text: str, hints: list[ParsedEntry]) -> ParsedEntry | None:
+    """为模型条目匹配最接近的规则线索。"""
     probe = _overlap_key(text)
     if not probe:
         return None
@@ -349,6 +352,7 @@ def _rule_fallback_entries(
 
 
 def _overlap_key(text: str) -> str:
+    """生成条目与规则线索的去重键。"""
     return re.sub(r"[\s，,、:：；;。.!！?？…—\--]+", "", text).lower()
 
 
@@ -383,7 +387,9 @@ def _attach_llm_images(
 
 
 def _replace_image_tokens(text: str, media: dict[str, ExtractedImage], used: set[str]) -> str:
+    """把模型结果中的图片占位替换为可见标记。"""
     def replace(match: re.Match) -> str:
+        """替换单个图片占位标记并记录其已被使用。"""
         token = match.group(0)
         image = media.get(token)
         if image is None:
@@ -395,6 +401,7 @@ def _replace_image_tokens(text: str, media: dict[str, ExtractedImage], used: set
 
 
 def _as_date(value: object) -> date | None:
+    """把模型返回值规范为日期。"""
     if isinstance(value, date):
         return value
     if not isinstance(value, str) or not value.strip():
@@ -408,6 +415,7 @@ def _as_date(value: object) -> date | None:
 
 
 def _as_days(value: object) -> float | None:
+    """把模型返回值规范为半天精度人天。"""
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -418,6 +426,7 @@ def _as_days(value: object) -> float | None:
 
 
 def _as_enum(value: object, enum: type, fallback):
+    """把模型返回值规范为枚举。"""
     try:
         return enum(str(value).strip().lower())
     except (ValueError, AttributeError):

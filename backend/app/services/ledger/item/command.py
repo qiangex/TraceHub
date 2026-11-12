@@ -21,6 +21,7 @@ from app.services.ledger.item.ownership import (
 
 
 def _resolve_tags(db: Session, tag_ids: list[int]) -> list[Tag]:
+    """校验标签编号并返回标签实体。"""
     if not tag_ids:
         return []
     tags = list(db.execute(select(Tag).where(Tag.id.in_(tag_ids))).scalars())
@@ -116,6 +117,7 @@ FIELD_LABELS = {
 
 
 def _field_names(fields: list[str]) -> list[str]:
+    """返回本次更新实际变化的字段。"""
     return [FIELD_LABELS.get(name, name) for name in fields]
 
 
@@ -301,6 +303,7 @@ def update_item(
 
 
 def _apply_status(item: Item, new_status: str) -> None:
+    """应用状态流转并维护完成时间。"""
     item.status = new_status
     if new_status in ITEM_CLOSED_STATUSES:
         item.completed_at = utcnow()

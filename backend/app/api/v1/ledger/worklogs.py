@@ -83,6 +83,7 @@ def list_worklogs(
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
 ):
+    """报工明细。"""
     data_scope = resolve_data_scope(db, user)
     if not has_any_menu_access(db, user, WORKLOG_READ_MENUS):
         if filters.item_id is None:
@@ -113,6 +114,7 @@ def summarize_worklogs(
     user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
     filters: FiltersDep,
 ):
+    """按月份 / 人 / 项目汇总。"""
     return WorklogSummaryOut.model_validate(
         worklog_service.summarize_worklogs(db, filters, data_scope=resolve_data_scope(db, user))
     )
@@ -126,6 +128,7 @@ def build_worklog_report(
     title: Annotated[str | None, Query(description="清单标题，不传按月份自动生成")] = None,
     ids: Annotated[list[int] | None, Query(description="只上报勾选的报工 ID")] = None,
 ):
+    """生成上报清单。"""
     start, end = worklog_service.period_bounds(filters.date_from, filters.date_to, filters.month)
     return WorklogReportOut.model_validate(
         worklog_service.build_worklog_report(
@@ -146,6 +149,7 @@ def export_worklogs(
     user: Annotated[User, Depends(require_menu_access(*WORKLOG_READ_MENUS))],
     filters: FiltersDep,
 ) -> Response:
+    """导出报工 Excel。"""
     data_scope = resolve_data_scope(db, user)
     total = worklog_service.count_all_worklogs(db, filters, data_scope=data_scope)
     worklogs = worklog_service.fetch_all_worklogs(db, filters, data_scope=data_scope)
@@ -167,6 +171,7 @@ def create_worklog(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_ADD, *WORKLOG_WRITE_MENUS))],
 ):
+    """新增报工。"""
     return WorklogOut.model_validate(
         worklog_service.create_worklog(
             db,
@@ -183,6 +188,7 @@ def batch_delete_worklogs(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_REMOVE, *WORKLOG_WRITE_MENUS))],
 ):
+    """批量删除报工。"""
     deleted, missing = worklog_service.batch_delete_worklogs(
         db,
         payload.ids,
@@ -198,6 +204,7 @@ def update_worklog(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_EDIT, *WORKLOG_WRITE_MENUS))],
 ):
+    """修改报工。"""
     data_scope = resolve_data_scope(db, actor)
     worklog = worklog_service.get_worklog(db, worklog_id, data_scope=data_scope)
     return WorklogOut.model_validate(
@@ -211,6 +218,7 @@ def delete_worklog(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_WORKLOG_REMOVE, *WORKLOG_WRITE_MENUS))],
 ) -> None:
+    """删除报工。"""
     data_scope = resolve_data_scope(db, actor)
     worklog_service.delete_worklog(
         db,

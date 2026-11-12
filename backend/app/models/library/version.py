@@ -62,4 +62,5 @@ class LibraryVersion(Base, TimestampMixin):
 
     @property
     def link_count(self) -> int:
+        """关联记录数。"""
         return len(self.links)

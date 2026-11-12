@@ -20,5 +20,6 @@ def test_local_day_bounds_round_trip():
 
 
 def test_to_local_date_accepts_aware_datetime():
+    """验证带时区时间可以转换为本地日期。"""
     aware = datetime(2026, 10, 15, 20, 30, tzinfo=UTC)
     assert to_local_date(aware) == date(2026, 10, 16)

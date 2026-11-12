@@ -20,6 +20,7 @@ def get_current_user(
     db: DbSession,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)] = None,
 ) -> User:
+    """从 Bearer Token 解析并加载当前用户。"""
     if credentials is None or not credentials.credentials:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="未登录")
 
@@ -42,6 +43,7 @@ def require_menu_permission(permission: str, *route_keys: str):
     """同时要求按钮权限与业务页面入口，避免跨页面调用写接口。"""
 
     def dependency(db: DbSession, user: CurrentUser) -> User:
+        """校验按钮权限和菜单入口后返回当前用户。"""
         if not has_permission(db, user, permission):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有访问该功能的权限")
         if route_keys and not has_any_menu_access(db, user, route_keys):
@@ -58,6 +60,7 @@ def require_menu_access(*route_keys: str):
     """生成菜单访问依赖；不传路由时要求用户至少有一个可访问菜单。"""
 
     def dependency(db: DbSession, user: CurrentUser) -> User:
+        """校验菜单访问权限后返回当前用户。"""
         if not has_any_menu_access(db, user, route_keys):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

@@ -33,6 +33,7 @@ def list_users(
     dept_id: int | None = None,
     data_scope: DataScope | None = None,
 ) -> list[User]:
+    """列出用户。"""
     stmt = (
         apply_user_scope(select(User), data_scope)
         .options(selectinload(User.roles))
@@ -54,6 +55,7 @@ def list_users(
 
 
 def get_user(db: Session, user_id: int) -> User:
+    """按 ID 读取用户。"""
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
@@ -61,10 +63,12 @@ def get_user(db: Session, user_id: int) -> User:
 
 
 def get_by_username(db: Session, username: str) -> User | None:
+    """按账号读取用户。"""
     return db.execute(select(User).where(User.username == username)).scalar_one_or_none()
 
 
 def create_user(db: Session, payload: UserCreate, actor: User) -> User:
+    """创建用户。"""
     if get_by_username(db, payload.username):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="用户名已存在")
     if payload.email and db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none():
@@ -88,6 +92,7 @@ NON_NULLABLE_FIELDS = ("display_name", "is_active")
 
 
 def update_user(db: Session, user: User, payload: UserUpdate, actor: User) -> User:
+    """更新用户。"""
     data = payload.model_dump(exclude_unset=True)
     role_ids = data.pop("role_ids", None)
     if actor.id != user.id and is_protected_admin_user(user) and data.get("password"):
@@ -256,6 +261,7 @@ def _ensure_can_assign_roles(
 
 
 def _ensure_dept_exists(db: Session, dept_id: int | None) -> None:
+    """校验用户部门存在。"""
     if dept_id is not None and db.get(Dept, dept_id) is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="部门不存在")
 
@@ -273,6 +279,7 @@ def _ensure_dept_in_scope(db: Session, actor: User, dept_id: int | None) -> None
 
 
 def authenticate(db: Session, username: str, password: str) -> User:
+    """校验账号密码并返回用户。"""
     user = get_by_username(db, username)
     if user is None or not verify_password(password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")

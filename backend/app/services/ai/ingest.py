@@ -1,6 +1,6 @@
 """把自然语言消息归一化为记录。
 
-这是 docs/architecture.md《关键不变量》里的"录入入口归一化"：网页、导入任务和 AI 解析都走这里。
+这是录入入口归一化的唯一实现：网页、导入任务和 AI 解析都走这里。
 """
 
 from sqlalchemy import select
@@ -52,6 +52,7 @@ def _resolve_project(
     fallback_id: int | None,
     data_scope: DataScope | None,
 ) -> Project | None:
+    """按名称匹配项目并校验数据范围。"""
     if name:
         project = db.execute(
             apply_project_scope(select(Project).where(Project.name == name), data_scope)
@@ -66,6 +67,7 @@ def _resolve_project(
 
 
 def _resolve_user(db: Session, name: str | None, data_scope: DataScope | None) -> User | None:
+    """按姓名匹配在职用户并校验数据范围。"""
     if not name:
         return None
     user = db.execute(

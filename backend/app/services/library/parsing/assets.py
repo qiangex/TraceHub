@@ -54,6 +54,7 @@ class DocumentImportBatch:
     """一次文档解析产生的图片批次。"""
 
     def __init__(self) -> None:
+        """初始化 DocumentImportBatch。"""
         self.id = new_import_id()
         self.prefix = import_batch_prefix(self.id)
         self.storage = get_storage()
@@ -63,6 +64,7 @@ class DocumentImportBatch:
 
     @property
     def has_images(self) -> bool:
+        """判断导入内容是否包含图片。"""
         return bool(self.images)
 
     def add(self, image: ExtractedImage) -> ParsedImage | None:
@@ -94,6 +96,7 @@ class DocumentImportBatch:
         return parsed
 
     def add_many(self, images: list[ExtractedImage]) -> list[ParsedImage]:
+        """批量加入待处理文件。"""
         stored: list[ParsedImage] = []
         seen: set[str] = set()
         for image in images:
@@ -116,19 +119,23 @@ class DocumentImportBatch:
         )
 
     def discard(self) -> None:
+        """清理批次中的暂存文件。"""
         _delete_prefix(self.storage, self.prefix)
 
     def object_key(self, filename: str) -> str:
+        """生成批次内文件对象键。"""
         return f"{self.prefix}/{filename}"
 
 
 @dataclass(frozen=True)
 class LoadedImport:
+    """已加载的导入批次。"""
     prefix: str
     images: dict[str, ParsedImage]
 
 
 def create_batch() -> DocumentImportBatch:
+    """创建导入批次并写入暂存文件。"""
     purge_expired()
     return DocumentImportBatch()
 
@@ -161,6 +168,7 @@ def load_batch(import_id: str, owner_id: int) -> LoadedImport:
 
 
 def discard_batch(prefix: str) -> None:
+    """清理导入批次及其暂存文件。"""
     _delete_prefix(get_storage(), prefix)
 
 
@@ -180,6 +188,7 @@ def purge_expired() -> None:
 
 
 def _safe_import_id(import_id: str) -> str:
+    """校验并返回安全的导入批次标识。"""
     try:
         import_batch_prefix(import_id)
     except ValueError:
@@ -188,6 +197,7 @@ def _safe_import_id(import_id: str) -> str:
 
 
 def _safe_image_key(key: str) -> str:
+    """校验图片对象键不会越出导入目录。"""
     path = PurePosixPath(key)
     if path.name != key or not key or key in {".", ".."}:
         raise ValueError("非法的图片键")
@@ -195,6 +205,7 @@ def _safe_image_key(key: str) -> str:
 
 
 def _delete_prefix(storage, prefix: str) -> None:
+    """删除导入批次的临时对象。"""
     try:
         storage.delete_prefix(prefix)
     except Exception:
@@ -202,6 +213,7 @@ def _delete_prefix(storage, prefix: str) -> None:
 
 
 def _safe_filename(filename: str, suffix: str) -> str:
+    """从用户文件名中取安全的基础名。"""
     name = PurePosixPath((filename or "").replace("\\", "/")).name.strip()
     if not name:
         return f"image{suffix}"

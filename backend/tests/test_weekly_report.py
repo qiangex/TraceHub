@@ -11,10 +11,12 @@ from app.services.ai.reports import _fallback_report_text, render_markdown
 
 
 def _factory(engine):
+    """构造周报测试数据。"""
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
 def test_render_markdown_lists_every_section():
+    """验证周报 Markdown 包含全部章节。"""
     text = render_markdown(
         {
             "text": "近 7 天：新增 0 条。",
@@ -27,6 +29,7 @@ def test_render_markdown_lists_every_section():
 
 
 def test_fallback_report_rounds_average_worklog():
+    """验证回退周报会按规则四舍五入平均工时。"""
     text = _fallback_report_text(
         days=14,
         created=0,
@@ -39,6 +42,7 @@ def test_fallback_report_rounds_average_worklog():
 
 
 def test_cli_prints_markdown(engine, admin_user, monkeypatch, capsys):
+    """验证周报命令行会输出 Markdown。"""
     factory = _factory(engine)
     with factory() as db:
         db.add(
@@ -62,6 +66,7 @@ def test_cli_prints_markdown(engine, admin_user, monkeypatch, capsys):
 
 
 def test_cli_writes_file(tmp_path, engine, admin_user, monkeypatch, capsys):
+    """验证周报命令行可以把结果写入文件。"""
     monkeypatch.setattr(cli, "SessionLocal", _factory(engine))
     target = tmp_path / "report.md"
 

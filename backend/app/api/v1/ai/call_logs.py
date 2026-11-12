@@ -38,6 +38,7 @@ def list_call_logs(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=200, alias="pageSize")] = 20,
 ) -> Page[AiCallLogOut]:
+    """模型调用记录。"""
     rows, total = ai_call_log_service.list_call_logs(
         db,
         start_at=local_day_bounds(start_date)[0] if start_date else None,
@@ -73,6 +74,7 @@ def get_call_log_summary(
     ] = "business",
     scene: Annotated[str | None, Query(max_length=64, description="业务场景")] = None,
 ) -> AiCallLogSummary:
+    """模型调用统计。"""
     return ai_call_log_service.summarize_call_logs(
         db,
         start_at=local_day_bounds(start_date)[0] if start_date else None,
@@ -90,6 +92,7 @@ def list_call_log_options(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_LOG_VIEW, "sys_ai_logs"))],
 ) -> AiCallLogOptions:
+    """调用记录筛选项。"""
     return ai_call_log_service.list_call_log_options(db)
 
 
@@ -99,4 +102,5 @@ def get_call_log_detail(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_AI_LOG_VIEW, "sys_ai_logs"))],
 ) -> AiCallLogDetail:
+    """调用记录详情。"""
     return AiCallLogDetail.model_validate(ai_call_log_service.get_call_log(db, log_id))

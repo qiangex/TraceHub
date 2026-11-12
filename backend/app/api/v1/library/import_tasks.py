@@ -39,6 +39,7 @@ def get_library_import_options(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_access(*IMPORT_MENUS))],
 ) -> LibraryImportOptions:
+    """导入解析能力与限制。"""
     return get_import_options(db)
 
 
@@ -47,6 +48,7 @@ def get_import_task_stats(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_access(*IMPORT_MENUS))],
 ) -> LibraryImportTaskStats:
+    """导入任务数量概览。"""
     return import_tasks.get_import_task_stats(db, resolve_data_scope(db, actor))
 
 
@@ -65,6 +67,7 @@ def list_import_tasks(
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
 ) -> Page[LibraryImportTaskOut]:
+    """导入任务历史。"""
     rows, total = import_tasks.list_import_tasks(
         db,
         data_scope=resolve_data_scope(db, actor),
@@ -96,6 +99,7 @@ def create_import_tasks(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_IMPORT_ADD, *IMPORT_MENUS))],
 ) -> LibraryImportTaskBatchCreateResult:
+    """批量创建资料导入任务。"""
     batch_id, tasks, jobs, errors = import_tasks.create_import_tasks(
         db,
         payload,
@@ -118,6 +122,7 @@ def get_import_task_detail(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_access(*IMPORT_MENUS))],
 ) -> LibraryImportTaskDetail:
+    """导入任务详情与持久化草稿。"""
     task = import_tasks.get_import_task(db, task_id, resolve_data_scope(db, actor))
     return _build_import_task_detail(task)
 
@@ -134,6 +139,7 @@ def retry_import_task(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_IMPORT_RETRY, *IMPORT_MENUS))],
 ) -> LibraryImportTaskOut:
+    """重新解析导入任务。"""
     job = import_tasks.retry_import_task(db, task_id, actor, resolve_data_scope(db, actor))
     if settings.library_inline_processing:
         background_tasks.add_task(run_library_job, job.id, session_engine(db))
@@ -152,6 +158,7 @@ def commit_import_task(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_IMPORT_COMMIT, *IMPORT_MENUS))],
 ) -> LibraryImportCommitResult:
+    """确认草稿并生成记录。"""
     result = import_tasks.commit_import_task(
         db,
         task_id,
@@ -163,6 +170,7 @@ def commit_import_task(
 
 
 def _build_import_task_detail(task: LibraryImportTask) -> LibraryImportTaskDetail:
+    """把任务实体组装成带草稿明细的详情响应。"""
     data = LibraryImportTaskOut.model_validate(task).model_dump()
     return LibraryImportTaskDetail(
         **data,

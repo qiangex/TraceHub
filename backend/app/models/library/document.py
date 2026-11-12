@@ -71,14 +71,17 @@ class LibraryDocument(Base, TimestampMixin):
 
     @property
     def project_name(self) -> str | None:
+        """所属项目名称。"""
         return self.project.name if self.project else None
 
     @property
     def version_count(self) -> int:
+        """版本数量。"""
         return len(self.versions)
 
     @property
     def link_count(self) -> int:
+        """关联记录数。"""
         return len(self.links)
 
     @property

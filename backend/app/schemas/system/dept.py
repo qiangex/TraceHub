@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class DeptBase(BaseModel):
+    """部门基础字段。"""
     parent_id: int | None = None
     dept_name: str = Field(min_length=1, max_length=64)
     order_num: int = 0
@@ -20,6 +21,7 @@ class DeptCreate(DeptBase):
 
 
 class DeptUpdate(BaseModel):
+    """部门更新入参。"""
     parent_id: int | None = None
     dept_name: str | None = Field(default=None, min_length=1, max_length=64)
     order_num: int | None = None
@@ -30,6 +32,7 @@ class DeptUpdate(BaseModel):
 
 
 class DeptOut(BaseModel):
+    """部门出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -47,6 +50,7 @@ class DeptOut(BaseModel):
 
 
 class DeptNode(DeptOut):
+    """部门树节点。"""
     user_count: int = 0
     children: list["DeptNode"] = Field(default_factory=list)
 

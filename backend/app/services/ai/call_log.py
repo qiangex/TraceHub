@@ -23,6 +23,7 @@ def list_call_logs(
     page: int,
     page_size: int,
 ) -> tuple[list[AiCallLog], int]:
+    """按条件分页查询模型调用日志。"""
     conditions = _log_conditions(start_at, end_at, provider_id, model, success, call_type, scene)
     rows = list(
         db.execute(
@@ -56,6 +57,7 @@ def summarize_call_logs(
     call_type: str | None,
     scene: str | None,
 ) -> AiCallLogSummary:
+    """汇总模型调用次数、耗时和失败率。"""
     conditions = _log_conditions(start_at, end_at, provider_id, model, success, call_type, scene)
     calls, successes, input_tokens, output_tokens, total_tokens, avg_latency = db.execute(
         select(
@@ -89,6 +91,7 @@ def summarize_call_logs(
 
 
 def list_call_log_options(db: Session) -> AiCallLogOptions:
+    """返回调用记录的筛选项。"""
     provider_rows = db.execute(
         select(AiCallLog.provider_id, AiCallLog.provider_name)
         .where(AiCallLog.provider_id.is_not(None))
@@ -126,6 +129,7 @@ def _log_conditions(
     call_type: str | None,
     scene: str | None,
 ) -> list:
+    """组装调用日志的筛选条件。"""
     conditions = []
     if start_at is not None:
         conditions.append(AiCallLog.created_at >= start_at)

@@ -103,6 +103,7 @@ def validate_dept_id(
 
 
 def _first_active_dept_id(db: Session) -> int | None:
+    """返回第一个启用部门编号。"""
     return db.execute(
         select(Dept.id).where(Dept.status == "0").order_by(Dept.id).limit(1)
     ).scalar_one_or_none()

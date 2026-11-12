@@ -14,6 +14,7 @@ _lock = threading.Lock()
 
 
 def is_available() -> bool:
+    """判断向量模型是否可用。"""
     if not library_policy.EMBEDDING_ENABLED:
         return False
     if _model_failed:
@@ -41,6 +42,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
 
 def embed_query(text: str) -> list[float] | None:
+    """把查询文本转换为向量。"""
     vectors = embed_texts([text])
     return vectors[0] if vectors else None
 
@@ -55,6 +57,7 @@ def embed_chunks(chunks: list[dict]) -> None:
 
 
 def _get_model():
+    """懒加载并缓存嵌入模型。"""
     global _model, _model_failed
     if _model is not None or _model_failed:
         return _model

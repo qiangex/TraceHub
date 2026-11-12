@@ -70,6 +70,7 @@ def _upload(
     content_type: str = "application/octet-stream",
     **data,
 ):
+    """上传测试资料并返回上传结果。"""
     response = client.post(
         UPLOAD_API,
         files={"file": (filename, io.BytesIO(content), content_type)},
@@ -81,6 +82,7 @@ def _upload(
 
 
 def _draft(client, headers: dict[str, str], draft_id: int) -> dict:
+    """构造资料上传草稿。"""
     response = client.get(UPLOAD_API, headers=headers)
     assert response.status_code == 200, response.text
     drafts = {draft["id"]: draft for draft in response.json()}
@@ -89,6 +91,7 @@ def _draft(client, headers: dict[str, str], draft_id: int) -> dict:
 
 
 def _document(client, headers: dict[str, str], document_id: int) -> dict:
+    """创建测试资料主记录。"""
     response = client.get(f"{DOCUMENTS_API}/{document_id}", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
@@ -100,6 +103,7 @@ def _create_import_task(
     version_id: int,
     **payload,
 ) -> dict:
+    """创建资料导入任务。"""
     response = client.post(
         "/api/v1/library/import-tasks",
         json={"version_ids": [version_id], "mode": "rule", **payload},
@@ -110,6 +114,7 @@ def _create_import_task(
 
 
 def _import_task(client, headers: dict[str, str], task_id: int) -> dict:
+    """返回可用的导入任务。"""
     response = client.get(f"/api/v1/library/import-tasks/{task_id}", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
@@ -122,6 +127,7 @@ def _commit_import_task(
     entries: list[dict],
     **payload,
 ):
+    """确认导入任务并返回结果。"""
     return client.post(
         f"/api/v1/library/import-tasks/{task_id}/commit",
         json={"entries": entries, **payload},
@@ -135,6 +141,7 @@ def test_markdown_upload_preview_search_and_recycle(
     db_session,
     project,
 ):
+    """验证 Markdown 资料的上传、预览、检索和回收流程。"""
     content = """# 借阅需求
 
 ## 目标
@@ -219,6 +226,7 @@ def test_archived_project_cannot_accept_new_library_uploads(
     auth_headers,
     project,
 ):
+    """验证已归档项目不能上传新资料。"""
     archived = client.patch(
         f"/api/v1/ledger/projects/{project.id}",
         json={"status": "archived"},
@@ -272,6 +280,7 @@ def test_archived_project_cannot_accept_new_version_for_existing_document(
     auth_headers,
     project,
 ):
+    """验证已归档项目不能为已有资料追加版本。"""
     draft = _upload(
         client,
         auth_headers,
@@ -315,6 +324,7 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
     db_session,
     project,
 ):
+    """验证资料库读者只能读取已关联记录且不能写记录。"""
     content = "# 关联依据\n\n这份资料用于验证只读记录详情。\n".encode()
     draft = _upload(client, auth_headers, content, "关联依据.md", project_id=project.id)
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
@@ -420,6 +430,7 @@ def test_library_reader_can_open_only_linked_record_without_record_writes(
 
 
 def test_exact_duplicate_is_not_silently_archived(client, auth_headers, project):
+    """验证完全重复的资料不会被静默归档。"""
     content = "# 同名资料\n\n这是完全相同的一份文件。\n".encode()
     first = _upload(client, auth_headers, content, "资料.md", project_id=project.id)
     assert _draft(client, auth_headers, first["id"])["status"] == "resolved"
@@ -439,6 +450,7 @@ def test_exact_duplicate_is_not_silently_archived(client, auth_headers, project)
 
 
 def test_upload_route_rejects_oversize_before_writing(client, auth_headers, monkeypatch):
+    """验证上传接口在写文件前就拒绝超大文件。"""
     monkeypatch.setattr(settings, "max_upload_mb", 0)
 
     response = client.post(
@@ -452,6 +464,7 @@ def test_upload_route_rejects_oversize_before_writing(client, auth_headers, monk
 
 
 def test_similar_named_update_auto_merges_and_can_be_split(client, auth_headers, project, db_session):
+    """验证同名更新会自动合并且可以拆分。"""
     first_content = """# 接口规范
 
 ## 1. 登录
@@ -493,6 +506,7 @@ def test_similar_named_update_auto_merges_and_can_be_split(client, auth_headers,
 
 
 def test_search_can_include_historical_versions_on_demand(client, auth_headers, db_session, project):
+    """验证检索可以按需包含历史版本。"""
     v1 = "# 旧版接口说明\n\n旧版密级校验要求必须在错误响应中保留原文。\n".encode()
     draft = _upload(client, auth_headers, v1, "接口说明.md", project_id=project.id)
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
@@ -515,6 +529,7 @@ def test_search_can_include_historical_versions_on_demand(client, auth_headers, 
 
 
 def test_history_search_keeps_distinct_version_hits(client, auth_headers, db_session, project):
+    """验证历史检索会保留不同版本的独立命中。"""
     v1 = "# 归档规则\n\n旧版要求在密级校验失败时保留完整原文。\n".encode()
     draft = _upload(client, auth_headers, v1, "归档规则.md", project_id=project.id)
     document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
@@ -533,6 +548,7 @@ def test_history_search_keeps_distinct_version_hits(client, auth_headers, db_ses
 
 
 def test_sheet_preview_and_manual_version(client, auth_headers, project):
+    """验证表格预览和手工新增版本。"""
     from openpyxl import Workbook
 
     workbook = Workbook()
@@ -604,6 +620,7 @@ def test_legacy_xls_uses_worker_cached_workbook_for_preview_and_import(
     conversion_calls = 0
 
     def convert_once(*_args, **_kwargs):
+        """让兼容转换只执行一次并返回缓存结果。"""
         nonlocal conversion_calls
         conversion_calls += 1
         return converted
@@ -640,6 +657,7 @@ def test_import_creates_record_and_evidence_stays_on_original_version(
     auth_headers,
     project,
 ):
+    """验证导入创建记录后证据仍指向原资料版本。"""
     content = """# 问题记录
 
 ## 2026-10-30 周四
@@ -703,6 +721,7 @@ def test_import_creates_record_and_evidence_stays_on_original_version(
 
 
 def test_similarity_medium_score_requires_confirmation(client, auth_headers, project, monkeypatch):
+    """验证中等相似度需要人工确认是否合并。"""
     first = _upload(client, auth_headers, "# 需求 A\n\nfirst body".encode(), "需求A.md", project_id=project.id)
     first_document_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
     document = _document(client, auth_headers, first_document_id)
@@ -792,6 +811,7 @@ def test_existing_date_suffixed_documents_can_be_detected_and_merged(
     db_session,
     project,
 ):
+    """验证带日期后缀的已有资料可以被识别并合并。"""
     common = (
         "# 档案全在线借阅需求\n\n"
         "## 目标和范围\n\n"
@@ -898,6 +918,7 @@ def test_high_total_score_with_low_content_similarity_never_auto_merges(
     project,
     monkeypatch,
 ):
+    """验证总分高但正文相似度低时不会自动合并。"""
     first = _upload(client, auth_headers, b"# First\n\nfirst body", "first.md", project_id=project.id)
     first_document_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
     document = _document(client, auth_headers, first_document_id)
@@ -935,6 +956,7 @@ def test_library_scope_isolates_other_departments(
     db_session,
     project,
 ):
+    """验证资料数据范围会隔离其他部门。"""
     own = _upload(client, auth_headers, b"# Scope\n\nprivate", "scope.md", project_id=project.id)
     assert _draft(client, auth_headers, own["id"])["status"] == "resolved"
 
@@ -968,6 +990,7 @@ def test_resolve_upload_cannot_merge_into_document_outside_data_scope(
     db_session,
     admin_user,
 ):
+    """验证上传处理不能合并到数据范围外的资料。"""
     own_dept = Dept(dept_name="归并本部门", ancestors="0", order_num=40, status="0")
     other_dept = Dept(dept_name="归并外部部门", ancestors="0", order_num=41, status="0")
     db_session.add_all([own_dept, other_dept])
@@ -1026,6 +1049,7 @@ def test_similarity_candidates_are_limited_to_the_same_department(
     admin_user,
     project,
 ):
+    """验证相似资料候选只来自同一部门。"""
     from app.services.library import match as library_match
 
     other_dept = Dept(dept_name="候选隔离部门", ancestors="0", order_num=30, status="0")
@@ -1278,6 +1302,7 @@ def test_search_merges_duplicate_files_by_sha256(db_session, admin_user, project
 
 
 def test_pdf_ocr_marks_only_low_text_pages(db_session, monkeypatch):
+    """验证 PDF OCR 只标记文字量不足的页面。"""
     regular_page = "这是一段可以正常提取的正文，内容已经超过 OCR 判定阈值，不需要再次识别。"
     pages = iter(
         [
@@ -1316,6 +1341,7 @@ def test_pypdf_reader_pages_are_extracted_without_iteration():
 
 
 def test_docx_embedded_image_ocr_is_indexed(monkeypatch):
+    """验证 Word 内嵌图片的 OCR 结果会进入索引。"""
     from docx import Document
 
     png = base64.b64decode(
@@ -1341,6 +1367,7 @@ def test_docx_embedded_image_ocr_is_indexed(monkeypatch):
 
 
 def test_unknown_ocr_engine_degrades_to_readable_warning(monkeypatch):
+    """验证未知 OCR 引擎会降级为可读提示。"""
     monkeypatch.setattr(library_ocr.library_policy, "OCR_ENGINE", "missing-engine")
 
     with pytest.raises(library_ocr.OcrError, match="不支持的 OCR 引擎"):
@@ -1353,6 +1380,7 @@ def test_unknown_ocr_engine_degrades_to_readable_warning(monkeypatch):
 
 
 def test_worker_heartbeat_renews_lease_only_for_owner(db_session, monkeypatch):
+    """验证 Worker 心跳只会为任务持有者续租。"""
     monkeypatch.setattr(library_jobs.library_policy, "WORKER_LEASE_SECONDS", 600)
     job = LibraryJob(
         kind="ingest",

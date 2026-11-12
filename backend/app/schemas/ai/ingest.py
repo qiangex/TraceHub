@@ -9,12 +9,14 @@ from app.schemas.ledger.item import ItemBrief
 
 
 class AiParseRequest(BaseModel):
+    """AI 解析请求。"""
     text: str = Field(min_length=1, max_length=2000, description="自然语言描述")
     project_id: int | None = Field(default=None, description="限定项目，可提高解析准确度")
     use_llm: bool = Field(default=True, description="是否允许调用大模型，关闭则只用内置规则")
 
 
 class AiSimilarHit(BaseModel):
+    """AI 相似命中。"""
     item: ItemBrief
     score: float
 

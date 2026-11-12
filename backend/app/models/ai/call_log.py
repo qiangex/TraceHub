@@ -61,4 +61,5 @@ class AiCallLog(Base, TimestampMixin):
 
     @property
     def user_name(self) -> str | None:
+        """调用人名称。"""
         return self.user.display_name if self.user else None

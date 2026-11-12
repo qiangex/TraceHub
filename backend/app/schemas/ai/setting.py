@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class AiSettingOut(BaseModel):
+    """AI 调用设置出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     total_timeout_seconds: float
@@ -12,6 +13,7 @@ class AiSettingOut(BaseModel):
 
 
 class AiSettingUpdate(BaseModel):
+    """AI 调用设置更新入参。"""
     total_timeout_seconds: float | None = Field(default=None, ge=1, le=300)
     log_capture_bodies: bool | None = None
     log_body_max_chars: int | None = Field(default=None, ge=0, le=10_000_000)

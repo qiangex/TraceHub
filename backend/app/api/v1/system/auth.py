@@ -18,6 +18,7 @@ router = APIRouter(prefix="/system/auth", tags=["认证"])
 
 @router.post("/login", response_model=TokenResponse, summary="登录")
 def login(payload: LoginRequest, db: DbSession, request: Request) -> TokenResponse:
+    """登录。"""
     buckets = _login_buckets(request, payload.username)
     for key, limit in buckets:
         ensure_login_allowed(key, limit)
@@ -35,6 +36,7 @@ def login(payload: LoginRequest, db: DbSession, request: Request) -> TokenRespon
 
 @router.get("/me", response_model=CurrentUserOut, summary="当前登录用户")
 def get_current_user(user: CurrentUser, db: DbSession) -> CurrentUserOut:
+    """当前登录用户。"""
     return _current_user_out(db, user)
 
 
@@ -74,6 +76,7 @@ def _current_user_out(db: DbSession, user: CurrentUser) -> CurrentUserOut:
 
 
 def _login_buckets(request: Request, username: str) -> list[tuple[str, int]]:
+    """返回登录限流使用的账号与 IP 键。"""
     host = _client_ip(request)
     account = username.strip().lower()
     return [
@@ -100,6 +103,7 @@ def _client_ip(request: Request) -> str:
 
 
 def _is_trusted_proxy(host: str) -> bool:
+    """判断请求对端是否属于可信代理网段。"""
     try:
         peer = ip_address(host)
     except ValueError:

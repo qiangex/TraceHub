@@ -14,6 +14,7 @@ from app.services.library import embeddings as library_embeddings
 
 @dataclass
 class DocumentHitData:
+    """资料检索命中数据。"""
     document: LibraryDocument
     version: LibraryVersion
     snippet: str | None
@@ -35,6 +36,7 @@ def search_documents(
     uploader_id: int | None = None,
     include_history: bool = False,
 ) -> list[DocumentHitData]:
+    """检索资料并返回混合排序结果。"""
     keyword = keyword.strip()
     if not keyword:
         return []
@@ -90,6 +92,7 @@ def _lexical_hits(
     uploader_id: int | None,
     include_history: bool,
 ) -> list[DocumentHitData]:
+    """执行关键词检索并生成命中。"""
     pattern = f"%{keyword}%"
     hits: list[DocumentHitData] = []
     title_stmt = apply_library_scope(
@@ -204,6 +207,7 @@ def _semantic_hits(
     uploader_id: int | None,
     include_history: bool,
 ) -> list[DocumentHitData]:
+    """执行向量检索并生成命中。"""
     vector = library_embeddings.embed_query(keyword)
     if not vector:
         return []
@@ -266,6 +270,7 @@ def _apply_filters(
     uploader_id: int | None,
     version_extension=None,
 ):
+    """给资料检索追加筛选条件。"""
     if project_id is not None:
         stmt = stmt.where(LibraryDocument.project_id == project_id)
     if category:
@@ -286,6 +291,7 @@ def _apply_filters(
 
 
 def _dedupe(hits: list[DocumentHitData]) -> list[DocumentHitData]:
+    """合并重复命中并保留最高分。"""
     best: dict[tuple[int, int], DocumentHitData] = {}
     for hit in hits:
         key = (hit.document.id, hit.version.id)
@@ -315,6 +321,7 @@ def _merge_duplicate_files(entries: list[dict]) -> list[DocumentHitData]:
 
 
 def _highlight(text: str | None, keyword: str, window: int = 70) -> str | None:
+    """为命中片段添加高亮标记。"""
     if not text:
         return None
     position = text.lower().find(keyword.lower())
@@ -326,5 +333,6 @@ def _highlight(text: str | None, keyword: str, window: int = 70) -> str | None:
 
 
 def _snippet(text: str, size: int = 150) -> str:
+    """截取命中位置附近的摘要。"""
     clean = " ".join(text.split())
     return f"{clean[:size]}…" if len(clean) > size else clean

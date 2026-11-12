@@ -10,6 +10,7 @@ AiCallType = Literal["business", "test", "model_refresh"]
 
 
 class AiCallLogOut(BaseModel):
+    """AI 调用日志出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -43,11 +44,13 @@ class AiCallLogOut(BaseModel):
 
 
 class AiCallLogDetail(AiCallLogOut):
+    """AI 调用日志详情出参。"""
     request_body: str | None = None
     response_body: str | None = None
 
 
 class AiCallLogSummary(BaseModel):
+    """AI 调用日志汇总。"""
     calls: int
     successes: int
     failures: int
@@ -60,11 +63,13 @@ class AiCallLogSummary(BaseModel):
 
 
 class AiCallLogOption(BaseModel):
+    """AI 调用日志选项。"""
     value: int
     label: str
 
 
 class AiCallLogOptions(BaseModel):
+    """AI 调用日志选项集合。"""
     providers: list[AiCallLogOption] = Field(default_factory=list)
     models: list[str] = Field(default_factory=list)
     scenes: list[str] = Field(default_factory=list)

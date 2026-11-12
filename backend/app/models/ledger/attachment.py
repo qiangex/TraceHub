@@ -7,6 +7,7 @@ from app.db.base import Base, TimestampMixin
 
 
 class Attachment(Base, TimestampMixin):
+    """记录附件；文件内容存对象存储，这里只保存元数据和对象键。"""
     __tablename__ = "ledger_attachments"
 
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -11,6 +11,7 @@ from app.models.enums import UpdateLogKind
 
 
 class UpdateLog(Base, TimestampMixin):
+    """记录下的评论、状态流转和字段变更时间线。"""
     __tablename__ = "ledger_update_logs"
 
     id: Mapped[int] = mapped_column(primary_key=True)

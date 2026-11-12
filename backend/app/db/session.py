@@ -14,6 +14,7 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 
 
 def get_db() -> Iterator[Session]:
+    """提供请求级数据库会话。"""
     db = SessionLocal()
     try:
         yield db

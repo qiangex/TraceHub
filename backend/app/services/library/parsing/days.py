@@ -36,6 +36,7 @@ SIMPLE_RE = re.compile(rf"(?P<num>{NUMBER_TOKEN})\s*天")
 
 
 def _to_number(token: str) -> float | None:
+    """把文本数字转换为浮点数。"""
     token = token.strip()
     if not token:
         return None
@@ -59,6 +60,7 @@ def _to_number(token: str) -> float | None:
 
 
 def _sum_in_fragment(fragment: str) -> float | None:
+    """汇总片段中的人天表达。"""
     total = 0.0
     found = False
     for match in SIMPLE_RE.finditer(fragment):

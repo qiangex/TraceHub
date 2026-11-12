@@ -24,6 +24,7 @@ target_metadata = Base.metadata
 
 
 def _common_options() -> dict:
+    """返回离线和在线迁移共用的元数据比较配置。"""
     return {
         "target_metadata": target_metadata,
         "compare_type": True,
@@ -31,6 +32,7 @@ def _common_options() -> dict:
 
 
 def run_migrations_offline() -> None:
+    """生成离线迁移 SQL，不建立数据库连接。"""
     context.configure(
         url=settings.database_url,
         literal_binds=True,
@@ -42,6 +44,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """连接数据库并执行在线迁移。"""
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

@@ -7,6 +7,7 @@ from app.db.base import Base, TimestampMixin
 
 
 class Project(Base, TimestampMixin):
+    """业务项目，用于归集记录、资料和工时。"""
     __tablename__ = "ledger_projects"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -25,4 +26,5 @@ class Project(Base, TimestampMixin):
 
     @property
     def dept_name(self) -> str | None:
+        """所属部门名称。"""
         return self.dept.dept_name if self.dept else None

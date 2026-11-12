@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class RoleBase(BaseModel):
+    """角色基础字段。"""
     model_config = ConfigDict(extra="forbid")
 
     role_name: str = Field(min_length=1, max_length=64)
@@ -23,6 +24,7 @@ class RoleCreate(RoleBase):
 
 
 class RoleUpdate(BaseModel):
+    """角色更新入参。"""
     model_config = ConfigDict(extra="forbid")
 
     role_name: str | None = Field(default=None, min_length=1, max_length=64)
@@ -32,6 +34,7 @@ class RoleUpdate(BaseModel):
 
 
 class RoleOut(BaseModel):
+    """角色出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -49,11 +52,13 @@ class RoleOut(BaseModel):
 
 
 class RoleDetail(RoleOut):
+    """角色详情出参。"""
     menu_ids: list[int] = Field(default_factory=list)
     dept_ids: list[int] = Field(default_factory=list)
 
 
 class RoleBrief(BaseModel):
+    """角色摘要出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -73,4 +78,5 @@ class RolePermissionUpdate(BaseModel):
 
 
 class RoleUserUpdate(BaseModel):
+    """角色成员同步请求。"""
     user_ids: list[int] = Field(default_factory=list)

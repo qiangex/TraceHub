@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class MenuBase(BaseModel):
+    """菜单基础字段。"""
     model_config = ConfigDict(extra="forbid")
 
     parent_id: int | None = None
@@ -30,6 +31,7 @@ class MenuCreate(MenuBase):
 
 
 class MenuUpdate(BaseModel):
+    """菜单更新入参。"""
     model_config = ConfigDict(extra="forbid")
 
     parent_id: int | None = None
@@ -56,6 +58,7 @@ class MenuCascadeDelete(BaseModel):
 
 
 class MenuOut(BaseModel):
+    """菜单出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -79,6 +82,7 @@ class MenuOut(BaseModel):
 
 
 class MenuNode(MenuOut):
+    """菜单树节点。"""
     children: list["MenuNode"] = Field(default_factory=list)
 
 

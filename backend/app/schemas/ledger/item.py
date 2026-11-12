@@ -13,6 +13,7 @@ from app.schemas.system.user import UserBrief
 
 
 class ItemCreate(BaseModel):
+    """记录创建入参。"""
     title: str = Field(min_length=1, max_length=255)
     type: ItemType = ItemType.REQUIREMENT
     description: str | None = None
@@ -33,6 +34,7 @@ class ItemCreate(BaseModel):
 
 
 class ItemUpdate(BaseModel):
+    """记录更新入参。"""
     title: str | None = Field(default=None, min_length=1, max_length=255)
     type: ItemType | None = None
     description: str | None = None
@@ -52,6 +54,7 @@ class ItemUpdate(BaseModel):
 
 
 class ItemStatusChangeRequest(BaseModel):
+    """记录状态变更请求。"""
     to: ItemStatus
     note: str | None = Field(default=None, max_length=2000)
 
@@ -73,6 +76,7 @@ class ItemBatchUpdateRequest(BaseModel):
 
     @model_validator(mode="after")
     def _at_least_one_change(self) -> "ItemBatchUpdateRequest":
+        """校验更新请求至少包含一个字段。"""
         if not any(
             [
                 self.status,
@@ -90,6 +94,7 @@ class ItemBatchUpdateRequest(BaseModel):
 
 
 class ItemBatchUpdateResult(BaseModel):
+    """记录批量更新结果。"""
     updated: int = Field(description="实际改动的记录数")
     missing: list[int] = Field(default_factory=list, description="不存在的记录 ID")
 
@@ -101,6 +106,7 @@ class ItemBatchDeleteRequest(BaseModel):
 
 
 class ItemBatchDeleteResult(BaseModel):
+    """记录批量删除结果。"""
     deleted: int = Field(description="实际移入回收站的记录数")
     missing: list[int] = Field(default_factory=list, description="不存在或无权访问的记录 ID")
 
@@ -116,6 +122,7 @@ class ItemPurgeRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_scope(self) -> "ItemPurgeRequest":
+        """校验彻底删除必须指定记录或明确清空回收站。"""
         if not self.ids and not self.purge_all:
             raise ValueError("请选择要彻底删除的记录，或确认清空回收站")
         if self.ids and self.purge_all:
@@ -124,6 +131,7 @@ class ItemPurgeRequest(BaseModel):
 
 
 class ItemPurgeResult(BaseModel):
+    """回收站彻底删除结果。"""
     purged: int = Field(description="实际彻底删除的记录数")
     missing: list[int] = Field(default_factory=list, description="不存在、无权访问或不在回收站的记录 ID")
 
@@ -153,6 +161,7 @@ class ItemBrief(BaseModel):
 
 
 class ItemDetail(ItemBrief):
+    """记录详情出参。"""
     description: str | None = None
     source: str | None = None
     raw_text: str | None = None
@@ -168,10 +177,12 @@ class ItemDetail(ItemBrief):
     @field_validator("description", "raw_text", mode="before")
     @classmethod
     def _empty_to_none(cls, value: object) -> object:
+        """保留原值；空字符串是否落库由字段和业务约束决定。"""
         return value
 
 
 class ItemBoardColumn(BaseModel):
+    """记录看板列。"""
     key: str
     label: str
     total: int = 0

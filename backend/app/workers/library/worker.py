@@ -17,6 +17,7 @@ _stopping = False
 
 
 def main() -> None:
+    """命令行入口。"""
     parser = argparse.ArgumentParser(description="TraceHub 资料库处理 Worker")
     parser.add_argument("--once", action="store_true", help="只处理当前可领取任务后退出")
     args = parser.parse_args()
@@ -45,6 +46,7 @@ def main() -> None:
 
 
 def _request_stop(_signum: int, _frame: object) -> None:
+    """处理停止信号并让 Worker 退出当前循环。"""
     global _stopping
     _stopping = True
 

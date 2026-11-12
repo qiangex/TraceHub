@@ -21,6 +21,7 @@ def generate(
     days: int | None = None,
     project_id: int | None = None,
 ) -> Path:
+    """生成周期报表文件。"""
     days = days or 7
     with SessionLocal() as db:
         report = build_weekly_report(db, days=days, project_id=project_id)
@@ -43,6 +44,7 @@ def generate(
 
 
 def main() -> None:
+    """命令行入口。"""
     parser = argparse.ArgumentParser(description="生成 TraceHub 周期报表")
     parser.add_argument("--days", type=int, default=7, help="统计最近多少天")
     parser.add_argument("--project-id", type=int, default=None)

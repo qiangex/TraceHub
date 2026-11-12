@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserBase(BaseModel):
+    """用户基础字段。"""
     model_config = ConfigDict(extra="forbid")
 
     username: str = Field(min_length=2, max_length=64)
@@ -18,12 +19,14 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
+    """用户创建入参。"""
     password: str = Field(min_length=6, max_length=128)
     role_ids: list[int] = Field(default_factory=list)
     is_active: bool = True
 
 
 class UserUpdate(BaseModel):
+    """用户更新入参。"""
     model_config = ConfigDict(extra="forbid")
 
     display_name: str | None = Field(default=None, max_length=64)
@@ -38,6 +41,7 @@ class UserUpdate(BaseModel):
 
 
 class UserRoleBrief(BaseModel):
+    """用户角色摘要。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -47,6 +51,7 @@ class UserRoleBrief(BaseModel):
 
 
 class UserOut(BaseModel):
+    """用户出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int

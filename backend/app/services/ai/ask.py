@@ -57,6 +57,7 @@ def _week_bounds(offset_weeks: int) -> tuple[date, date]:
 
 
 def _month_bounds(offset_months: int) -> tuple[date, date]:
+    """返回相对月份的首尾日期。"""
     today = local_today()
     year, month = today.year, today.month + offset_months
     year += (month - 1) // 12
@@ -76,6 +77,7 @@ def _apply_time_range(text: str, parsed: ParsedQuery) -> None:
     targets_due = any(word in text for word in ("到期", "截止", "deadline", "交付"))
 
     def set_range(start: date, end: date, label: str) -> None:
+        """按提问语境写入提出时间或到期时间范围。"""
         if targets_due:
             filters.due_after = start
             filters.due_before = end
@@ -110,6 +112,7 @@ def _apply_time_range(text: str, parsed: ParsedQuery) -> None:
 
 
 def _apply_status(text: str, parsed: ParsedQuery) -> None:
+    """把问题中的状态词写入筛选条件。"""
     filters = parsed.filters
 
     closed_signals = ("处理完", "做完", "闭环", "完成", "搞定", "解决完")
@@ -132,6 +135,7 @@ def _apply_status(text: str, parsed: ParsedQuery) -> None:
 
 
 def _apply_type(text: str, parsed: ParsedQuery) -> None:
+    """把问题中的记录类型写入筛选条件。"""
     filters = parsed.filters
     signals: list[tuple[ItemType, tuple[str, ...]]] = [
         (ItemType.ISSUE, ("问题", "整改", "bug", "缺陷", "故障", "报错")),
@@ -146,6 +150,7 @@ def _apply_type(text: str, parsed: ParsedQuery) -> None:
 
 
 def _apply_scope(db: Session, text: str, parsed: ParsedQuery, data_scope: DataScope | None) -> None:
+    """把范围、逾期、停滞、项目和人员条件写入查询。"""
     filters = parsed.filters
 
     if any(keyword in text for keyword in ("超期", "逾期", "过期", "拖了")):
@@ -185,6 +190,7 @@ def _apply_scope(db: Session, text: str, parsed: ParsedQuery, data_scope: DataSc
 
 
 def parse_question(db: Session, question: str, data_scope: DataScope | None = None) -> ParsedQuery:
+    """把自然语言问题解析为结构化筛选条件。"""
     parsed = ParsedQuery()
     _apply_time_range(question, parsed)
     _apply_status(question, parsed)
@@ -243,6 +249,7 @@ DOCUMENT_QUERY_NOISE = {"资料", "文档", "文件", "原文", "附件", "资�
 
 
 def _strip_particles(question: str) -> str:
+    """去掉关键词首尾无意义的助词。"""
     text = question
     for particle in PARTICLES:
         text = text.replace(particle, "")
@@ -268,6 +275,7 @@ def _rule_answer(
     total: int,
     documents: list[DocumentHitData],
 ) -> str:
+    """无法调用模型时按规则生成可解释答案。"""
     if total == 0 and not documents:
         scope = "、".join(parsed.conditions) or "全部记录"
         return f"按「{scope}」没有查到匹配的记录或资料。"
@@ -352,6 +360,7 @@ def _search_library(
 
 
 def _locator_text(locator: dict | None) -> str:
+    """生成用于定位证据的简短文本。"""
     if not locator:
         return ""
     if locator.get("page"):
@@ -376,6 +385,7 @@ def answer_question(
     data_scope: DataScope | None = None,
     user_id: int | None = None,
 ) -> dict:
+    """按解析条件检索记录并生成回答。"""
     parsed = parse_question(db, question, data_scope)
     items, total = list_items(
         db,

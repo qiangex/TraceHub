@@ -9,10 +9,12 @@ from app.schemas.ledger.tag import TagCreate, TagUpdate
 
 
 def list_tags(db: Session) -> list[Tag]:
+    """列出全部标签。"""
     return list(db.execute(select(Tag).order_by(Tag.name)).scalars())
 
 
 def get_tag(db: Session, tag_id: int) -> Tag:
+    """按 ID 读取标签。"""
     tag = db.get(Tag, tag_id)
     if tag is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="标签不存在")
@@ -32,6 +34,7 @@ def get_or_create_by_name(db: Session, name: str) -> Tag:
 
 
 def create_tag(db: Session, payload: TagCreate) -> Tag:
+    """创建标签。"""
     if db.execute(select(Tag).where(Tag.name == payload.name)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="标签已存在")
     tag = Tag(**payload.model_dump())
@@ -42,6 +45,7 @@ def create_tag(db: Session, payload: TagCreate) -> Tag:
 
 
 def update_tag(db: Session, tag: Tag, payload: TagUpdate) -> Tag:
+    """更新标签。"""
     data = payload.model_dump(exclude_unset=True)
     if name := data.get("name"):
         existing = db.execute(select(Tag).where(Tag.name == name, Tag.id != tag.id)).scalar_one_or_none()
@@ -55,5 +59,6 @@ def update_tag(db: Session, tag: Tag, payload: TagUpdate) -> Tag:
 
 
 def delete_tag(db: Session, tag: Tag) -> None:
+    """删除标签。"""
     db.delete(tag)
     db.commit()

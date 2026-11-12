@@ -25,6 +25,7 @@ def add_link(
     actor: User,
     data_scope: DataScope | None,
 ) -> LibraryItemLink:
+    """建立台账记录与资料的关联。"""
     item = item_service.get_item(db, payload.item_id, data_scope=data_scope)
     version = get_version(db, payload.version_id, data_scope) if payload.version_id else document.current_version
     if version is None or version.document_id != document.id:
@@ -62,6 +63,7 @@ def add_link(
 
 
 def list_item_links(db: Session, item_id: int, data_scope: DataScope | None) -> list[LibraryItemLink]:
+    """列出记录关联的资料。"""
     item_service.get_item(db, item_id, data_scope=data_scope)
     return list(
         db.execute(
@@ -119,6 +121,7 @@ def list_document_links(
 
 
 def delete_link(db: Session, link: LibraryItemLink, actor: User) -> None:
+    """解除资料关联。"""
     item = db.get(Item, link.item_id)
     if item is not None:
         item_service.add_log(db, item, f"解除资料「{link.document.title}」的关联", actor, kind="system")

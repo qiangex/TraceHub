@@ -37,6 +37,7 @@ def list_roles(
     keyword: str | None = None,
     role_status: str | None = None,
 ) -> list[RoleOut]:
+    """列出角色。"""
     stmt = select(Role).order_by(Role.role_sort, Role.id)
     if keyword:
         value = f"%{keyword.strip()}%"
@@ -88,6 +89,7 @@ def list_role_menu_options(db: Session, actor: User) -> list[MenuNode]:
 
 
 def _is_menu_grantable(menu: Menu, permissions: set[str], routes: set[str]) -> bool:
+    """判断操作者是否可以授予该菜单。"""
     if menu.perms and menu.perms not in permissions:
         return False
     if menu.menu_type == MenuType.BUTTON:
@@ -97,6 +99,7 @@ def _is_menu_grantable(menu: Menu, permissions: set[str], routes: set[str]) -> b
 
 
 def get_role(db: Session, role_id: int) -> Role:
+    """按 ID 读取角色。"""
     role = db.execute(
         select(Role)
         .where(Role.id == role_id)
@@ -108,6 +111,7 @@ def get_role(db: Session, role_id: int) -> Role:
 
 
 def get_role_detail(db: Session, role: Role) -> RoleDetail:
+    """读取角色详情和权限。"""
     detail = RoleDetail.model_validate(role)
     detail.menu_ids = sorted(menu.id for menu in role.menus)
     detail.dept_ids = sorted(dept.id for dept in role.depts)
@@ -115,6 +119,7 @@ def get_role_detail(db: Session, role: Role) -> RoleDetail:
 
 
 def create_role(db: Session, payload: RoleCreate) -> Role:
+    """创建角色。"""
     role = Role(role_key=generate_role_key(db), **payload.model_dump())
     db.add(role)
     db.commit()
@@ -123,6 +128,7 @@ def create_role(db: Session, payload: RoleCreate) -> Role:
 
 
 def update_role(db: Session, role: Role, payload: RoleUpdate, actor: User) -> Role:
+    """更新角色。"""
     ensure_can_assign_role(db, actor, role)
     data = payload.model_dump(exclude_unset=True)
     if role.role_key == PROTECTED_ADMIN_ROLE_KEY and data.get("status") == "1":
@@ -151,6 +157,7 @@ def generate_role_key(db: Session) -> str:
 
 
 def delete_role(db: Session, role: Role, actor: User) -> None:
+    """删除角色。"""
     ensure_can_assign_role(db, actor, role)
     if role.role_key == PROTECTED_ADMIN_ROLE_KEY:
         raise HTTPException(
@@ -271,6 +278,7 @@ def set_role_users(db: Session, role: Role, user_ids: list[int], actor: User) ->
 
 
 def _load_menus(db: Session, menu_ids: list[int]) -> list[Menu]:
+    """批量加载角色关联菜单。"""
     unique_ids = set(menu_ids)
     if not unique_ids:
         return []
@@ -293,6 +301,7 @@ def _load_menus(db: Session, menu_ids: list[int]) -> list[Menu]:
 
 
 def _load_depts(db: Session, dept_ids: list[int]) -> list[Dept]:
+    """批量加载角色自定义部门。"""
     unique_ids = set(dept_ids)
     if not unique_ids:
         return []

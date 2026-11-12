@@ -225,10 +225,12 @@ def test_frontend_permission_codes_match_backend() -> None:
         pytest.skip("前端源码不在当前测试上下文中")
 
     def parse_backend() -> dict[str, str]:
+        """解析后端 schema 名称。"""
         text = (APP_DIR / "core" / "permissions.py").read_text(encoding="utf-8")
         return dict(re.findall(r'^(PERM_[A-Z0-9_]+) = "([^"]+)"', text, re.MULTILINE))
 
     def parse_frontend() -> dict[str, str]:
+        """解析前端类型名称。"""
         text = frontend_file.read_text(encoding="utf-8")
         return dict(re.findall(r"^export const (PERM_[A-Z0-9_]+) = '([^']+)';", text, re.MULTILINE))
 

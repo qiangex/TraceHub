@@ -10,10 +10,12 @@ from app.core.config import settings
 
 
 def hash_password(plain: str) -> str:
+    """生成密码哈希。"""
     return bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
+    """校验明文密码与哈希是否匹配。"""
     try:
         return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
     except ValueError:
@@ -25,6 +27,7 @@ def create_access_token(
     token_version: int = 0,
     extra: dict[str, Any] | None = None,
 ) -> str:
+    """签发访问令牌。"""
     now = datetime.now(UTC)
     payload: dict[str, Any] = {
         "sub": str(subject),
@@ -39,6 +42,7 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> dict[str, Any] | None:
+    """解析并校验访问令牌。"""
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
     except jwt.PyJWTError:

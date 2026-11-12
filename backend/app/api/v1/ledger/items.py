@@ -109,6 +109,7 @@ def list_items(
     page: PageParam = 1,
     page_size: PageSizeParam = 20,
 ):
+    """记录列表。"""
     items, total = item_service.list_items(
         db,
         filters,
@@ -134,6 +135,7 @@ def get_item_board(
     page_size: PageSizeParam = 50,
     group_by: Annotated[str, Query(pattern="^(status|assignee|priority|project)$")] = "status",
 ):
+    """看板数据。"""
     # 看板按列分页：每列只取当前页，同时返回该列总数
     filters.sort = filters.sort if filters.sort != "-updated_at" else "priority"
     data_scope = resolve_data_scope(db, user)
@@ -166,6 +168,7 @@ def create_item(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_ADD, *ITEM_WRITE_MENUS))],
 ):
+    """新建记录。"""
     return ItemDetail.model_validate(
         item_service.create_item(
             db,
@@ -183,6 +186,7 @@ def export_items(
     user: Annotated[User, Depends(require_menu_access(*ITEM_READ_MENUS))],
     filters: FiltersDep,
 ) -> Response:
+    """导出 Excel（按当前筛选条件）。"""
     data_scope = resolve_data_scope(db, user)
     total = export_service.count_items(db, filters, data_scope=data_scope)
     items = export_service.fetch_items(db, filters, data_scope=data_scope)
@@ -205,6 +209,7 @@ def batch_update_items(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
+    """批量改状态 / 改项目 / 改负责人 / 加减标签。"""
     updated, missing = item_service.batch_update(
         db,
         payload.ids,
@@ -221,6 +226,7 @@ def batch_delete_items(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_REMOVE, *ITEM_WRITE_MENUS))],
 ):
+    """批量删除记录（进回收站）。"""
     deleted, missing = item_service.batch_soft_delete(
         db,
         payload.ids,
@@ -236,6 +242,7 @@ def purge_items(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_REMOVE, *ITEM_WRITE_MENUS))],
 ):
+    """彻底删除回收站记录。"""
     purged, missing = item_service.purge_items(
         db,
         payload.ids,
@@ -251,6 +258,7 @@ def get_item(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
 ):
+    """记录详情。"""
     return ItemDetail.model_validate(get_readable_item(db, user, item_id))
 
 
@@ -261,6 +269,7 @@ def update_item(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
+    """更新记录。"""
     data_scope = resolve_data_scope(db, actor)
     item = item_service.get_item(
         db,
@@ -284,6 +293,7 @@ def delete_item(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_REMOVE, *ITEM_WRITE_MENUS))],
 ) -> None:
+    """删除记录（进回收站）。"""
     item = item_service.get_item(
         db,
         item_id,
@@ -298,6 +308,7 @@ def restore_item(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
+    """从回收站恢复。"""
     item = item_service.get_item(
         db,
         item_id,
@@ -314,6 +325,7 @@ def change_item_status(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
+    """变更状态。"""
     item = item_service.get_item(
         db,
         item_id,
@@ -334,6 +346,7 @@ def add_item_log(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
+    """追加跟进记录。"""
     item = item_service.get_item(
         db,
         item_id,

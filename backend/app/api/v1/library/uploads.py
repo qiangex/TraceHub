@@ -42,6 +42,7 @@ def upload_library_file(
     version_note: Annotated[str | None, Form(description="版本说明")] = None,
     target_document_id: Annotated[int | None, Form(description="直接作为指定资料的新版本")] = None,
 ) -> LibraryUploadResult:
+    """上传资料到暂存区。"""
     content = read_upload(file)
     draft, job = upload_service.upload_draft(
         db,
@@ -69,6 +70,7 @@ def list_library_uploads(
     batch_id: Annotated[str | None, Query(description="上传批次")] = None,
     pending_only: Annotated[bool, Query(description="只看未完成或待确认")] = False,
 ) -> list[LibraryUploadDraftOut]:
+    """上传暂存列表。"""
     return [
         LibraryUploadDraftOut.model_validate(draft)
         for draft in upload_service.list_uploads(
@@ -87,6 +89,7 @@ def resolve_library_upload(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentBrief | None:
+    """确认版本归并。"""
     data_scope = resolve_data_scope(db, actor)
     draft = upload_service.get_upload(db, draft_id, data_scope)
     document = upload_service.resolve_upload(db, draft, payload, actor, data_scope)

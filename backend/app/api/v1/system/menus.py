@@ -20,6 +20,7 @@ def list_menu_tree(
     keyword: Annotated[str | None, Query(description="菜单名称、路由名或权限标识关键词")] = None,
     menu_status: Annotated[str | None, Query(alias="status", description="菜单状态：0 正常，1 停用")] = None,
 ) -> list[MenuNode]:
+    """菜单树。"""
     return menu_service.build_menu_tree(db, keyword, menu_status)
 
 
@@ -27,6 +28,7 @@ def list_menu_tree(
 def list_menu_routes(
     _: Annotated[User, Depends(require_menu_access("sys_menu"))],
 ) -> dict[str, dict[str, str]]:
+    """可绑定静态路由。"""
     return menu_service.STATIC_ROUTES
 
 
@@ -36,6 +38,7 @@ def create_menu(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_ADD, "sys_menu"))],
 ) -> MenuOut:
+    """新增菜单。"""
     return MenuOut.model_validate(menu_service.create_menu(db, payload))
 
 
@@ -45,6 +48,7 @@ def cascade_delete_menus(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_REMOVE, "sys_menu"))],
 ) -> None:
+    """级联删除菜单。"""
     menu_service.cascade_delete_menus(db, payload.menu_ids)
 
 
@@ -55,6 +59,7 @@ def update_menu(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_EDIT, "sys_menu"))],
 ) -> MenuOut:
+    """更新菜单。"""
     return MenuOut.model_validate(menu_service.update_menu(db, menu_service.get_menu(db, menu_id), payload))
 
 
@@ -64,4 +69,5 @@ def delete_menu(
     db: DbSession,
     _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_REMOVE, "sys_menu"))],
 ) -> None:
+    """删除菜单。"""
     menu_service.delete_menu(db, menu_service.get_menu(db, menu_id))

@@ -2,6 +2,7 @@
 
 
 def create_item(client, headers, **overrides):
+    """创建测试用台账记录。"""
     payload = {"title": "登录页报错", "type": "issue", "priority": "high"}
     payload.update(overrides)
     response = client.post("/api/v1/ledger/items", json=payload, headers=headers)
@@ -10,6 +11,7 @@ def create_item(client, headers, **overrides):
 
 
 def test_create_item_returns_code_and_timeline(client, auth_headers, project):
+    """验证创建记录后返回编号和初始化时间线。"""
     item = create_item(client, auth_headers, project_id=project.id, description="Safari 白屏")
     assert item["code"] == f"TH-{item['id']}"
     assert item["status"] == "pending"
@@ -19,11 +21,13 @@ def test_create_item_returns_code_and_timeline(client, auth_headers, project):
 
 
 def test_rejects_unknown_project(client, auth_headers):
+    """验证未知项目会被拒绝。"""
     response = client.post("/api/v1/ledger/items", json={"title": "x", "project_id": 999}, headers=auth_headers)
     assert response.status_code == 400
 
 
 def test_update_item_logs_field_change(client, auth_headers):
+    """验证修改记录会写入字段变更日志。"""
     item = create_item(client, auth_headers)
     response = client.patch(f"/api/v1/ledger/items/{item['id']}", json={"title": "改过的标题"}, headers=auth_headers)
     assert response.status_code == 200
@@ -41,6 +45,7 @@ def test_update_item_logs_field_change(client, auth_headers):
 
 
 def test_update_item_audit_resolves_people_and_dates(client, auth_headers, admin_user, project):
+    """验证审计日志会把人员编号和日期转换为可读值。"""
     item = create_item(client, auth_headers)
     response = client.patch(
         f"/api/v1/ledger/items/{item['id']}",
@@ -62,6 +67,7 @@ def test_update_item_audit_resolves_people_and_dates(client, auth_headers, admin
 
 
 def test_update_item_truncates_long_audit_values(client, auth_headers):
+    """验证审计日志会截断过长的字段值。"""
     item = create_item(client, auth_headers, description="旧描述")
     response = client.patch(
         f"/api/v1/ledger/items/{item['id']}",
@@ -87,6 +93,7 @@ def test_update_item_estimated_days(client, auth_headers):
 
 
 def test_estimate_must_use_half_day_precision(client, auth_headers):
+    """验证估点必须使用半天精度。"""
     response = client.post(
         "/api/v1/ledger/items",
         json={"title": "精度非法", "estimated_days": 0.1},
@@ -104,6 +111,7 @@ def test_estimate_must_use_half_day_precision(client, auth_headers):
 
 
 def test_status_change_sets_completed_at(client, auth_headers):
+    """验证状态流转为完成时会写入完成时间。"""
     item = create_item(client, auth_headers)
     response = client.post(f"/api/v1/ledger/items/{item['id']}/status", json={"to": "done"}, headers=auth_headers)
     assert response.status_code == 200
@@ -115,6 +123,7 @@ def test_status_change_sets_completed_at(client, auth_headers):
 
 
 def test_status_change_with_note(client, auth_headers):
+    """验证状态流转可以附带说明。"""
     item = create_item(client, auth_headers)
     response = client.post(
         f"/api/v1/ledger/items/{item['id']}/status",
@@ -126,12 +135,14 @@ def test_status_change_with_note(client, auth_headers):
 
 
 def test_same_status_rejected(client, auth_headers):
+    """验证重复设置相同状态会被拒绝。"""
     item = create_item(client, auth_headers)
     response = client.post(f"/api/v1/ledger/items/{item['id']}/status", json={"to": "pending"}, headers=auth_headers)
     assert response.status_code == 400
 
 
 def test_soft_delete_and_restore(client, auth_headers):
+    """验证删除进入回收站且可以恢复。"""
     item = create_item(client, auth_headers)
     assert client.delete(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 204
     assert client.get(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 404
@@ -151,6 +162,7 @@ def test_soft_delete_and_restore(client, auth_headers):
 
 
 def test_archived_project_cannot_accept_new_items(client, auth_headers, project):
+    """验证已归档项目不能新增记录。"""
     archived = client.patch(
         f"/api/v1/ledger/projects/{project.id}",
         json={"status": "archived"},
@@ -183,6 +195,7 @@ def test_trash_view_only_returns_deleted(client, auth_headers):
 
 
 def test_add_comment_updates_timeline(client, auth_headers):
+    """验证添加评论会更新记录时间线。"""
     item = create_item(client, auth_headers)
     response = client.post(f"/api/v1/ledger/items/{item['id']}/logs", json={"body": "已联系客户"}, headers=auth_headers)
     assert response.status_code == 201
@@ -195,10 +208,12 @@ def test_add_comment_updates_timeline(client, auth_headers):
 
 
 def test_missing_item_returns_404(client, auth_headers):
+    """验证不存在的记录返回 404。"""
     assert client.get("/api/v1/ledger/items/99999", headers=auth_headers).status_code == 404
 
 
 def test_pagination(client, auth_headers):
+    """验证记录列表分页返回真实总数。"""
     for index in range(5):
         create_item(client, auth_headers, title=f"记录 {index}")
 
@@ -209,6 +224,7 @@ def test_pagination(client, auth_headers):
 
 
 def test_board_groups_by_status(client, auth_headers):
+    """验证看板按状态分组。"""
     create_item(client, auth_headers, title="A")
     item = create_item(client, auth_headers, title="B")
     client.post(f"/api/v1/ledger/items/{item['id']}/status", json={"to": "in_progress"}, headers=auth_headers)
@@ -223,6 +239,7 @@ def test_board_groups_by_status(client, auth_headers):
 
 
 def test_board_paginates_each_column_with_real_total(client, auth_headers):
+    """验证看板每列独立分页并返回真实总数。"""
     for index in range(3):
         create_item(client, auth_headers, title=f"看板分页 {index}")
 
@@ -261,6 +278,7 @@ def test_sort_by_priority_uses_rank_not_alphabet(client, auth_headers):
 
 
 def test_sort_by_title(client, auth_headers):
+    """验证记录列表支持按标题排序。"""
     for title in ("C 任务", "A 任务", "B 任务"):
         create_item(client, auth_headers, title=title)
 

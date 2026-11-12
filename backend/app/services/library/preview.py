@@ -17,6 +17,7 @@ def preview_document(
     document: LibraryDocument,
     version_id: int | None = None,
 ) -> LibraryPreviewOut:
+    """生成资料预览。"""
     version = get_version(db, version_id, None) if version_id else document.current_version
     if version is None or version.document_id != document.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料还没有可预览版本")
@@ -103,6 +104,7 @@ def preview_document(
 
 
 def _decode_text(source: bytes) -> str:
+    """解码资料预览文本。"""
     for encoding in ("utf-8", "utf-8-sig", "gb18030"):
         try:
             return source.decode(encoding)

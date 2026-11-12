@@ -120,4 +120,5 @@ def pin_ai_request_url(url: str, provider_type: str) -> PinnedAiRequest:
 
 
 def _is_private_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """判断地址是否落在内网、回环或保留网段。"""
     return address.is_private or address.is_loopback or address.is_link_local

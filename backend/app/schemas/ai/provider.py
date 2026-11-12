@@ -11,6 +11,7 @@ AiProviderRole = Literal["default", "fallback"]
 
 
 class AiProviderCreate(BaseModel):
+    """AI 模型配置创建入参。"""
     name: str = Field(min_length=1, max_length=128, description="配置名称")
     provider_type: AiProviderType = Field(default="external", description="外部或本地模型服务")
     base_url: str = Field(min_length=1, max_length=512, description="OpenAI 兼容接口基础地址")
@@ -23,11 +24,13 @@ class AiProviderCreate(BaseModel):
     @field_validator("name", "current_model")
     @classmethod
     def _strip_optional_text(cls, value: str | None) -> str | None:
+        """把空白可选文本规范为 None。"""
         return value.strip() or None if value is not None else None
 
     @field_validator("base_url")
     @classmethod
     def _normalize_base_url(cls, value: str) -> str:
+        """去掉服务地址末尾斜杠。"""
         normalized = value.strip().rstrip("/")
         parsed = urlparse(normalized)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -37,10 +40,12 @@ class AiProviderCreate(BaseModel):
     @field_validator("api_key")
     @classmethod
     def _clean_api_key(cls, value: str | None) -> str | None:
+        """把空白密钥规范为 None。"""
         return value.strip() or None if value is not None else None
 
 
 class AiProviderUpdate(BaseModel):
+    """AI 模型配置更新入参。"""
     name: str | None = Field(default=None, min_length=1, max_length=128)
     provider_type: AiProviderType | None = None
     base_url: str | None = Field(default=None, min_length=1, max_length=512)
@@ -54,11 +59,13 @@ class AiProviderUpdate(BaseModel):
     @field_validator("name", "current_model")
     @classmethod
     def _strip_optional_text(cls, value: str | None) -> str | None:
+        """把空白可选文本规范为 None。"""
         return value.strip() or None if value is not None else None
 
     @field_validator("base_url")
     @classmethod
     def _normalize_base_url(cls, value: str | None) -> str | None:
+        """去掉服务地址末尾斜杠。"""
         if value is None:
             return None
         normalized = value.strip().rstrip("/")
@@ -70,10 +77,12 @@ class AiProviderUpdate(BaseModel):
     @field_validator("api_key")
     @classmethod
     def _clean_api_key(cls, value: str | None) -> str | None:
+        """把空白密钥规范为 None。"""
         return value.strip() or None if value is not None else None
 
 
 class AiProviderOut(BaseModel):
+    """AI 模型配置出参。"""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -93,6 +102,7 @@ class AiProviderOut(BaseModel):
 
 
 class AiProviderModelsOut(BaseModel):
+    """AI 模型列表。"""
     provider_id: int
     models: list[str] = Field(default_factory=list)
     current_model: str | None = None

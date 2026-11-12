@@ -1,3 +1,5 @@
+"""配置解析与生产环境安全校验。"""
+
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,7 @@ from app.core.config import Settings, build_database_url
 
 
 def test_default_storage_dir_lives_in_repository_data_directory() -> None:
+    """验证默认存储目录位于仓库 data 目录。"""
     project_root = Path(__file__).resolve().parents[2]
 
     assert Settings.model_config["env_file"] == project_root / ".env"
@@ -15,6 +18,7 @@ def test_default_storage_dir_lives_in_repository_data_directory() -> None:
 
 
 def test_relative_storage_paths_are_resolved_from_repository_root() -> None:
+    """验证相对存储路径以仓库根目录为基准解析。"""
     project_root = Path(__file__).resolve().parents[2]
     settings = Settings(storage_dir="data/uploads", library_embedding_cache_dir=".cache/fastembed")
 
@@ -23,12 +27,14 @@ def test_relative_storage_paths_are_resolved_from_repository_root() -> None:
 
 
 def test_comma_separated_cors_origins_are_supported() -> None:
+    """验证逗号分隔的 CORS 来源配置可以正常解析。"""
     settings = Settings(cors_origins="http://localhost:9527, http://127.0.0.1:9527")
 
     assert settings.cors_origins == ["http://localhost:9527", "http://127.0.0.1:9527"]
 
 
 def test_database_url_builder_encodes_credentials_and_round_trips() -> None:
+    """验证数据库 URL 构造会编码凭据并可回读。"""
     password = "p@ss:/?#[] word"
     url = build_database_url("trace user", password, "db.example.com", 5432, "tracehub")
 
@@ -40,6 +46,7 @@ def test_database_url_builder_encodes_credentials_and_round_trips() -> None:
 
 
 def test_postgres_settings_build_a_connection_url_without_masking_password() -> None:
+    """验证分项数据库配置会生成未脱敏的连接串。"""
     settings = Settings(
         _env_file=None,
         postgres_user="tracehub",
@@ -55,6 +62,7 @@ def test_postgres_settings_build_a_connection_url_without_masking_password() -> 
 
 
 def test_production_rejects_weak_secret_key() -> None:
+    """验证生产环境会拒绝弱密钥。"""
     with pytest.raises(ValueError, match="SECRET_KEY"):
         Settings(
             environment="production",
@@ -66,6 +74,7 @@ def test_production_rejects_weak_secret_key() -> None:
 
 
 def test_production_rejects_weak_or_short_database_password() -> None:
+    """验证生产环境会拒绝弱密码或过短密码。"""
     for password in ("tracehub", "short-pass"):
         with pytest.raises(ValueError, match="数据库密码"):
             Settings(
@@ -78,6 +87,7 @@ def test_production_rejects_weak_or_short_database_password() -> None:
 
 
 def test_production_rejects_unencoded_at_sign_in_database_url() -> None:
+    """验证生产环境会拒绝未编码 @ 的数据库连接串。"""
     with pytest.raises(ValueError, match="未编码的 @"):
         Settings(
             environment="production",

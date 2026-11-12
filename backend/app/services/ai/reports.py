@@ -82,6 +82,7 @@ def summarize_item(db: Session, item: Item, *, user_id: int | None = None) -> di
 
 
 def _describe(items: list[Item], limit: int = 20) -> list[str]:
+    """生成报表中单条记录的可读描述。"""
     return [
         f"[{item.code}] {item.title}"
         f"（{ITEM_TYPE_LABELS.get(item.type, item.type)}"
@@ -141,6 +142,7 @@ def build_weekly_report(
     active = Item.deleted_at.is_(None)
 
     def scoped(stmt: Select) -> Select:
+        """按项目和当前数据范围过滤统计查询。"""
         stmt = apply_item_scope(stmt, data_scope)
         return stmt.where(Item.project_id == project_id) if project_id is not None else stmt
 

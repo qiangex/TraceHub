@@ -48,6 +48,7 @@ def upload_library_version(
     version_note: Annotated[str | None, Form(description="版本说明")] = None,
     batch_id: Annotated[str | None, Form(description="批量上传批次")] = None,
 ) -> LibraryUploadResult:
+    """上传资料新版本。"""
     data_scope = resolve_data_scope(db, actor)
     document = document_service.get_document(db, document_id, data_scope)
     draft, job = upload_service.upload_draft(
@@ -79,6 +80,7 @@ def list_library_versions(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
 ) -> list[LibraryVersionOut]:
+    """资料版本历史。"""
     document = document_service.get_document(db, document_id, resolve_data_scope(db, user))
     return [LibraryVersionOut.model_validate(version) for version in document.versions]
 
@@ -93,6 +95,7 @@ def list_library_version_candidates(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
 ) -> list[LibraryVersionCandidateOut]:
+    """扫描疑似同资料的历史版本。"""
     data_scope = resolve_data_scope(db, user)
     document = document_service.get_document(db, document_id, data_scope)
     return [
@@ -119,6 +122,7 @@ def set_current_library_version(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
+    """设为当前版本。"""
     data_scope = resolve_data_scope(db, actor)
     document = document_service.get_document(db, document_id, data_scope)
     version = version_service.get_version(db, version_id, data_scope)
@@ -140,6 +144,7 @@ def reprocess_library_version(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> Message:
+    """重新处理版本。"""
     data_scope = resolve_data_scope(db, actor)
     document = document_service.get_document(db, document_id, data_scope)
     version = version_service.get_version(db, version_id, data_scope)
@@ -162,6 +167,7 @@ def split_library_version(
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_EDIT, *LIBRARY_WRITE_MENUS))],
 ) -> LibraryDocumentDetail:
+    """把版本拆分为独立资料。"""
     data_scope = resolve_data_scope(db, actor)
     document = document_service.get_document(db, document_id, data_scope)
     version = version_service.get_version(db, version_id, data_scope)
@@ -176,6 +182,7 @@ def get_library_preview_file(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
 ) -> StreamingResponse:
+    """读取资料预览文件。"""
     version = version_service.get_version(db, version_id, resolve_data_scope(db, user))
     storage = get_storage()
     storage_key = library_storage.preview_file_key(version)
@@ -197,6 +204,7 @@ def download_library_version(
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
 ) -> StreamingResponse:
+    """下载资料原文件。"""
     version = version_service.get_version(db, version_id, resolve_data_scope(db, user))
     storage = get_storage()
     if not storage.exists(version.storage_key):

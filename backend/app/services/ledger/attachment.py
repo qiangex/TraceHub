@@ -76,6 +76,7 @@ def create_attachment_from_upload(
     limit = settings.max_upload_mb * 1024 * 1024
 
     def chunks():
+        """分块读取上传内容，并在写入存储前校验总大小。"""
         total = 0
         while chunk := stream.read(1024 * 1024):
             total += len(chunk)
