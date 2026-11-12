@@ -26,6 +26,19 @@ test('项目页默认卡片，可切换紧凑表格并分页', async ({ appPage 
   await expect(appPage.locator('.project-card')).toHaveCount(12);
 });
 
+test('无项目时展示引导空态，不显示无意义的零值筛选栏', async ({ appPage, apiMock }) => {
+  apiMock.projects.splice(0);
+  apiMock.summaries.splice(0);
+
+  await appPage.goto('/ledger/projects');
+
+  await expect(appPage.getByRole('heading', { name: '建立第一个项目' })).toBeVisible();
+  await expect(appPage.getByText('项目组合 · 从归口开始')).toBeVisible();
+  await expect(appPage.getByRole('button', { name: '新建第一个项目' })).toBeVisible();
+  await expect(appPage.getByText('全部 0')).toHaveCount(0);
+  await expect(appPage.locator('.project-pulse')).toHaveCount(0);
+});
+
 test('1280 宽桌面下紧凑表格仍显示风险与操作列', async ({ appPage }) => {
   await appPage.setViewportSize({ width: 1280, height: 800 });
   await appPage.goto('/ledger/projects');

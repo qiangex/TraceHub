@@ -1,6 +1,7 @@
 const local: App.I18n.Schema = {
   system: {
     title: 'TraceHub',
+    subtitle: 'Engineering & Operations Traceability Platform',
     updateTitle: 'System Version Update Notification',
     updateContent: 'A new version of the system has been detected. Do you want to refresh the page immediately?',
     updateConfirm: 'Refresh immediately',
@@ -224,7 +225,7 @@ const local: App.I18n.Schema = {
     inbox: "Today's Actions",
     ledger: 'Ledger',
     ledger_items: 'Ledger',
-    search: 'Ledger Search',
+    search: 'Smart Search',
     ledger_board: 'Board',
     ledger_projects: 'Projects',
     library: 'Library',
@@ -247,10 +248,37 @@ const local: App.I18n.Schema = {
   },
   page: {
     login: {
+      brand: {
+        eyebrow: 'Engineering & Operations Traceability Platform',
+        headlineLead: 'Every engineering and operations action,',
+        headlineAccent: 'made traceable.',
+        description:
+          'From discovery and resolution to review, projects, records, documents, and evidence stay connected.',
+        traceLabel: 'One trace chain from discovery to review',
+        stepDiscover: 'Discovery',
+        stepDiscoverDesc: 'Capture the signal',
+        stepDispose: 'Resolution',
+        stepDisposeDesc: 'Keep process and evidence',
+        stepReview: 'Review',
+        stepReviewDesc: 'Return knowledge to the team',
+        featureTrace: 'End-to-end traceability',
+        featureEvidence: 'Unified evidence',
+        featureCollaboration: 'Engineering & Ops',
+        footer: 'Engineering and operations, on one timeline'
+      },
       common: {
+        workspace: 'Internal Workspace',
         loginOrRegister: 'Login',
         userNamePlaceholder: 'Please enter user name',
         passwordPlaceholder: 'Please enter password',
+        userNameLabel: 'Account',
+        passwordLabel: 'Password',
+        title: 'Sign in to your workspace',
+        description: 'Use your enterprise account to enter TraceHub',
+        signIn: 'Enter workspace',
+        signingIn: 'Signing in',
+        accessHint: 'Authorized members only',
+        supportHint: 'Unable to sign in? Contact your administrator',
         confirm: 'Confirm',
         loginSuccess: 'Login successfully',
         welcomeBack: 'Welcome back, {userName} !'

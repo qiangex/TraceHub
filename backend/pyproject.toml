@@ -1,7 +1,7 @@
 [project]
 name = "tracehub-api"
 version = "0.1.0"
-description = "TraceHub - 需求与整改问题台账"
+description = "TraceHub - 研发与运维追溯平台"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",

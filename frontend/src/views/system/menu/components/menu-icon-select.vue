@@ -20,7 +20,7 @@ const iconOptions: IconOption[] = [
   { value: 'mdi:archive-arrow-down-outline', label: '记录管理' },
   { value: 'mdi:briefcase-variant-outline', label: '项目管理' },
   { value: 'mdi:notebook-edit-outline', label: '记录台账' },
-  { value: 'mdi:file-search-outline', label: '台账检索' },
+  { value: 'mdi:file-search-outline', label: '智能检索' },
   { value: 'mdi:view-column-outline', label: '记录看板' },
   { value: 'mdi:chart-box-outline', label: '报表中心' },
   { value: 'mdi:calendar-week-outline', label: '周报汇总' },

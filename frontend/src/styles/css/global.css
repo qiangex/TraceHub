@@ -48,8 +48,16 @@ body,
   text-autospace: normal;
 }
 
+/*
+ * 布局自己管理滚动区域（AdminLayout 与登录页内部的滚动容器），
+ * 根节点不再滚动，避免刷新时内容高度短暂变化闪出页面滚动条。
+ */
+html,
+body {
+  overflow: hidden;
+}
+
 html {
-  overflow-x: hidden;
   color: rgb(var(--base-text-color));
 }
 

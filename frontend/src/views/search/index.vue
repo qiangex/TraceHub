@@ -265,7 +265,7 @@ function focusQuestion() {
       <div v-if="asking && !answer" class="search-loading" aria-live="polite">
         <span class="search-loading__mark"><NSpin :size="24" /></span>
         <div>
-          <h1>正在检索台账</h1>
+          <h1>正在检索记录与资料</h1>
           <p>解析筛选条件，并核对记录与资料。</p>
         </div>
       </div>

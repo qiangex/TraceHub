@@ -313,6 +313,7 @@ declare namespace App {
     type Schema = {
       system: {
         title: string;
+        subtitle: string;
         updateTitle: string;
         updateContent: string;
         updateConfirm: string;
@@ -474,10 +475,36 @@ declare namespace App {
       route: Record<I18nRouteKey, string>;
       page: {
         login: {
+          brand: {
+            eyebrow: string;
+            headlineLead: string;
+            headlineAccent: string;
+            description: string;
+            traceLabel: string;
+            stepDiscover: string;
+            stepDiscoverDesc: string;
+            stepDispose: string;
+            stepDisposeDesc: string;
+            stepReview: string;
+            stepReviewDesc: string;
+            featureTrace: string;
+            featureEvidence: string;
+            featureCollaboration: string;
+            footer: string;
+          };
           common: {
+            workspace: string;
             loginOrRegister: string;
             userNamePlaceholder: string;
             passwordPlaceholder: string;
+            userNameLabel: string;
+            passwordLabel: string;
+            title: string;
+            description: string;
+            signIn: string;
+            signingIn: string;
+            accessHint: string;
+            supportHint: string;
             confirm: string;
             loginSuccess: string;
             welcomeBack: string;

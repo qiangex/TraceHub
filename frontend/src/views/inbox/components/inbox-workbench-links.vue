@@ -12,8 +12,8 @@ const links = [
   },
   {
     name: 'search',
-    title: '台账检索',
-    hint: '用自然语言找上下文',
+    title: '智能检索',
+    hint: '用自然语言找记录和资料',
     icon: 'mdi:file-search-outline',
   },
   {

@@ -715,7 +715,7 @@ def _seed_initial_data() -> None:
         (
             "search",
             None,
-            "台账检索",
+            "智能检索",
             2,
             "/search",
             "search",

@@ -1,6 +1,7 @@
 const local: App.I18n.Schema = {
   system: {
     title: 'TraceHub',
+    subtitle: '研发与运维追溯平台',
     updateTitle: '系统版本更新通知',
     updateContent: '检测到系统有新版本发布，是否立即刷新页面？',
     updateConfirm: '立即刷新',
@@ -220,7 +221,7 @@ const local: App.I18n.Schema = {
     inbox: '今日行动',
     ledger: '台账管理',
     ledger_items: '记录台账',
-    search: '台账检索',
+    search: '智能检索',
     ledger_board: '记录看板',
     ledger_projects: '项目管理',
     library: '资料库',
@@ -243,10 +244,36 @@ const local: App.I18n.Schema = {
   },
   page: {
     login: {
+      brand: {
+        eyebrow: '研发与运维追溯平台',
+        headlineLead: '让每一次研发与运维动作',
+        headlineAccent: '都有迹可循',
+        description: '从问题发现、处置到复盘，项目、记录、资料与证据在同一处关联。',
+        traceLabel: '一条贯穿研发与运维的追溯链',
+        stepDiscover: '问题发现',
+        stepDiscoverDesc: '线索进入统一记录',
+        stepDispose: '闭环处置',
+        stepDisposeDesc: '过程与证据持续沉淀',
+        stepReview: '复盘沉淀',
+        stepReviewDesc: '经验回到团队知识',
+        featureTrace: '全链路追溯',
+        featureEvidence: '统一知识证据',
+        featureCollaboration: '研发运维协同',
+        footer: '研发与运维，在同一条时间线上协作'
+      },
       common: {
+        workspace: '内部工作台',
         loginOrRegister: '登录',
         userNamePlaceholder: '请输入用户名',
         passwordPlaceholder: '请输入密码',
+        userNameLabel: '账号',
+        passwordLabel: '密码',
+        title: '登录工作台',
+        description: '使用企业账号进入 TraceHub',
+        signIn: '进入工作台',
+        signingIn: '正在进入',
+        accessHint: '仅限授权成员访问',
+        supportHint: '无法登录？请联系系统管理员',
         confirm: '确认',
         loginSuccess: '登录成功',
         welcomeBack: '欢迎回来，{userName} ！'

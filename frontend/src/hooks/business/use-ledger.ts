@@ -51,7 +51,7 @@ export function useLedger(reload: () => Promise<void>) {
   const quickView = ref<LedgerView>(LedgerView.All);
   const batchDeleting = ref(false);
   const purging = ref(false);
-  /** 由外部链接带进来、但不在面板上展示的时间条件（台账检索、周报、今日行动） */
+  /** 由外部链接带进来、但不在面板上展示的时间条件（智能检索、周报、今日行动） */
   const extraRange = ref<Api.Item.Filters>({});
 
   const filters = reactive<LedgerFilterState>({

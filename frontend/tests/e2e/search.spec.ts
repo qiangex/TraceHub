@@ -7,6 +7,7 @@ async function askCustom(appPage: import('@playwright/test').Page, question: str
 
 test('结构化查询只展示记录，不混入资料线索', async ({ appPage }) => {
   await appPage.goto('/search');
+  await expect(appPage.getByRole('menuitem', { name: '智能检索' })).toBeVisible();
   await appPage.getByRole('button', { name: /今天到期的记录/ }).click();
 
   await expect(appPage.getByRole('heading', { name: '支撑记录' })).toBeVisible();

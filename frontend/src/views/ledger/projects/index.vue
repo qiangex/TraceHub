@@ -285,7 +285,7 @@ onActivated(() => {
 
 <template>
   <div class="th-page th-projects flex min-h-0 flex-1 flex-col">
-    <PageHeader class="shrink-0">
+    <PageHeader v-if="summaries.length" class="shrink-0">
       <template #left>
         <NRadioGroup v-model:value="statusView" size="small">
           <NRadioButton value="all">全部 {{ projects.length }}</NRadioButton>
@@ -475,15 +475,74 @@ onActivated(() => {
           </div>
         </section>
 
-        <section v-else-if="!loading" class="project-empty project-empty--first card">
-          <span class="project-empty__icon">
-            <SvgIcon icon="mdi:folder-plus-outline" />
-          </span>
-          <div>
-            <h3 class="text-14px font-600">{{ emptyState.title }}</h3>
-            <p class="text-12px leading-18px">{{ emptyState.hint }}</p>
+        <section v-else-if="!loading" class="project-empty project-empty--first card flex-1">
+          <div class="project-empty__visual" aria-hidden="true">
+            <span class="project-empty__halo"></span>
+            <span class="project-empty__mark">
+              <SvgIcon icon="mdi:folder-plus-outline" />
+            </span>
+            <span class="project-empty__float project-empty__float--records">
+              <SvgIcon icon="mdi:format-list-checks" />
+              记录归口
+            </span>
+            <span class="project-empty__float project-empty__float--risk">
+              <SvgIcon icon="mdi:chart-timeline-variant" />
+              风险汇总
+            </span>
+            <span class="project-empty__float project-empty__float--progress">
+              <SvgIcon icon="mdi:check-circle-outline" />
+              进度可视
+            </span>
           </div>
-          <NButton v-if="canAdd" type="primary" @click="openCreate">新建第一个项目</NButton>
+
+          <div class="project-empty__copy">
+            <span class="project-empty__eyebrow">
+              <SvgIcon icon="mdi:briefcase-variant-outline" />
+              项目组合 · 从归口开始
+            </span>
+            <h2>建立第一个项目</h2>
+            <p class="project-empty__lead">
+              把零散记录归到项目里，未闭环、超期和停滞情况会集中显示在这里，后续跟进会更有条理。
+            </p>
+
+            <ol class="project-empty__steps">
+              <li>
+                <span>01</span>
+                <div>
+                  <strong>建立项目</strong>
+                  <small>确定负责人和所属部门</small>
+                </div>
+              </li>
+              <li>
+                <span>02</span>
+                <div>
+                  <strong>归入记录</strong>
+                  <small>在台账为记录选择项目</small>
+                </div>
+              </li>
+              <li>
+                <span>03</span>
+                <div>
+                  <strong>查看组合</strong>
+                  <small>集中识别超期与停滞</small>
+                </div>
+              </li>
+            </ol>
+
+            <div class="project-empty__actions">
+              <NButton v-if="canAdd" type="primary" @click="openCreate">
+                <template #icon><SvgIcon icon="mdi:plus" /></template>
+                新建第一个项目
+              </NButton>
+              <span class="project-empty__note">
+                {{
+                  canAdd
+                    ? '已有记录也可以先在台账中归入项目。'
+                    : '当前账号暂无新建项目权限，请联系管理员。'
+                }}
+              </span>
+            </div>
+          </div>
         </section>
       </div>
     </NSpin>

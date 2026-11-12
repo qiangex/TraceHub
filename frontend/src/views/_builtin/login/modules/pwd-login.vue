@@ -32,30 +32,83 @@ const rules = computed<Record<keyof FormModel, App.Global.FormRule[]>>(() => {
 });
 
 async function handleSubmit() {
-  await validate();
+  if (authStore.loginLoading) return;
+
+  try {
+    await validate();
+  } catch {
+    return;
+  }
+
   await authStore.login(model.userName, model.password);
 }
+
+const submitText = computed(() =>
+  authStore.loginLoading ? $t('page.login.common.signingIn') : $t('page.login.common.signIn')
+);
 </script>
 
 <template>
-  <NForm ref="formRef" :model="model" :rules="rules" size="large" :show-label="false" @keyup.enter="handleSubmit">
-    <NFormItem path="userName">
-      <NInput v-model:value="model.userName" :placeholder="$t('page.login.common.userNamePlaceholder')" />
-    </NFormItem>
-    <NFormItem path="password">
-      <NInput
-        v-model:value="model.password"
-        type="password"
-        show-password-on="click"
-        :placeholder="$t('page.login.common.passwordPlaceholder')"
-      />
-    </NFormItem>
-    <NSpace vertical :size="24">
-      <NButton type="primary" size="large" round block :loading="authStore.loginLoading" @click="handleSubmit">
-        {{ $t('common.confirm') }}
-      </NButton>
-    </NSpace>
+  <NForm
+    ref="formRef"
+    class="login-form"
+    :model="model"
+    :rules="rules"
+    size="large"
+    :show-label="false"
+    @keyup.enter="handleSubmit"
+  >
+    <div class="login-field">
+      <label class="login-field__label" for="login-user-name">{{ $t('page.login.common.userNameLabel') }}</label>
+      <NFormItem path="userName">
+        <NInput
+          v-model:value="model.userName"
+          class="login-input"
+          :input-props="{
+            id: 'login-user-name',
+            autocomplete: 'username',
+            autocapitalize: 'off',
+            spellcheck: false
+          }"
+          :placeholder="$t('page.login.common.userNamePlaceholder')"
+        >
+          <template #prefix>
+            <SvgIcon icon="mdi:account-outline" />
+          </template>
+        </NInput>
+      </NFormItem>
+    </div>
+
+    <div class="login-field">
+      <label class="login-field__label" for="login-password">{{ $t('page.login.common.passwordLabel') }}</label>
+      <NFormItem path="password">
+        <NInput
+          v-model:value="model.password"
+          class="login-input"
+          type="password"
+          show-password-on="click"
+          :input-props="{ id: 'login-password', autocomplete: 'current-password' }"
+          :placeholder="$t('page.login.common.passwordPlaceholder')"
+        >
+          <template #prefix>
+            <SvgIcon icon="mdi:lock-outline" />
+          </template>
+        </NInput>
+      </NFormItem>
+    </div>
+
+    <NButton
+      class="login-submit"
+      type="primary"
+      size="large"
+      block
+      :loading="authStore.loginLoading"
+      @click="handleSubmit"
+    >
+      <span class="login-submit__content">
+        <span>{{ submitText }}</span>
+        <SvgIcon v-if="!authStore.loginLoading" icon="mdi:arrow-right" />
+      </span>
+    </NButton>
   </NForm>
 </template>
-
-<style scoped></style>
