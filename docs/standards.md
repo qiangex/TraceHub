@@ -1,0 +1,378 @@
+# TraceHub 开发规范
+
+这份文档是 TraceHub 的编码约定唯一来源。新增或修改功能都按这里写；
+碰到不合规的旧代码，改到哪就修到哪。
+
+本地开发、命令和排障见 [development.md](development.md)，部署和运维见
+[operations.md](operations.md)。本文只维护编码规则，不重复操作命令和部署步骤。
+
+## 1. 通用原则
+
+1. 只用框架和依赖的官方支持写法，不绕框架、不改依赖源码、不用私有 API。
+2. 技术方案从本项目需求推导，不照搬其他项目或历史习惯。
+3. 按既有分层写，不新增平行结构、别名文件或兼容入口。
+4. 改行为就要补测试并执行对应检查，不写“应该能跑”。
+5. 前端以 SoybeanAdmin 为准；本文没写到的细节先看底座实现。
+
+## 2. 项目结构
+
+### 2.1 前端
+
+依赖只能从上往下：
+
+```text
+views → components / hooks → store / service → typings / utils / enum / constants
+```
+
+反向依赖不允许，例如 `utils` import 页面、`service` import 组件。
+
+```text
+frontend/src/
+├─ main.ts / App.vue       入口与根组件
+├─ service/request/        唯一请求实例、拦截器和查询参数工具
+├─ service/api/            按业务域拆分的接口函数
+├─ typings/api/            Api.* 接口类型
+├─ store/modules/          Pinia store
+├─ router/                 自动路由、内置路由和守卫
+├─ layouts/                base / blank 布局与公共模块
+├─ components/common/      与业务无关的通用组件
+├─ components/custom/      跨页面复用的业务组件
+├─ hooks/common/           通用 hooks
+├─ hooks/business/         业务 hooks
+├─ views/                  页面、页面私有组件和模块
+├─ theme/ locales/ styles/ 主题、文案和样式
+└─ enum/ constants/ utils/ 枚举、常量和纯函数
+```
+
+- 页面写 `views/<页面>/index.vue`，私有组件放 `views/<页面>/components/`，
+  私有 TS 放 `views/<页面>/modules/`。
+- 页面样式放 `styles/pages/<域>/<页面>.css`，`views/` 下不能有 `.css`。
+- 页面里不能直接发请求，也不能重新定义接口类型。
+
+### 2.2 后端
+
+```text
+backend/app/
+├─ api/v1/     路由：HTTP、依赖、权限、状态码
+├─ schemas/    Pydantic 入参出参
+├─ services/   业务规则和事务编排
+├─ models/     SQLAlchemy 2.0 模型
+├─ core/       配置、权限、时间、存储
+├─ db/         Base、TimestampMixin、会话
+├─ workers/    后台任务
+└─ main.py     FastAPI 入口
+```
+
+调用方向为 `api → services → models`，`schemas` 双向使用：
+
+- 路由不写业务逻辑，不返回 `Response`，不拼文件路径。
+- 业务判断放 service；需要拒绝时抛 `HTTPException`。
+- 同一实体在 model、schema、service、route 和前端类型中使用同一词根。
+
+### 2.3 拆分
+
+拆分按职责，不按行数。
+
+- 默认一个实体一个 model / schema / service 文件，一个资源一个路由文件。
+- 只有同一实体存在多个独立职责时，才把 service 改成同名包，按
+  `query.py` / `command.py` / `board.py` 等真实职责拆分。
+- 解析器、OCR、嵌入等可独立测试的能力可以建子目录。
+- 只被一个函数用一次的几行辅助逻辑留在原文件。
+- `__init__.py` 和 `index.ts` 只做导出装配，不放业务逻辑。
+- 删除文件后同步删除空目录、无人引用的导出和旧别名。
+
+`python3 scripts/check_structure.py` 会检查目录、命名、表名、路由、组件名、
+页面样式位置和 service 动作词；`make lint` 已包含该检查。
+
+## 3. 命名
+
+一个实体只能有一个词根。改名时，模型、表名、schema、service、路由、前端类型、
+页面和文案一起改。
+
+### 3.1 前端
+
+| 对象 | 规则 | 示例 |
+| --- | --- | --- |
+| 目录 / 文件 | kebab-case | `item-form-dialog.vue`、`use-ledger.ts` |
+| 页面入口 | `<页面>/index.vue` | `ledger/items/index.vue` |
+| 详情页 | `<资源单数>/[id].vue` | `ledger/item/[id].vue` |
+| 页面私有组件 | 页面前缀 + kebab-case，并登记到 `PAGE_COMPONENT_PREFIXES` | `items-filter-bar.vue` |
+| 组件名 | `defineOptions({ name })` 用 PascalCase，且等于文件名 | `ItemsFilterBar` |
+| 页面入口组件 | `index.vue` / `[id].vue` 不手写组件名，由路由插件注入 | — |
+| 自动导入组件 | `components/**` 下不得重名 | — |
+| 页面私有 TS | kebab-case；composable 用 `use-*` | `use-project-view.ts` |
+| service 函数 | 动作前缀 + 资源 | `fetchItemDetail`、`batchDeleteItems` |
+| 接口类型 | `typings/api/<域>.d.ts` 中的 `Api.<域>.*` | `Api.Item.Detail` |
+| store | `store/modules/<域>/index.ts`，id 取 `SetupStoreId` | — |
+| 页面样式 | `styles/pages/<域>/<页面>.css` | `styles/pages/ledger/items.css` |
+| TS 变量 / 函数 | camelCase | `currentProjectId` |
+| TS 类型 / 枚举 / 组件 | PascalCase | `ItemStatus` |
+| 与后端 JSON 对齐的字段 | snake_case | `project_id` |
+| 常量 | UPPER_SNAKE_CASE | `ITEM_CLOSED_STATUSES` |
+
+`views/system/tag/` 生成路由名 `system_tag`，再由插件转换为 `sys_tag`。
+页面私有组件前缀要同步登记到 `scripts/check_structure.py`。
+
+### 3.2 后端
+
+| 对象 | 规则 | 示例 |
+| --- | --- | --- |
+| Python 模块 | snake_case | `import_task.py` |
+| 模型 / schema / service 文件 | 实体单数 | `item.py`、`import_task.py` |
+| 路由文件 | 资源复数，单例能力除外 | `items.py`、`auth.py`、`settings.py` |
+| ORM 类 | 单数 PascalCase，与模型文件同词根 | `LibraryImportTask` |
+| 数据表 | `<域前缀>_<实体>[_<限定词>]`，2–3 段、最多 24 字符 | `library_import_tasks` |
+| schema | `<实体><角色>` | `LibraryImportTaskCreate` |
+| URL | `/api/v1/<域>/<资源复数>[/{id}][/<动作>]` | `/ledger/import-tasks/{task_id}` |
+| 路由 / service 函数 | `<动词>_<资源>[_<限定>]` | `list_import_tasks`、`change_status` |
+| Python 变量 / 函数 | snake_case | `current_project_id` |
+| 布尔值 | `is_ / has_ / can_` | `is_archived` |
+| 单字母变量 | 禁止，脚本仅保留 `_ / i / e / x / y` | — |
+
+表名域前缀固定为 `sys_` / `ledger_` / `library_` / `ai_`。
+系统表沿用单数 `sys_user`，其他域用复数 `ledger_items`、`library_versions`。
+
+schema 后缀使用：
+
+```text
+Base / Create / Update / Out / Detail / Brief / Node / Option / Options /
+Request / Response / Result / Row / Entry / Group / Hit / Image / Column /
+Delete / Stats / Summary / Page / Message
+```
+
+独立域语义的 schema 带域前缀，例如 `Ai*`、`LibraryImport*`。
+新增角色后缀时，先更新本文和结构脚本。
+
+路由动词约定：
+
+- 集合、树、选项、统计用 `list_*`。
+- 单资源或单例设置用 `get_*`。
+- 构造成果用 `build_*` / `render_*`；刷新上游用 `refresh_*`。
+- 删除统一用 `delete_*`，移入回收站也写在 summary 和 service 里。
+- 实体自己的 service 内可以省略资源名；跨实体调用时写完整名。
+
+## 4. 前端规范
+
+### 4.1 底座与路由
+
+- 使用 SoybeanAdmin v2.3.0，只增加 TraceHub 业务页面。
+- `src/router/elegant/**` 是生成物，不手改。菜单图标、排序和可见性补到
+  `build/plugins/router.ts` 的 `businessRouteMeta`。
+- 新增页面至少补：`views` 页面、`businessRouteMeta`、`locales` 的
+  `route.<路由名>`；详情页再加 `hideInMenu` 和 `activeMenu`。
+- 纯分组目录不放 `index.vue`，但分组本身也要有 `icon` / `order`。
+- 免登录、异常页和外部页改 `router/routes/builtin.ts`，不要删除生成路由后重建。
+- 必须修改底座文件时在明面上改，并写一句修改原因，方便同步上游。
+- 多标签页、主题、水印、菜单搜索和 i18n 等底座能力不能裁剪。
+- 内置登录页 `views/_builtin/login/modules/` 是唯一目录结构例外。
+
+### 4.2 请求与类型
+
+- 页面、组件和 store 不能直接使用 axios；`request(` 只出现在 `service/api/*`。
+- 一个接口一个函数，GET 用 `fetch / download / export / refresh`，
+  写操作直接使用动作词：`create / update / delete / change / login / upload / retry /
+  commit / resolve / merge / split`。
+- 列表用 `fetchXxx`，详情用 `fetchXxxDetail`，不要在 `fetch` 后再叠加双动词。
+- 类型写在 `typings/api/<域>.d.ts`，页面直接使用 `Api.<域>.*`，不写 import。
+- 同一实体命名空间内用 `ListItem / Detail / Brief / CreatePayload / UpdatePayload`；
+  专用操作才用 `CommitPayload`、`ResolvePayload`。
+- API 是标准 REST：HTTP 状态码即结果，响应体就是数据，不包 `{ code, data }`。
+- `createFlatRequest` 返回 `{ data, error, response }`，必须判断 `error === null`。
+- 查询参数统一用 `toQueryParams()`；空值会被丢弃，数组会转成重复参数。
+- 下载请求声明 `request<Blob, 'blob'>({ ..., responseType: 'blob' })`，
+  文件名用 `parseFilename` 从 `content-disposition` 读取。
+- 401、FastAPI `detail` 和错误去重由拦截器处理，页面不重复 try/catch 弹提示。
+
+### 4.3 Store、hooks 与组件
+
+- store 用 `defineStore(SetupStoreId.Xxx, () => { ... })`，id 不写字符串。
+- 每个 store 暴露 `resetStore()`；登出或切换用户时按顺序重置。
+- 项目、标签、成员等全局字典放 `meta` store，页面不重复请求；
+  维护完成后调用 `metaStore.load(true)`。
+- `auth` store 只负责登录态、令牌、菜单路由键和按钮权限码。
+- `hooks/common/` 放跨页面逻辑，`hooks/business/` 放业务逻辑，文件名统一 `use-xxx.ts`。
+- 列表查询把所有条件合成一个 `queryKey`，只留一个 watcher；不要在字段 watch 之外再手动 `reload()`。
+- 组件分 `components/common/`、`components/custom/`、`views/<页面>/components/` 三层。
+- 组件不直接改 props；子组件需要改父状态时抛 patch 事件。
+- 批量修改用“本地草稿 + 一次 submit”，控件 change 不自动发请求。
+- emits 用 camelCase 声明，模板监听用 kebab-case。
+
+### 4.4 页面与交互
+
+- 主页面使用 `<PageHeader>` 时只放上下文，默认不写 `title`，不在顶部放操作按钮。
+- 列表页一页一张卡片，内部依次是查询条（含操作按钮）、表格、分页器。
+- 表格有列分隔线、跨页连续序号、固定右侧操作列；需要排序的字段用表头排序。
+  标题列表头居中、正文左对齐，其他列默认居中。
+- 查询条件用 placeholder 和 `aria-label` 说明，不显示字段标签；筛选变化后自动查询。
+- 长内容（时间线、附件、正文、汇总）设置固定 `max-height` 并在内部滚动。
+- 弹窗默认单栏，宽度不超过视口；内容区滚动，底部“取消 / 保存”固定可见。
+- 编辑保存、状态流转、批量修改、删除、停用账号、导入入库等写操作必须先确认。
+- 表格只能通过标题或详情按钮进入详情，不能整行点击。
+- 消息和确认统一用 `window.$message` / `window.$dialog`，不使用 `useMessage()` / `useDialog()`。
+  确认按钮文案统一为「确认」。
+- 加载态用 `useLoading()`，布尔开关用 `useBoolean()`。
+- 表格用 `useNaivePaginatedTable()`，分页状态只有一份；每页条数通过
+  `paginationProps.pageSizes` 配置。
+- 表格外观只使用 `NDataTable` 官方属性和列属性，不写内部结构 CSS，
+  不在页面里重复定义 `tableThemeOverrides`。
+- `scroll-x` 按列宽求和计算，不写魔法数字。
+
+### 4.5 主题与 UnoCSS
+
+- 全局令牌只在 `theme/settings.ts`、`theme/vars.ts`、`global.css` 和 `uno.config.ts` 维护。
+- 页面样式放 `styles/pages/<域>/<页面>.css`，由页面用 `<style src>` 引入。
+- 页面不写死十六进制色值，使用语义类或 CSS 变量；单页配色挂在页面根节点。
+- 卡片统一用 `card` / `card-pad`，不重复拼圆角、边框和背景。
+- UnoCSS 单位写全：`mb-16px`、`text-13px`、`rd-8px`，不使用 Tailwind 的 `mb-4` 语义。
+- 深色模式用 `dark:` 或语义变量，不在页面写 `.dark .xxx` 选择器。
+- 只做桌面 Web。保留页面不横向溢出的兜底，宽表格只在表格内部滚动；
+  不新增窄屏断点、移动分页或小屏弹窗布局。
+
+### 4.6 Vue、模板与自动导入
+
+- 使用 `<script setup lang="ts">` 和 Composition API，不写 Options API，不用 `this`。
+- props / emits 用类型声明，双向绑定用 `defineModel`。
+- import 顺序为 Vue / 第三方 → 空行 → `@/` 绝对路径。
+- `.vue` 模板中的 Naive UI、`src/components`、`hooks`、`utils` 自动导入；
+  `.ts` 文件必须显式 import。
+- 图标统一用 `<SvgIcon icon="mdi:xxx" />`；`.ts` 中要显式 import 后用 `h()` 渲染。
+- 新增图标先以 `prefix:name` 出现在源码中，再执行 `pnpm icons:offline`；
+  `public/iconify/` 和 `src/constants/offline-icons.json` 随代码提交。
+- HTML 属性写完整值，例如 `draggable="true"`；外链补
+  `rel="noopener noreferrer"`。
+- 页面必须只有一个根元素。模板注释和 teleport 节点都放在根节点内部，
+  避免根节点变成 Fragment。
+- 格式交给 `pnpm fmt` 和 `pnpm lint`，不提交只改格式的整文件改动。
+
+## 5. 后端规范
+
+### 5.1 路由、权限与数据范围
+
+- 依赖统一用 `Annotated`：`DbSession`、`CurrentUser`、
+  `require_menu_access()`、`require_menu_permission()`。
+- 页面接口校验菜单授权，按钮接口校验 `sys_menu.perms`；权限只来自用户角色和菜单关系。
+- 权限码只在 `core/permissions.py` 定义，前端镜像放 `constants/permissions.ts`。
+- 角色授权树只返回操作者可授予的菜单和父链，保存时后端必须再次复核。
+- 父子联动授权要区分“级联选择”和“已有独立勾选”的回显，避免保存时扩大权限。
+- 记录、工时、统计、提醒等查询必须经过 `core/data_scope.py`，不能只做菜单鉴权。
+- 查询参数写成 `Annotated[..., Query(description="...")]`；条件多的列表用 dataclass
+  配合 `Depends`。
+- 分页统一用 `Page`，每页上限 200。
+- `tests/test_api_contract.py` 双向校验前后端接口，删除路由时同步清理前端 service、
+  schema、service 函数和测试。
+
+```python
+@router.get("", response_model=Page[ItemBrief], summary="记录列表")
+def list_items(
+    db: DbSession,
+    user: CurrentUser,
+    filters: FiltersDep,
+    page: PageParam = 1,
+) -> Page[ItemBrief]:
+    ...
+```
+
+### 5.2 Schema 与模型
+
+- 约束写在 Pydantic `Field` 上，不靠业务代码兜底。
+- 出参模型用 `ConfigDict(from_attributes=True)`，直接从 ORM 转换。
+- SQLAlchemy 用 2.0 风格 `Mapped[...] / mapped_column(...)`，多对多关联表除外。
+- 时间戳继承 `TimestampMixin`，JSON 字段用 PostgreSQL `JSONB`。
+- 外键删除行为显式声明 `ondelete="SET NULL"` / `"CASCADE"`。
+
+### 5.3 迁移、时间与存储
+
+- 表结构只通过 Alembic 变更，禁止 `create_all`。
+- 可重建阶段优先直接修改 `0001_initial_schema.py`，然后重建数据库验证；
+  进入不可重建阶段后，从 `0002` 起追加迁移。
+- 数据库时间统一存 UTC 且不带时区。
+- 页面上的“今天 / 本周”按 `TIMEZONE` 计算，只使用
+  `core/time.py` 的 `local_today` / `local_day_bounds` / `to_local_date`。
+- 业务代码禁止直接使用 `date.today()`。
+- 数据库只存相对对象键，不存绝对路径，也不把用户文件名拼进路径。
+- 业务层只调用 `get_storage()`，不直接读写 `settings.storage_dir`。
+- 永久文件和可清理暂存、原文件和派生预览必须分开存放。
+
+### 5.4 异常、注释与测试
+
+- 标准 REST：HTTP 状态码即结果；错误用
+  `HTTPException(detail="中文可读文案")`，不写英文内部错误。
+- 模块写一句中文 docstring；公开类和公开函数说明用途，私有小函数不写空话。
+- 注释只写“为什么”，不写代码已经说明的“做了什么”。
+- 反直觉取舍、绕坑和口径定义必须留一句注释。
+- 改行为要补或改测试；列表新增关系字段时检查加载策略，并更新查询预算测试。
+- ruff 配置为 `line-length = 120`、`target-version = py312`、规则 `E/F/I/UP/B`。
+
+## 6. 新增模块
+
+顺序固定为：**后端契约 → 前端类型 / service → 页面 → 路由与文案 → 验证**。
+
+### 6.1 后端
+
+1. 确认实体单数名、所属域、表名和权限码。
+2. 新增 `models/<域>/<实体单数>.py`，定义 ORM 类并导出。
+3. 新增 `schemas/<域>/<实体单数>.py`，按角色后缀命名并导出。
+4. 新增 `services/<域>/<实体单数>.py`，业务规则只写在这里。
+5. 新增 `api/v1/<域>/<资源复数>.py`，在域 `router.py` 聚合。
+6. 同步权限、菜单种子、迁移和测试；可重建阶段直接改 `0001`。
+
+### 6.2 前端
+
+1. 在 `typings/api/<域>.d.ts` 补类型。
+2. 在 `service/api/<域>.ts` 加接口函数，并从 `service/api/index.ts` 导出。
+3. 新建 `views/<页面>/index.vue`，按需添加 `components/` 和 `modules/`。
+4. 页面私有组件使用登记前缀；页面样式放 `styles/pages/<域>/`。
+5. 补 `businessRouteMeta` 和 `route.<路由名>` 中英文文案。
+6. 配置详情页的 `hideInMenu` / `activeMenu`，检查菜单高亮和跳转。
+
+## 7. 交付评审
+
+自动化命令、浏览器检查和 E2E 运行方式见
+[development.md](development.md#7-验证与排查)，本文不重复维护命令。
+
+提交前从代码层面确认：
+
+- 行为变化已补测试，失败路径和权限路径都有覆盖。
+- 模型、表名、schema、service、路由、前端类型和文案使用同一实体词根。
+- 没有平行目录、别名文件、空目录、无人引用的导出或旧接口。
+- 新增关系字段已检查加载策略，并更新查询预算测试。
+- 前后端接口变化已同步 `service`、`typings` 和接口契约测试。
+- 可重建阶段的迁移和种子数据同步更新；不可重建阶段只追加迁移。
+
+### 7.1 提交信息
+
+沿用底座的 Conventional Commits 约定：`<type>(<scope>): <subject>`。
+scope 使用实际模块名，例如 `views` / `components` / `hooks` / `service` / `store` /
+`locales` / `deps`；类型与 scope 的权威列表在 `frontend/packages/scripts/src/locales/index.ts`。
+使用 `pnpm commit` 交互式生成提交信息，`pnpm sa git-commit-verify` 校验。
+
+## 8. 常见错误
+
+| 现象 | 正确做法 |
+| --- | --- |
+| 依赖装错、类型解析异常 | 使用 `npx -y pnpm@12.10.1 install` |
+| 菜单出现点不动的分组 | 分组目录不放 `index.vue`；不可见父路由加 `hideInMenu` |
+| 控制台提示缺少 `route.xxx` | 补 `locales` 的 `route.<路由名>` |
+| 详情页菜单高亮丢失 | meta 配 `activeMenu` |
+| 切页后内容区空白 | 页面保持单根节点，注释放进根节点内部 |
+| 看板拖拽无效 | 写 `draggable="true"`，不能裸写 `draggable` |
+| 列表打开编辑弹窗字段缺失 | 打开时补拉详情，不能用列表摘要填表单 |
+| 一次操作请求两次 | 条件合成 `queryKey`，只保留一个 watcher 和一份分页状态 |
+| Naive UI 宽度无效 | 用 `class` 或 inline style 设宽度 |
+| UnoCSS 间距 / 字号无效 | 写全单位，如 `mb-16px`、`text-13px` |
+| 东八区凌晨记录归属错误 | 使用 `core/time.py`，不用 `date.today()` |
+| JSON 字段查询异常 | 使用 PostgreSQL `JSONB` |
+| PATCH 返回 200 但字段没变 | 同步模型、Update schema 和 `services/ledger/item/command.py` 的 `TRACKED_FIELDS` |
+
+## 9. 口径定义
+
+| 词 | 定义 | 出处 |
+| --- | --- | --- |
+| 未闭环 | `pending` / `in_progress` / `on_hold` | `constants/item.ts`、`models/enums.py` |
+| 已结束 | `done` / `wont_do`，不再算超期 | 同上 |
+| 超期 | 有截止日期、尚未结束且已经过期 | `utils/item.ts`、后端同口径 |
+| 停滞 | 超过 `STALE_DAYS`（默认 14 天）没有更新 | `services/ledger/item/query.py` |
+| 未归类 | `project_id` 为空 | 项目页和台账 |
+| 记录编号 | `TH-<id>` | 记录模型和提交信息 |
+
+这些判断必须复用现有实现，页面和 service 不能各写一套日期比较。

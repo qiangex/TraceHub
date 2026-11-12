@@ -1,62 +1,72 @@
 # TraceHub 前端
 
-TraceHub 的 Web 前端。
+TraceHub 的桌面 Web 前端，基于 [SoybeanAdmin](https://github.com/soybeanjs/soybean-admin)
+v2.3.0（MIT）搭建，只增加 TraceHub 业务页面。
 
-## 技术底座
+本文负责前端底座、路由生成、请求层、E2E 和生产构建入口。
+本地环境和通用命令见 [development.md](../docs/development.md)，编码约定见
+[standards.md](../docs/standards.md)，生产部署和运维见 [operations.md](../docs/operations.md)。
 
-基于 [SoybeanAdmin](https://github.com/soybeanjs/soybean-admin) v2.3.0（MIT），
-只增加 TraceHub 业务页面。
+## 1. 技术底座
 
-- 目录结构、路由生成、请求层、主题体系和代码风格沿用底座规则。
-- 业务页面全部放在 `src/views/`，页面私有模块放在 `src/views/<页面>/modules/`。
-- 多标签页、主题抽屉、水印、菜单搜索、i18n 和权限能力保持可用。
+- Vue 3 + TypeScript + Vite + Naive UI + UnoCSS。
+- 路由由 `@elegant-router/vue` 扫描 `src/views/` 生成，不手改生成文件。
+- 请求层、主题、多标签页、水印、菜单搜索、i18n 和权限能力沿用底座实现。
 
-目录结构和编码约定见 [../docs/code-standards.md](../docs/code-standards.md)。
+## 2. 本地开发
 
-## 本地开发
+完整环境准备和启动顺序见 [development.md](../docs/development.md#2-日常启动)。
+依赖安装必须使用 `package.json` 声明的 `pnpm@12.10.1`，不要使用不匹配的全局
+pnpm 版本。开发期请求走 `/proxy-default`，由 Vite 转发到
+`http://127.0.0.1:18080/api/v1`。
+
+## 3. 目录与页面
+
+目录、分层和命名规则以 [standards.md](../docs/standards.md#2-项目结构) 为准。
+业务页面统一放在 `src/views/`；页面入口是 `views/<页面>/index.vue`，详情页使用
+`<资源单数>/[id].vue`。页面私有组件和 TS 跟页面放在同一目录下，页面样式放
+`src/styles/pages/`。
+
+## 4. 页面与路由
+
+elegant-router 会扫描 `src/views/` 生成 `src/router/elegant/`，该目录是生成物，
+不能在代码里手改。新增页面按以下顺序处理：
+
+1. 新建 `src/views/<路由名>/index.vue`；分组目录不放 `index.vue`。
+2. 在 `build/plugins/router.ts` 的 `businessRouteMeta` 补图标和排序。
+3. 在 `src/locales/langs/zh-cn.ts` 和 `en-us.ts` 补 `route.<路由名>` 文案。
+4. 详情页补 `hideInMenu`、`activeMenu`，必要时补 `singleTab` 和 `menuKeys`。
+
+路由名和菜单 key 使用下划线形式，例如 `views/ledger/items/index.vue` 对应
+`ledger_items`，公开 URL 仍是 `/ledger/items`。需要重新生成路由时执行
+`pnpm gen-route`。更细的路由、请求和样式规则见
+[standards.md](../docs/standards.md#4-前端规范)。
+
+## 5. 请求与图标
+
+- 请求实例、接口函数和类型的写法以
+  [standards.md](../docs/standards.md#42-请求与类型) 为准。
+- 图标统一使用 `<SvgIcon icon="mdi:xxx" />`。
+- 新增图标后执行 `pnpm icons:offline`，并提交 `public/iconify/` 与
+  `src/constants/offline-icons.json`。
+
+## 6. 检查与测试
+
+完整验证命令、首次安装浏览器和浏览器检查清单见
+[development.md](../docs/development.md#7-验证与排查)。
+E2E 默认使用 mock API，不依赖本地数据库；需要验证真实登录和接口链路时运行
+`pnpm test:e2e:real`，只指向开发或测试环境。
+
+## 7. 生产构建
 
 ```bash
-npx -y pnpm@12.10.1 install
-pnpm dev
+pnpm build
 ```
 
-前端运行在 <http://localhost:9527>，开发期 `/api` 已代理到后端 `127.0.0.1:18080`。
+构建使用 `.env.prod`，请求前缀为 `/api/v1`。将 `dist/` 交给静态服务器托管，
+并确保 `/api/v1` 反向代理到后端。生产部署和 Nginx 配置见
+[operations.md](../docs/operations.md#4-首次部署)。
 
-> 不要使用全局 pnpm 10 安装依赖，它解析出的依赖图不正确；统一使用项目声明的
-> `pnpm@12.10.1`。
-
-## 检查
-
-```bash
-pnpm icons:check
-pnpm typecheck
-pnpm build:test
-pnpm lint
-```
-
-`pnpm dev` / `pnpm build:test` 会先生成离线图标包；改了源码里的 Iconify 图标后，
-执行 `pnpm icons:offline` 并提交 `public/iconify/` 与 `src/constants/offline-icons.json`。
-
-## 目录
-
-```text
-src/
-├─ service/          请求实例与业务接口
-├─ typings/          Api.* / App.* 全局类型与路由类型
-├─ store/modules/    app / auth / route / tab / theme / meta
-├─ router/           路由守卫与自动生成的路由
-├─ layouts/          base / blank 布局与顶栏、侧栏、标签页
-├─ components/       common 通用件 / custom 业务件
-├─ hooks/            common 通用逻辑 / business 业务逻辑
-├─ views/            页面
-├─ theme/            设计令牌与 Naive UI 主题覆盖
-├─ locales/          中英文文案
-└─ styles/           UnoCSS 入口与全局 CSS 变量
-```
-
-路由由 `@elegant-router/vue` 扫描 `src/views/` 生成，菜单图标与排序写在
-`build/plugins/router.ts` 的 `businessRouteMeta`。
-
-## 许可
+## 8. 许可
 
 SoybeanAdmin 为 MIT 协议，见 [LICENSE](./LICENSE)。

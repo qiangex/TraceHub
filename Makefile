@@ -65,7 +65,7 @@ web:  ## 起前端开发服务器（localhost:9527）
 test: db  ## 跑后端测试（测试库 tracehub_test 不存在会自动建）
 	cd $(BACKEND) && uv run pytest
 
-structure-check:  ## 检查后端分层、前端组件重名与页面样式目录
+structure-check:  ## 检查前后端分层、命名、路由与页面样式规范
 	python3 scripts/check_structure.py
 
 lint: structure-check  ## 结构检查 + 后端 ruff 检查

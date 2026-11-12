@@ -1,18 +1,77 @@
 #!/usr/bin/env python3
-"""检查目录分层与命名规范，防止结构整改后再次退化。"""
+"""检查目录分层、命名、路由与前端结构规范，防止整改后再次退化。"""
 
 import ast
-from collections import defaultdict
-from pathlib import Path
 import re
 import sys
-
+from collections import defaultdict
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_SRC = ROOT / "frontend/src"
 BACKEND_APP = ROOT / "backend/app"
 
 SINGLE_LETTER_EXEMPTIONS = {"_", "i", "e", "x", "y"}
+
+DOMAIN_TABLE_PREFIXES = {
+    "system": "sys_",
+    "ledger": "ledger_",
+    "library": "library_",
+    "ai": "ai_",
+}
+
+DOMAIN_MODEL_PREFIXES = {
+    "system": (),
+    "ledger": (),
+    "library": ("Library",),
+    "ai": ("Ai",),
+}
+
+SCHEMA_ROLE_SUFFIXES = (
+    "Base",
+    "Create",
+    "Update",
+    "Out",
+    "Detail",
+    "Brief",
+    "Node",
+    "Option",
+    "Options",
+    "Request",
+    "Response",
+    "Result",
+    "Row",
+    "Entry",
+    "Group",
+    "Hit",
+    "Image",
+    "Column",
+    "Delete",
+    "Stats",
+    "Summary",
+    "Page",
+    "Message",
+)
+
+GENERIC_SCHEMA_NAMES = {
+    "Base",
+    "Create",
+    "Update",
+    "Out",
+    "Detail",
+    "Brief",
+    "Request",
+    "Response",
+    "Result",
+    "Payload",
+    "Data",
+    "Schema",
+    "Model",
+}
+
+ROUTE_PLURAL_EXEMPTIONS = {"auth.py", "shared.py"}
+ROUTE_PATH_MATCH_EXEMPTIONS = {"capabilities.py", "shared.py"}
+NON_ROUTER_API_FILES = {"__init__.py", "router.py", "shared.py"}
 
 PAGE_COMPONENT_PREFIXES = {
     "inbox": ("inbox-",),
@@ -38,6 +97,78 @@ PAGE_COMPONENT_PREFIXES = {
 def _pascal_case(stem: str) -> str:
     """把 kebab-case 文件名转换为组件名。"""
     return "".join(part.capitalize() for part in re.split(r"[-_.]", stem) if part)
+
+
+def _node_name(node: ast.expr) -> str | None:
+    """读取 AST 节点表示的名称。"""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Subscript):
+        return _node_name(node.value)
+    return None
+
+
+def _string_value(node: ast.expr | None) -> str | None:
+    """读取字符串常量。"""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _keyword_string(call: ast.Call, name: str) -> str | None:
+    """读取函数调用中的字符串关键字参数。"""
+    for keyword in call.keywords:
+        if keyword.arg == name:
+            return _string_value(keyword.value)
+    return None
+
+
+def _snake_from_pascal(name: str) -> str:
+    """把 PascalCase 名称转换为 snake_case。"""
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def _pluralize(name: str) -> str:
+    """按常见英文规则生成资源复数。"""
+    if re.search(r"[^aeiou]y$", name):
+        return f"{name[:-1]}ies"
+    if name.endswith(("s", "x", "z", "ch", "sh")):
+        return f"{name}es"
+    return f"{name}s"
+
+
+def _class_string_attribute(node: ast.ClassDef, name: str) -> str | None:
+    """读取类体中的字符串常量属性。"""
+    for statement in node.body:
+        if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+        if not any(isinstance(target, ast.Name) and target.id == name for target in targets):
+            continue
+        return _string_value(statement.value)
+    return None
+
+
+def _validate_table_name(table: str, domain: str, relative: Path, lineno: int) -> list[str]:
+    """检查表名的域前缀、分段格式和长度。"""
+    errors: list[str] = []
+    prefix = DOMAIN_TABLE_PREFIXES[domain]
+
+    if not table.startswith(prefix):
+        errors.append(f"{relative}:{lineno}：表名 {table!r} 必须使用 {prefix} 前缀")
+    if len(table) > 24:
+        errors.append(f"{relative}:{lineno}：表名 {table!r} 超过 24 个字符")
+
+    suffix = table[len(prefix) :]
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)?", suffix):
+        errors.append(
+            f"{relative}:{lineno}：表名 {table!r} 必须是 <域前缀>_<实体> 或 "
+            "<域前缀>_<实体>_<限定词> 的 snake_case"
+        )
+
+    return errors
 
 
 def _component_name(text: str) -> str | None:
@@ -67,6 +198,8 @@ def check_top_level_modules() -> list[str]:
 def check_backend_naming() -> list[str]:
     errors: list[str] = []
     snake_case = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*\.py$")
+    function_name = re.compile(r"^(?:__[a-z0-9_]+__|_?[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$")
+    class_name = re.compile(r"^_?[A-Z][A-Za-z0-9]*$")
 
     for path in sorted(BACKEND_APP.rglob("*.py")):
         relative = path.relative_to(ROOT)
@@ -79,8 +212,208 @@ def check_backend_naming() -> list[str]:
         for name, lineno in _single_letter_names(tree):
             errors.append(f"{relative}:{lineno}：变量名 {name!r} 含义不清，请改用完整名称")
 
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not function_name.fullmatch(node.name):
+                errors.append(f"{relative}:{node.lineno}：函数名 {node.name!r} 必须使用 snake_case")
+            if isinstance(node, ast.ClassDef) and not class_name.fullmatch(node.name):
+                errors.append(f"{relative}:{node.lineno}：类名 {node.name!r} 必须使用 PascalCase")
+
         for name in _undefined_exports(tree, defined):
             errors.append(f"{relative}：__all__ 导出了未定义的名称 {name}")
+
+    return errors
+
+
+def check_model_naming() -> list[str]:
+    """检查模型文件、ORM 类名和数据库表名的对应关系。"""
+    errors: list[str] = []
+    models_dir = BACKEND_APP / "models"
+
+    for domain, prefix in DOMAIN_TABLE_PREFIXES.items():
+        domain_dir = models_dir / domain
+        for path in sorted(domain_dir.glob("*.py")):
+            if path.name == "__init__.py":
+                continue
+
+            relative = path.relative_to(ROOT)
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            entities: set[str] = set()
+            orm_classes: list[ast.ClassDef] = []
+
+            for node in tree.body:
+                if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+                    call = node.value
+                    if isinstance(call.func, ast.Name) and call.func.id == "Table" and call.args:
+                        table = _string_value(call.args[0])
+                        if table:
+                            errors.extend(_validate_table_name(table, domain, relative, node.lineno))
+
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                if not any(_node_name(base) == "Base" for base in node.bases):
+                    continue
+
+                orm_classes.append(node)
+                entity = _snake_from_pascal(node.name)
+                for ignored_prefix in DOMAIN_MODEL_PREFIXES[domain]:
+                    class_prefix = _snake_from_pascal(ignored_prefix)
+                    if entity.startswith(f"{class_prefix}_"):
+                        entity = entity[len(class_prefix) + 1 :]
+                        break
+                entities.add(entity)
+
+                table = _class_string_attribute(node, "__tablename__")
+                if not table:
+                    errors.append(f"{relative}:{node.lineno}：ORM 类 {node.name} 必须声明 __tablename__")
+                    continue
+
+                errors.extend(_validate_table_name(table, domain, relative, node.lineno))
+                table_entity = table[len(prefix) :]
+                expected_entity = entity if domain == "system" else _pluralize(entity)
+                if table_entity != expected_entity:
+                    errors.append(
+                        f"{relative}:{node.lineno}：表名 {table!r} 与模型 {node.name} 不一致，"
+                        f"应为 {prefix}{expected_entity}"
+                    )
+
+            if orm_classes and path.stem not in entities:
+                expected = " / ".join(f"{entity}.py" for entity in sorted(entities))
+                errors.append(f"{relative}：模型文件名必须对应至少一个实体，候选为 {expected}")
+
+    return errors
+
+
+def check_schema_naming() -> list[str]:
+    """检查 Pydantic schema 类名是否使用标准角色后缀。"""
+    errors: list[str] = []
+
+    for path in sorted((BACKEND_APP / "schemas").rglob("*.py")):
+        if path.name == "__init__.py":
+            continue
+
+        relative = path.relative_to(ROOT)
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if node.name in GENERIC_SCHEMA_NAMES:
+                errors.append(f"{relative}:{node.lineno}：schema 类名 {node.name!r} 含义过于宽泛")
+            if not node.name.endswith(SCHEMA_ROLE_SUFFIXES):
+                suffixes = " / ".join(SCHEMA_ROLE_SUFFIXES)
+                errors.append(
+                    f"{relative}:{node.lineno}：schema 类名 {node.name!r} 必须以 {suffixes} 之一结尾"
+                )
+
+    return errors
+
+
+def _validate_route_path(path: str, relative: Path, lineno: int, label: str) -> list[str]:
+    """检查 URL 字面量是否为 kebab-case，路径参数是否为 snake_case。"""
+    errors: list[str] = []
+    for segment in path.split("/"):
+        if not segment:
+            continue
+        if segment.startswith("{") and segment.endswith("}"):
+            parameter = segment[1:-1]
+            if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", parameter) or len(parameter) == 1:
+                errors.append(f"{relative}:{lineno}：{label} 的路径参数 {segment} 必须使用完整 snake_case")
+            continue
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", segment):
+            errors.append(f"{relative}:{lineno}：{label} 的路径段 {segment!r} 必须使用 kebab-case")
+    return errors
+
+
+def check_api_naming() -> list[str]:
+    """检查路由文件、资源名、URL 和域路由聚合。"""
+    errors: list[str] = []
+    api_dir = BACKEND_APP / "api/v1"
+
+    for domain in DOMAIN_TABLE_PREFIXES:
+        domain_dir = api_dir / domain
+        router_file = domain_dir / "router.py"
+        route_modules = {
+            path.stem
+            for path in domain_dir.glob("*.py")
+            if path.name not in NON_ROUTER_API_FILES
+        }
+
+        for path in sorted(domain_dir.glob("*.py")):
+            if path.name in {"__init__.py", "router.py", "shared.py"}:
+                continue
+
+            relative = path.relative_to(ROOT)
+            if path.name not in ROUTE_PLURAL_EXEMPTIONS and not path.stem.endswith("s"):
+                errors.append(f"{relative}：资源路由文件必须使用复数 snake_case 名称")
+
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            prefixes: list[tuple[str, int]] = []
+            route_paths: list[tuple[str, int]] = []
+
+            for node in tree.body:
+                if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    value = node.value
+                    if not isinstance(value, ast.Call):
+                        continue
+                    if not isinstance(value.func, ast.Name) or value.func.id != "APIRouter":
+                        continue
+                    prefix = _keyword_string(value, "prefix")
+                    if prefix:
+                        prefixes.append((prefix, node.lineno))
+
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                for decorator in node.decorator_list:
+                    if not isinstance(decorator, ast.Call):
+                        continue
+                    if not isinstance(decorator.func, ast.Attribute):
+                        continue
+                    if not isinstance(decorator.func.value, ast.Name) or decorator.func.value.id != "router":
+                        continue
+                    route_path = _string_value(decorator.args[0]) if decorator.args else None
+                    if route_path is None:
+                        route_path = _keyword_string(decorator, "path")
+                    if route_path is not None:
+                        route_paths.append((route_path, decorator.lineno))
+
+            for prefix, lineno in prefixes:
+                errors.extend(_validate_route_path(prefix, relative, lineno, "APIRouter prefix"))
+            for route_path, lineno in route_paths:
+                errors.extend(_validate_route_path(route_path, relative, lineno, "路由路径"))
+
+            expected_resource = path.stem.replace("_", "-")
+            literal_segments = {
+                segment
+                for value, _ in [*prefixes, *route_paths]
+                for segment in value.split("/")
+                if segment and not (segment.startswith("{") and segment.endswith("}"))
+            }
+            if path.name not in ROUTE_PATH_MATCH_EXEMPTIONS and expected_resource not in literal_segments:
+                errors.append(
+                    f"{relative}：路由文件 {path.name!r} 必须在 APIRouter prefix 或路由路径中"
+                    f"包含资源段 {expected_resource!r}"
+                )
+
+        if not router_file.is_file():
+            errors.append(f"{router_file.relative_to(ROOT)}：缺少域路由聚合文件")
+            continue
+
+        included = set(
+            re.findall(r"include_router\(\s*(\w+)\.router", router_file.read_text(encoding="utf-8"))
+        )
+        missing = sorted(route_modules - included)
+        stale = sorted(included - route_modules)
+        if missing:
+            errors.append(f"{router_file.relative_to(ROOT)}：未聚合路由模块 {', '.join(missing)}")
+        if stale:
+            errors.append(f"{router_file.relative_to(ROOT)}：聚合了不存在的路由模块 {', '.join(stale)}")
+
+    v1_router = api_dir / "__init__.py"
+    included_domains = set(
+        re.findall(r"include_router\(\s*(\w+)\.router", v1_router.read_text(encoding="utf-8"))
+    )
+    missing_domains = sorted(set(DOMAIN_TABLE_PREFIXES) - included_domains)
+    if missing_domains:
+        errors.append(f"{v1_router.relative_to(ROOT)}：未聚合业务域 {', '.join(missing_domains)}")
 
     return errors
 
@@ -226,6 +559,9 @@ def main() -> int:
     errors = [
         *check_top_level_modules(),
         *check_backend_naming(),
+        *check_model_naming(),
+        *check_schema_naming(),
+        *check_api_naming(),
         *check_frontend_styles(),
         *check_component_names(),
         *check_service_action_names(),
