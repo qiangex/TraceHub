@@ -678,8 +678,26 @@ def upgrade() -> None:
 
 
 def _seed_initial_data() -> None:
-    """写入当前部门、角色、用户、菜单和 RBAC 关系。"""
+    """写入部门、标签、角色、用户、菜单和 RBAC 关系。"""
     bind = op.get_bind()
+
+    tag_rows = [
+        ("性能", "#F56C6C"),
+        ("界面", "#409EFF"),
+        ("权限", "#E6A23C"),
+        ("数据", "#67C23A"),
+    ]
+    for name, color in tag_rows:
+        bind.execute(
+            sa.text(
+                """
+                INSERT INTO ledger_tags (name, color)
+                VALUES (:name, :color)
+                ON CONFLICT (name) DO NOTHING
+                """
+            ),
+            {"name": name, "color": color},
+        )
 
     dept_rows = [
         ("元果科技", None, 0, "系统根部门"),
