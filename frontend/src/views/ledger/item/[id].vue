@@ -11,6 +11,7 @@ import {
   PERM_LIBRARY_LINK_REMOVE
 } from '@/constants/permissions';
 import { useAuth } from '@/hooks/business/use-auth';
+import { useQueryEnum } from '@/hooks/common/route-query';
 import { daysFromToday, formatDateTime } from '@/utils/common';
 import { colorOf, labelOf } from '@/utils/option';
 import { changeItemStatus, deleteItem, fetchItemDetail } from '@/service/api';
@@ -33,7 +34,7 @@ const { bool: formVisible, setTrue: openForm } = useBoolean();
 
 const item = ref<Api.Item.Detail | null>(null);
 const loadError = ref<'not-found' | 'error' | null>(null);
-const railTab = ref<'properties' | 'worklog' | 'library' | 'attachment'>('properties');
+const railTab = useQueryEnum('tab', ['properties', 'worklog', 'library', 'attachment'] as const, 'properties');
 const RAIL_TABS = [
   { key: 'properties', label: '属性', icon: 'mdi:information-outline', count: null },
   { key: 'worklog', label: '工时', icon: 'mdi:clock-edit-outline', count: 'worklog' },

@@ -16,6 +16,7 @@ import {
 import { useAuth } from '@/hooks/business/use-auth';
 import { useAuthStore } from '@/store/modules/auth';
 import { useMetaStore } from '@/store/modules/meta';
+import { useQueryEnum } from '@/hooks/common/route-query';
 import { OPS_MENU_KEYS } from '@/constants/menu-access';
 import {
   PERM_OPS_CHANGE_VIEW,
@@ -42,7 +43,7 @@ import OpsUnitOverviewPanel from './components/ops-unit-overview-panel.vue';
 import OpsUnitReviewDialog from './components/ops-unit-review-dialog.vue';
 import OpsUnitServerPanel from './components/ops-unit-server-panel.vue';
 
-type DetailTab = 'overview' | 'servers' | 'deployments' | 'databases' | 'attachments' | 'changes';
+const DETAIL_TABS = ['overview', 'servers', 'deployments', 'databases', 'attachments', 'changes'] as const;
 
 /**
  * 运维档案详情：单位资料、服务器、程序部署、数据库、附件和变更时间线。
@@ -65,7 +66,7 @@ const deployments = ref<Api.Ops.Deployment[]>([]);
 const databases = ref<Api.Ops.Database[]>([]);
 const attachments = ref<Api.Ops.Attachment[]>([]);
 const loadError = ref<'not-found' | 'error' | null>(null);
-const activeTab = ref<DetailTab>('overview');
+const activeTab = useQueryEnum('tab', DETAIL_TABS, 'overview');
 const lockMode = ref<'lock' | 'unlock'>('lock');
 const reviewMode = ref<'approve' | 'reject'>('approve');
 let requestSequence = 0;
@@ -318,7 +319,7 @@ onMounted(() => {
         <div class="ops-unit-hero__head">
           <div class="ops-unit-identity">
             <div class="ops-unit-eyebrow">
-              <span class="ops-unit-code">{{ unit.code }}</span>
+              <span class="ops-unit-code">{{ unit.code || '-' }}</span>
               <span
                 class="ops-unit-status"
                 :style="{ color: unitStatusColor, background: `${unitStatusColor}16` }"

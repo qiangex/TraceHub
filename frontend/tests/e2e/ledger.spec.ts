@@ -18,6 +18,33 @@ test('台账支持筛选、重置和分页', async ({ appPage }) => {
   await expect(appPage.getByText('看板拖拽体验')).toBeVisible();
 });
 
+test('刷新后保留台账快捷视图', async ({ appPage }) => {
+  await appPage.goto('/ledger/items');
+  await appPage.locator('.n-radio-button').filter({ hasText: '我负责的' }).click();
+  await expect(appPage).toHaveURL(/view=mine/);
+
+  await appPage.reload();
+  await expect(appPage.getByRole('radio', { name: '我负责的' })).toBeChecked();
+
+  await appPage.locator('.n-radio-button').filter({ hasText: '回收站' }).click();
+  await expect(appPage).toHaveURL(/view=trash/);
+
+  await appPage.reload();
+  await expect(appPage.getByRole('radio', { name: '回收站' })).toBeChecked();
+});
+
+test('刷新后保留记录详情右侧标签', async ({ appPage }) => {
+  await appPage.goto('/ledger/items/1');
+  const tabs = appPage.locator('.item-rail__tabs');
+
+  await tabs.getByRole('button', { name: /工时/ }).click();
+  await expect(appPage).toHaveURL(/tab=worklog/);
+  await expect(tabs.getByRole('button', { name: /工时/ })).toHaveAttribute('aria-selected', 'true');
+
+  await appPage.reload();
+  await expect(tabs.getByRole('button', { name: /工时/ })).toHaveAttribute('aria-selected', 'true');
+});
+
 test('可以从台账新建记录并刷新列表', async ({ appPage, apiMock }) => {
   await appPage.goto('/ledger/items');
   await appPage.getByRole('button', { name: /新建记录/ }).click();

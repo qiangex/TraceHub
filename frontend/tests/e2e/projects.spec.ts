@@ -39,6 +39,20 @@ test('无项目时展示引导空态，不显示无意义的零值筛选栏', as
   await expect(appPage.locator('.project-pulse')).toHaveCount(0);
 });
 
+test('刷新后保留项目状态和布局模式', async ({ appPage }) => {
+  await appPage.goto('/ledger/projects');
+  await appPage.locator('.n-radio-button').filter({ hasText: '已归档' }).click();
+  await appPage.locator('.project-view-switch .n-radio-button').filter({ hasText: '紧凑' }).click();
+
+  await expect(appPage).toHaveURL(/status=archived/);
+  await expect(appPage).toHaveURL(/layout=table/);
+
+  await appPage.reload();
+  await expect(appPage.getByRole('radio', { name: /已归档/ })).toBeChecked();
+  await expect(appPage.getByRole('radio', { name: '紧凑' })).toBeChecked();
+  await expect(appPage.locator('.n-data-table-tbody .n-data-table-tr')).toHaveCount(1);
+});
+
 test('1280 宽桌面下紧凑表格仍显示风险与操作列', async ({ appPage }) => {
   await appPage.setViewportSize({ width: 1280, height: 800 });
   await appPage.goto('/ledger/projects');

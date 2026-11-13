@@ -2,9 +2,12 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { useLoading } from '@sa/hooks';
 import { REMINDER_PAGE_SIZE, fetchReminders } from '@/service/api';
 
-export function useActionQueue() {
-  const scope = ref<Api.Reminder.Scope>('mine');
-  const activeKind = ref<'all' | Api.Reminder.Kind>('all');
+export function useActionQueue(
+  initialScope: Api.Reminder.Scope = 'mine',
+  initialKind: 'all' | Api.Reminder.Kind = 'all'
+) {
+  const scope = ref<Api.Reminder.Scope>(initialScope);
+  const activeKind = ref<'all' | Api.Reminder.Kind>(initialKind);
   const page = ref(1);
   const pageSize = REMINDER_PAGE_SIZE;
   const reminders = ref<Api.Reminder.List | null>(null);

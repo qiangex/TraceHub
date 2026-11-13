@@ -143,8 +143,8 @@ def list_attachments(
     *,
     include_deleted: bool = False,
 ) -> list[OpsAttachment]:
-    """查询单位附件。"""
-    get_unit(db, unit_id, data_scope, include_deleted=include_deleted)
+    """查询单位附件；父单位在回收站时仍返回其关联数据。"""
+    get_unit(db, unit_id, data_scope, include_deleted=True)
     stmt = (
         select(OpsAttachment)
         .where(OpsAttachment.unit_id == unit_id)

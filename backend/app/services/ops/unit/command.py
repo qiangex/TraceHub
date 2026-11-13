@@ -57,8 +57,10 @@ UNIT_FIELD_LABELS = {
 
 def create_unit(db: Session, payload: OpsUnitCreate, actor: User, data_scope: DataScope) -> OpsUnit:
     """创建被运维单位。"""
-    if db.execute(select(OpsUnit.id).where(OpsUnit.code == payload.code)).scalar_one_or_none() is not None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="单位编码已存在")
+    if payload.code is not None:
+        exists = db.execute(select(OpsUnit.id).where(OpsUnit.code == payload.code)).scalar_one_or_none()
+        if exists is not None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="单位编码已存在")
 
     dept_id = default_business_dept_id(db, actor, data_scope, payload.dept_id)
     if dept_id is None:
@@ -94,7 +96,7 @@ def update_unit(
     """更新单位字段并逐项留痕。"""
     ensure_unit_editable(unit)
     data = payload.model_dump(exclude_unset=True)
-    if "code" in data and data["code"] != unit.code:
+    if "code" in data and data["code"] is not None and data["code"] != unit.code:
         exists = db.execute(
             select(OpsUnit.id).where(OpsUnit.code == data["code"], OpsUnit.id != unit.id)
         ).scalar_one_or_none()

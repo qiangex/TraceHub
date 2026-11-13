@@ -145,82 +145,84 @@ async function persist() {
     preset="card"
     content-scrollable
     :title="isEdit ? '编辑数据库' : '新增数据库'"
-    style="width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+    style="width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
-    <NForm label-placement="left" label-width="88">
-      <NFormItem label="记录名称" required>
-        <NInput v-model:value="form.name" maxlength="128" placeholder="例如：生产主库" />
-      </NFormItem>
-      <NFormItem label="数据库类型">
-        <NSelect v-model:value="form.db_type" :options="OPS_DATABASE_TYPES" filterable />
-      </NFormItem>
-      <NFormItem label="所在服务器">
-        <NSelect
-          v-model:value="form.server_id"
-          :options="serverOptions"
-          clearable
-          filterable
-          placeholder="云数据库或独立实例可留空"
-        />
-      </NFormItem>
-      <NFormItem label="主机地址" required>
-        <NInput v-model:value="form.host" maxlength="255" placeholder="IP 或域名" />
-      </NFormItem>
-      <NFormItem label="端口">
-        <NInputNumber v-model:value="form.port" :min="1" :max="65535" class="w-full" />
-      </NFormItem>
-      <NFormItem label="实际库名" required>
-        <NInput v-model:value="form.database_name" maxlength="128" />
-      </NFormItem>
-      <NFormItem label="用户名">
-        <NInput v-model:value="form.username" maxlength="128" />
-      </NFormItem>
-      <NFormItem label="密码">
-        <NInput
-          v-model:value="form.secret"
-          type="password"
-          show-password-on="click"
-          maxlength="512"
-          :placeholder="props.database?.has_secret ? '留空表示不修改' : '可稍后补充'"
-        />
-      </NFormItem>
-      <NFormItem v-if="isEdit" label="密码操作">
-        <NCheckbox v-model:checked="clearSecret">清空已保存密码</NCheckbox>
-      </NFormItem>
-      <NFormItem label="数据库版本">
-        <NInput v-model:value="form.version" maxlength="64" placeholder="例如：16.4" />
-      </NFormItem>
-      <NFormItem label="用途">
-        <NInput v-model:value="form.purpose" maxlength="255" placeholder="例如：业务主库" />
-      </NFormItem>
-      <NFormItem label="备份策略">
-        <NInput v-model:value="form.backup_policy" maxlength="255" placeholder="例如：每日全量，保留 7 天" />
-      </NFormItem>
-      <NFormItem label="最近备份">
-        <NDatePicker
-          v-model:value="lastBackupAt"
-          class="w-full"
-          type="datetime"
-          clearable
-          placeholder="选择最近备份时间"
-        />
-      </NFormItem>
-      <NFormItem label="运行状态">
-        <NSelect v-model:value="form.status" :options="statusOptions" />
-      </NFormItem>
-      <NFormItem label="关联部署">
-        <NSelect
-          v-model:value="form.deployment_ids"
-          :options="deploymentOptions"
-          multiple
-          clearable
-          filterable
-          placeholder="可关联多套程序部署"
-        />
-      </NFormItem>
-      <NFormItem label="备注">
-        <NInput v-model:value="form.remark" type="textarea" :rows="3" maxlength="1000" show-count />
-      </NFormItem>
+    <NForm label-placement="left" label-width="104">
+      <div class="grid grid-cols-2 gap-x-14px">
+        <NFormItem label="记录名称" required>
+          <NInput v-model:value="form.name" maxlength="128" placeholder="例如：生产主库" />
+        </NFormItem>
+        <NFormItem label="数据库类型">
+          <NSelect v-model:value="form.db_type" :options="OPS_DATABASE_TYPES" filterable />
+        </NFormItem>
+        <NFormItem label="所在服务器">
+          <NSelect
+            v-model:value="form.server_id"
+            :options="serverOptions"
+            clearable
+            filterable
+            placeholder="云数据库或独立实例可留空"
+          />
+        </NFormItem>
+        <NFormItem label="主机地址" required>
+          <NInput v-model:value="form.host" maxlength="255" placeholder="IP 或域名" />
+        </NFormItem>
+        <NFormItem label="端口">
+          <NInputNumber v-model:value="form.port" :min="1" :max="65535" class="w-full" />
+        </NFormItem>
+        <NFormItem label="实际库名" required>
+          <NInput v-model:value="form.database_name" maxlength="128" />
+        </NFormItem>
+        <NFormItem label="用户名">
+          <NInput v-model:value="form.username" maxlength="128" />
+        </NFormItem>
+        <NFormItem label="密码">
+          <NInput
+            v-model:value="form.secret"
+            type="password"
+            show-password-on="click"
+            maxlength="512"
+            :placeholder="props.database?.has_secret ? '留空表示不修改' : '可稍后补充'"
+          />
+        </NFormItem>
+        <NFormItem v-if="isEdit" label="密码操作">
+          <NCheckbox v-model:checked="clearSecret">清空已保存密码</NCheckbox>
+        </NFormItem>
+        <NFormItem label="数据库版本">
+          <NInput v-model:value="form.version" maxlength="64" placeholder="例如：16.4" />
+        </NFormItem>
+        <NFormItem label="用途">
+          <NInput v-model:value="form.purpose" maxlength="255" placeholder="例如：业务主库" />
+        </NFormItem>
+        <NFormItem label="备份策略">
+          <NInput v-model:value="form.backup_policy" maxlength="255" placeholder="例如：每日全量，保留 7 天" />
+        </NFormItem>
+        <NFormItem label="最近备份">
+          <NDatePicker
+            v-model:value="lastBackupAt"
+            class="w-full"
+            type="datetime"
+            clearable
+            placeholder="选择最近备份时间"
+          />
+        </NFormItem>
+        <NFormItem label="运行状态">
+          <NSelect v-model:value="form.status" :options="statusOptions" />
+        </NFormItem>
+        <NFormItem label="关联部署" class="col-span-2">
+          <NSelect
+            v-model:value="form.deployment_ids"
+            :options="deploymentOptions"
+            multiple
+            clearable
+            filterable
+            placeholder="可关联多套程序部署"
+          />
+        </NFormItem>
+        <NFormItem label="备注" class="col-span-2">
+          <NInput v-model:value="form.remark" type="textarea" :rows="3" maxlength="1000" show-count />
+        </NFormItem>
+      </div>
     </NForm>
 
     <template #footer>

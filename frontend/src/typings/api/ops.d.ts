@@ -15,7 +15,7 @@ declare namespace Api {
     /** 被运维单位列表行。 */
     interface UnitBrief {
       id: number;
-      code: string;
+      code?: string | null;
       name: string;
       short_name?: string | null;
       unit_type: string;
@@ -72,7 +72,7 @@ declare namespace Api {
     }
 
     interface UnitCreatePayload {
-      code: string;
+      code?: string | null;
       name: string;
       short_name?: string | null;
       unit_type?: string;
@@ -291,7 +291,7 @@ declare namespace Api {
       id: number;
       certificate_no: string;
       unit_id_snapshot: number;
-      unit_code_snapshot: string;
+      unit_code_snapshot?: string | null;
       unit_name_snapshot: string;
       request_id_snapshot?: number | null;
       requester_id?: number | null;

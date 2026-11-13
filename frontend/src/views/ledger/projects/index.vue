@@ -4,6 +4,7 @@ import { useBoolean, useLoading } from '@sa/hooks';
 import { deleteProject, fetchProjectSummaries, fetchProjects, updateProject } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import { useAuth } from '@/hooks/business/use-auth';
+import { useQueryEnum } from '@/hooks/common/route-query';
 import { PERM_PROJECT_ADD, PERM_PROJECT_EDIT, PERM_PROJECT_REMOVE } from '@/constants/permissions';
 import { openCount } from '@/utils/project';
 import ProjectCard from './components/project-card.vue';
@@ -11,9 +12,6 @@ import ProjectCompactTable from './components/project-compact-table.vue';
 import ProjectFormDialog from './components/project-form-dialog.vue';
 import { RISK_META, riskOf } from './modules/project-metrics';
 import { projectStatusOf } from './modules/project-status';
-
-type ProjectView = 'active' | 'archived' | 'all';
-type ProjectViewMode = 'cards' | 'table';
 
 /**
  * 项目管理：先看组合健康度，再按项目进入对应台账。
@@ -35,8 +33,8 @@ const projects = ref<Api.Project.ListItem[]>([]);
 const editing = ref<Api.Project.ListItem | null>(null);
 const loadError = ref(false);
 
-const statusView = ref<ProjectView>('all');
-const viewMode = ref<ProjectViewMode>('cards');
+const statusView = useQueryEnum('status', ['all', 'active', 'archived'] as const, 'all');
+const viewMode = useQueryEnum('layout', ['cards', 'table'] as const, 'cards');
 const keyword = ref('');
 const attentionOnly = ref(false);
 

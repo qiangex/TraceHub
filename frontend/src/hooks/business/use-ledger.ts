@@ -14,6 +14,7 @@ import {
 } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 import { LedgerView } from '@/enum';
+import { useQueryWriter } from '@/hooks/common/route-query';
 
 /** 台账筛选面板上的条件（其余维度靠快捷视图和外部链接带进来）。 */
 export interface LedgerFilterState {
@@ -47,6 +48,8 @@ export function useLedger(reload: () => Promise<void>) {
   const route = useRoute();
   const router = useRouter();
   const authStore = useAuthStore();
+  const writeQuery = useQueryWriter();
+  let appliedQuerySnapshot = JSON.stringify(route.query);
 
   const quickView = ref<LedgerView>(LedgerView.All);
   const batchDeleting = ref(false);
@@ -155,13 +158,22 @@ export function useLedger(reload: () => Promise<void>) {
       completed_after: readString('completed_after'),
       completed_before: readString('completed_before')
     };
+    appliedQuerySnapshot = JSON.stringify(route.query);
   }
 
-  /** 改快捷视图只是改条件，重新查库由统一的 watcher 负责。 */
+  /** 改快捷视图只是改条件，同时把视图写进地址栏；重新查库由统一的 watcher 负责。 */
   function switchView(view: LedgerView) {
     quickView.value = view;
     filters.assignee_id = null;
     filters.status = [];
+
+    const nextQuery = writeQuery({
+      view: view === LedgerView.All ? undefined : view,
+      assignee_id: undefined,
+      status: undefined,
+      overdue_only: undefined
+    });
+    appliedQuerySnapshot = JSON.stringify(nextQuery);
   }
 
   function resetFilters() {
@@ -397,7 +409,10 @@ export function useLedger(reload: () => Promise<void>) {
 
   watch(
     () => route.query,
-    () => applyQuery()
+    () => {
+      if (JSON.stringify(route.query) === appliedQuerySnapshot) return;
+      applyQuery();
+    }
   );
 
   return {

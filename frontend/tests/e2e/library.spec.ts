@@ -141,3 +141,17 @@ test('导入任务支持批量选择、核对草稿并生成记录', async ({ ap
   expect(apiMock.libraryImportCommits).toHaveLength(1);
   expect(apiMock.libraryImportCommits[0]?.payload.entries).toHaveLength(2);
 });
+
+test('刷新后保留导入任务状态视图', async ({ appPage }) => {
+  await appPage.goto('/library/imports');
+  const statusSelect = appPage.locator('.n-base-selection').first();
+
+  await statusSelect.click();
+  await appPage.locator('.n-base-select-option').filter({ hasText: '失败' }).click();
+  await expect(appPage).toHaveURL(/view=failed/);
+  await expect(appPage.getByText('没有失败任务', { exact: true })).toBeVisible();
+
+  await appPage.reload();
+  await expect(statusSelect).toContainText('失败');
+  await expect(appPage.getByText('没有失败任务', { exact: true })).toBeVisible();
+});

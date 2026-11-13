@@ -5,6 +5,7 @@ import { useLoading } from '@sa/hooks';
 import { copyText } from '@/utils/common';
 import { fetchWeeklyReport } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
+import { useQueryEnum } from '@/hooks/common/route-query';
 
 /**
  * 周报汇总：把一段时间内的新增、完成、风险与开发活动整理成一份周期简报。
@@ -12,10 +13,10 @@ import { useMetaStore } from '@/store/modules/meta';
  * 页面刻意不使用卡片堆叠，正文是一张连续的编辑纸面；筛选、数字和底稿都作为版面的一部分。
  */
 const RANGES = [
-  { label: '近 7 天', days: 7, hint: '一周例会常用' },
-  { label: '近 14 天', days: 14, hint: '双周节奏' },
-  { label: '近 30 天', days: 30, hint: '月末复盘' }
-];
+  { label: '近 7 天', days: 7, value: '7', hint: '一周例会常用' },
+  { label: '近 14 天', days: 14, value: '14', hint: '双周节奏' },
+  { label: '近 30 天', days: 30, value: '30', hint: '月末复盘' }
+] as const;
 
 const SECTION_META: Record<
   string,
@@ -49,7 +50,8 @@ const SECTION_META: Record<
 const metaStore = useMetaStore();
 const { loading, startLoading, endLoading } = useLoading();
 
-const days = ref(7);
+const rangeValue = useQueryEnum('range', ['7', '14', '30'] as const, '7');
+const days = computed(() => Number(rangeValue.value));
 const projectId = ref<number | null>(null);
 const report = ref<Api.Ai.WeeklyReport | null>(null);
 const loadError = ref(false);
@@ -235,7 +237,7 @@ onMounted(() => {
                 :class="{ 'report-range--active': days === range.days }"
                 :aria-selected="days === range.days"
                 :disabled="loading"
-                @click="days = range.days"
+                @click="rangeValue = range.value"
               >
                 <strong>{{ range.days }}</strong>
                 <span>天</span>

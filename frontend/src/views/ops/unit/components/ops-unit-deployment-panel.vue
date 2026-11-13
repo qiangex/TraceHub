@@ -286,7 +286,7 @@ function confirmRestore(deployment: Api.Ops.Deployment) {
       :row-class-name="row => (row.deleted_at ? 'ops-row-deleted' : '')"
       :scroll-x="tableScrollX"
       :single-line="false"
-      :bordered="false"
+      bordered
       size="small"
     />
 

@@ -13,6 +13,7 @@ import {
 import { useMetaStore } from '@/store/modules/meta';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
 import { useAuth } from '@/hooks/business/use-auth';
+import { useQueryEnum } from '@/hooks/common/route-query';
 import { PERM_IMPORT_ADD, PERM_IMPORT_COMMIT, PERM_IMPORT_RETRY } from '@/constants/permissions';
 import ImportCreateDialog from './components/import-create-dialog.vue';
 import ImportTaskDrawer from './components/import-task-drawer.vue';
@@ -46,16 +47,15 @@ const autoReloadEnabled = ref(false);
 const checkedIds = ref<number[]>([]);
 const sortState = ref<{ field: ImportTaskSortField; order: 'ascend' | 'descend' } | null>(null);
 const filters = reactive<{
-  view: Api.LibraryImportTask.View;
   keyword: string;
   project_id: number | null;
   batch_id: string;
 }>({
-  view: 'all',
   keyword: '',
   project_id: null,
   batch_id: ''
 });
+const view = useQueryEnum('view', ['all', 'active', 'awaiting', 'completed', 'failed'] as const, 'all');
 let filterTimer: ReturnType<typeof setTimeout> | undefined;
 let listRequestSequence = 0;
 
@@ -113,7 +113,7 @@ const { columns, data, loading, pagination, mobilePagination, getData, getDataBy
   api: async (): Promise<ImportListResponse> => {
     const sequence = ++listRequestSequence;
     const response = await fetchLibraryImportTasks({
-      view: filters.view,
+      view: view.value,
       keyword: filters.keyword.trim() || undefined,
       project_id: filters.project_id,
       batch_id: filters.batch_id || undefined,
@@ -141,7 +141,7 @@ const tableScrollX = computed(() =>
 
 const queryKey = computed(() =>
   JSON.stringify({
-    view: filters.view,
+    view: view.value,
     keyword: filters.keyword.trim(),
     projectId: filters.project_id,
     batchId: filters.batch_id
@@ -150,7 +150,7 @@ const queryKey = computed(() =>
 const hasSearchFilters = computed(() =>
   Boolean(filters.keyword.trim() || filters.project_id !== null || filters.batch_id)
 );
-const hasFilters = computed(() => hasSearchFilters.value || filters.view !== 'all');
+const hasFilters = computed(() => hasSearchFilters.value || view.value !== 'all');
 const currentBatchLabel = computed(() => (filters.batch_id ? filters.batch_id.slice(-8) : ''));
 const emptyState = computed(() => {
   if (hasSearchFilters.value) {
@@ -163,7 +163,7 @@ const emptyState = computed(() => {
     };
   }
 
-  if (filters.view === 'failed') {
+  if (view.value === 'failed') {
     return {
       icon: 'mdi:shield-check-outline',
       title: '没有失败任务',
@@ -173,7 +173,7 @@ const emptyState = computed(() => {
     };
   }
 
-  if (filters.view === 'active') {
+  if (view.value === 'active') {
     return {
       icon: 'mdi:progress-clock',
       title: '没有进行中的任务',
@@ -183,7 +183,7 @@ const emptyState = computed(() => {
     };
   }
 
-  if (filters.view === 'awaiting') {
+  if (view.value === 'awaiting') {
     return {
       icon: 'mdi:clipboard-check-outline',
       title: '没有待核对的草稿',
@@ -193,7 +193,7 @@ const emptyState = computed(() => {
     };
   }
 
-  if (filters.view === 'completed') {
+  if (view.value === 'completed') {
     return {
       icon: 'mdi:check-decagram-outline',
       title: '还没有已完成的任务',
@@ -277,7 +277,7 @@ function resetFilters() {
   const hadBatch = Boolean(filters.batch_id);
   filters.keyword = '';
   filters.project_id = null;
-  filters.view = 'all';
+  view.value = 'all';
   if (hadBatch) clearBatchQuery();
 }
 
@@ -292,6 +292,7 @@ function openTask(task: Api.LibraryImportTask.Task) {
   void router.replace({
     name: 'library_imports',
     query: {
+      ...(view.value !== 'all' ? { view: view.value } : {}),
       ...(filters.batch_id ? { batch_id: filters.batch_id } : {}),
       task_id: String(task.id)
     }
@@ -325,7 +326,7 @@ async function refresh() {
 }
 
 async function handleCreated(result: Api.LibraryImportTask.BatchCreateResult) {
-  filters.view = 'all';
+  view.value = 'all';
   filters.batch_id = result.batch_id;
   const firstTask = result.tasks[0];
   await router.replace({
@@ -350,7 +351,7 @@ function handleEmptyAction(action: 'create' | 'reset' | 'all') {
     return;
   }
 
-  filters.view = 'all';
+  view.value = 'all';
 }
 
 async function loadOptions() {
@@ -419,7 +420,7 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
           </NInput>
         </div>
         <NSelect
-          v-model:value="filters.view"
+          v-model:value="view"
           size="small"
           class="w-140px shrink-0"
           :options="viewFilterOptions"

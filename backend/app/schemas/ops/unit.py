@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import OpsUnitStatus
 from app.schemas.ops.delete_request import OpsDeleteRequestOut
@@ -14,7 +14,7 @@ class OpsUnitCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    code: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     name: str = Field(min_length=1, max_length=255)
     short_name: str | None = Field(default=None, max_length=128)
     unit_type: str = Field(default="client", max_length=32)
@@ -29,13 +29,19 @@ class OpsUnitCreate(BaseModel):
     address: str | None = Field(default=None, max_length=255)
     remark: str | None = None
 
+    @field_validator("code", mode="before")
+    @classmethod
+    def _empty_code_to_none(cls, value: object) -> object:
+        """空字符串按未填写处理。"""
+        return None if value == "" else value
+
 
 class OpsUnitUpdate(BaseModel):
     """更新被运维单位。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    code: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    code: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     name: str | None = Field(default=None, min_length=1, max_length=255)
     short_name: str | None = Field(default=None, max_length=128)
     unit_type: str | None = Field(default=None, max_length=32)
@@ -49,6 +55,12 @@ class OpsUnitUpdate(BaseModel):
     contact_email: str | None = Field(default=None, max_length=255)
     address: str | None = Field(default=None, max_length=255)
     remark: str | None = None
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _empty_code_to_none(cls, value: object) -> object:
+        """空字符串按清空编码处理。"""
+        return None if value == "" else value
 
 
 class OpsLockRequest(BaseModel):
@@ -92,7 +104,7 @@ class OpsUnitBrief(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    code: str
+    code: str | None = None
     name: str
     short_name: str | None = None
     unit_type: str

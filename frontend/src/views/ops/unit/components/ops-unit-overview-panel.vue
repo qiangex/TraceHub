@@ -74,7 +74,7 @@ const remainingDays = computed(() => opsRemainingDays(props.unit.purge_after));
           <dl class="ops-info-grid">
             <div>
               <dt>单位编码</dt>
-              <dd class="font-mono">{{ props.unit.code }}</dd>
+              <dd class="font-mono">{{ props.unit.code || '-' }}</dd>
             </div>
             <div>
               <dt>单位简称</dt>

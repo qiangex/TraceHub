@@ -10,7 +10,16 @@ from factories import login as _login
 from sqlalchemy import select
 
 from app.db.base import utcnow
-from app.models import Menu, OpsChangeLog, OpsDeleteRequest, OpsPurgeRecord, OpsUnit
+from app.models import (
+    Menu,
+    OpsChangeLog,
+    OpsDatabase,
+    OpsDeleteRequest,
+    OpsDeployment,
+    OpsPurgeRecord,
+    OpsServer,
+    OpsUnit,
+)
 from app.services.ops.unit.deletion import purge_due_units
 
 UNITS_API = "/api/v1/ops/units"
@@ -129,6 +138,37 @@ def _menu_ids(db_session, *, permissions: set[str] | None = None) -> list[int]:
         if permissions and menu.perms in permissions:
             selected.add(menu.id)
     return sorted(selected)
+
+
+def test_ops_unit_code_is_optional(client, auth_headers):
+    """单位编码不填也能创建，多个空编码互不冲突，编辑时可补填或清空。"""
+    first = client.post(UNITS_API, json={"name": "无编码单位一"}, headers=auth_headers)
+    assert first.status_code == 201, first.text
+    assert first.json()["code"] is None
+
+    second = client.post(UNITS_API, json={"name": "无编码单位二"}, headers=auth_headers)
+    assert second.status_code == 201, second.text
+    assert second.json()["code"] is None
+
+    blank = client.post(UNITS_API, json={"name": "空字符串编码单位", "code": ""}, headers=auth_headers)
+    assert blank.status_code == 201, blank.text
+    assert blank.json()["code"] is None
+
+    filled = client.patch(
+        f"{UNITS_API}/{first.json()['id']}",
+        json={"code": "OPTIONAL"},
+        headers=auth_headers,
+    )
+    assert filled.status_code == 200, filled.text
+    assert filled.json()["code"] == "OPTIONAL"
+
+    cleared = client.patch(
+        f"{UNITS_API}/{first.json()['id']}",
+        json={"code": None},
+        headers=auth_headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["code"] is None
 
 
 def test_ops_unit_server_deployment_database_and_change_log(client, auth_headers):
@@ -326,6 +366,11 @@ def test_ops_delete_approval_keeps_related_data_until_purge(client, auth_headers
         headers=auth_headers,
     )
     assert approved.status_code == 200, approved.text
+    db_session.expire_all()
+    recycled = db_session.get(OpsUnit, unit["id"])
+    assert recycled is not None
+    assert recycled.purge_after is not None
+    assert recycled.purge_after > utcnow()
 
     trash = client.get(
         UNITS_API,
@@ -355,6 +400,16 @@ def test_ops_delete_approval_keeps_related_data_until_purge(client, auth_headers
         (f"{UNITS_API}/{unit['id']}/attachments", attachment.json()["id"]),
     ):
         listed = client.get(path, params={"include_deleted": "true"}, headers=auth_headers)
+        assert listed.status_code == 200, listed.text
+        assert [item["id"] for item in listed.json()] == [expected]
+
+    for path, expected in (
+        (f"{UNITS_API}/{unit['id']}/servers", server["id"]),
+        (f"{UNITS_API}/{unit['id']}/deployments", deployment["id"]),
+        (f"{UNITS_API}/{unit['id']}/databases", database["id"]),
+        (f"{UNITS_API}/{unit['id']}/attachments", attachment.json()["id"]),
+    ):
+        listed = client.get(path, headers=auth_headers)
         assert listed.status_code == 200, listed.text
         assert [item["id"] for item in listed.json()] == [expected]
 

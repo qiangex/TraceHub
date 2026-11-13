@@ -213,7 +213,7 @@ const {
     {
       title: '操作',
       key: 'actions',
-      width: 180,
+      width: props.view === 'trash' ? 220 : 180,
       fixed: 'right',
       align: 'center',
       titleAlign: 'center',

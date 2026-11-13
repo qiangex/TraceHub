@@ -116,48 +116,50 @@ async function persist() {
     preset="card"
     content-scrollable
     :title="isEdit ? '编辑服务器' : '新增服务器'"
-    style="width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+    style="width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
-    <NForm label-placement="left" label-width="82">
-      <NFormItem label="服务器名称" required>
-        <NInput v-model:value="form.name" maxlength="128" placeholder="例如：生产主服务器" />
-      </NFormItem>
-      <NFormItem label="环境类型">
-        <NSelect v-model:value="form.environment_type" :options="environmentOptions" />
-      </NFormItem>
-      <NFormItem label="服务器类型">
-        <NSelect v-model:value="form.server_type" :options="OPS_SERVER_TYPES" />
-      </NFormItem>
-      <NFormItem label="服务器地址" required>
-        <NInput v-model:value="form.host" maxlength="255" placeholder="IP 或域名" />
-      </NFormItem>
-      <NFormItem label="SSH 端口">
-        <NInputNumber v-model:value="form.ssh_port" :min="1" :max="65535" class="w-full" />
-      </NFormItem>
-      <NFormItem label="操作系统">
-        <NInput v-model:value="form.os" maxlength="128" placeholder="例如：Ubuntu 24.04" />
-      </NFormItem>
-      <NFormItem label="登录账号">
-        <NInput v-model:value="form.login_username" maxlength="128" />
-      </NFormItem>
-      <NFormItem label="登录密码">
-        <NInput
-          v-model:value="form.secret"
-          type="password"
-          show-password-on="click"
-          maxlength="512"
-          :placeholder="props.server?.has_secret ? '留空表示不修改' : '可稍后补充'"
-        />
-      </NFormItem>
-      <NFormItem v-if="isEdit" label="密码操作">
-        <NCheckbox v-model:checked="clearSecret">清空已保存密码</NCheckbox>
-      </NFormItem>
-      <NFormItem label="运行状态">
-        <NSelect v-model:value="form.status" :options="statusOptions" />
-      </NFormItem>
-      <NFormItem label="备注">
-        <NInput v-model:value="form.remark" type="textarea" :rows="3" maxlength="1000" show-count />
-      </NFormItem>
+    <NForm label-placement="left" label-width="104">
+      <div class="grid grid-cols-2 gap-x-14px">
+        <NFormItem label="服务器名称" required>
+          <NInput v-model:value="form.name" maxlength="128" placeholder="例如：生产主服务器" />
+        </NFormItem>
+        <NFormItem label="环境类型">
+          <NSelect v-model:value="form.environment_type" :options="environmentOptions" />
+        </NFormItem>
+        <NFormItem label="服务器类型">
+          <NSelect v-model:value="form.server_type" :options="OPS_SERVER_TYPES" />
+        </NFormItem>
+        <NFormItem label="服务器地址" required>
+          <NInput v-model:value="form.host" maxlength="255" placeholder="IP 或域名" />
+        </NFormItem>
+        <NFormItem label="SSH 端口">
+          <NInputNumber v-model:value="form.ssh_port" :min="1" :max="65535" class="w-full" />
+        </NFormItem>
+        <NFormItem label="操作系统">
+          <NInput v-model:value="form.os" maxlength="128" placeholder="例如：Ubuntu 24.04" />
+        </NFormItem>
+        <NFormItem label="登录账号">
+          <NInput v-model:value="form.login_username" maxlength="128" />
+        </NFormItem>
+        <NFormItem label="登录密码">
+          <NInput
+            v-model:value="form.secret"
+            type="password"
+            show-password-on="click"
+            maxlength="512"
+            :placeholder="props.server?.has_secret ? '留空表示不修改' : '可稍后补充'"
+          />
+        </NFormItem>
+        <NFormItem v-if="isEdit" label="密码操作">
+          <NCheckbox v-model:checked="clearSecret">清空已保存密码</NCheckbox>
+        </NFormItem>
+        <NFormItem label="运行状态">
+          <NSelect v-model:value="form.status" :options="statusOptions" />
+        </NFormItem>
+        <NFormItem label="备注" class="col-span-2">
+          <NInput v-model:value="form.remark" type="textarea" :rows="3" maxlength="1000" show-count />
+        </NFormItem>
+      </div>
     </NForm>
 
     <template #footer>

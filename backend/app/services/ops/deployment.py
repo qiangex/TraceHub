@@ -84,8 +84,8 @@ def list_unit_deployments(
     *,
     include_deleted: bool = False,
 ) -> list[OpsDeployment]:
-    """查询单位下全部服务器的程序部署，供详情页统一展示。"""
-    get_unit(db, unit_id, data_scope, include_deleted=include_deleted)
+    """查询单位下全部程序部署；父单位在回收站时仍返回其关联数据。"""
+    get_unit(db, unit_id, data_scope, include_deleted=True)
     stmt = (
         select(OpsDeployment)
         .where(OpsDeployment.unit_id == unit_id)

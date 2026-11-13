@@ -13,7 +13,7 @@ class OpsPurgeRecordOut(BaseModel):
     id: int
     certificate_no: str
     unit_id_snapshot: int
-    unit_code_snapshot: str
+    unit_code_snapshot: str | None = None
     unit_name_snapshot: str
     request_id_snapshot: int | None = None
     requester_id: int | None = None

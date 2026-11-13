@@ -5,6 +5,8 @@ import { NPagination, NTag } from 'naive-ui';
 import { fetchOpsPurgeRecords } from '@/service/api';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
 import { formatDateTime } from '@/utils/common';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
+import OpsUnitsPurgeDetailDrawer from './ops-units-purge-detail-drawer.vue';
 import OpsUnitsTableToolbar from './ops-units-table-toolbar.vue';
 
 defineOptions({
@@ -17,6 +19,8 @@ const emit = defineEmits<{
 
 type PurgeListResponse = FlatResponseData<unknown, Api.Common.PageResult<Api.Ops.PurgeRecord>>;
 const density = ref<'small' | 'medium' | 'large'>('small');
+const detailVisible = ref(false);
+const activeRecord = ref<Api.Ops.PurgeRecord | null>(null);
 
 const { columns, columnChecks, data, loading, pagination, mobilePagination, getData, getDataByPage } =
   useNaivePaginatedTable<PurgeListResponse, Api.Ops.PurgeRecord>({
@@ -26,77 +30,102 @@ const { columns, columnChecks, data, loading, pagination, mobilePagination, getD
   immediate: false,
   columns: () => [
     {
-      title: '凭证编号',
-      key: 'certificate_no',
-      width: 250,
-      fixed: 'left',
-      align: 'left',
-      titleAlign: 'center',
-      render: row =>
-        h('div', { class: 'flex flex-col gap-3px' }, [
-          h('span', { class: 'font-mono text-11px text-ink-soft' }, row.certificate_no),
-          h('span', { class: 'text-10px text-muted' }, `原单位 ID：${row.unit_id_snapshot}`)
-        ])
-    },
-    {
       title: '已删除单位',
       key: 'unit',
-      width: 250,
-      align: 'left',
+      width: 190,
+      align: 'center',
       titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex flex-col gap-3px' }, [
-          h('span', { class: 'text-12.5px font-600 text-ink' }, row.unit_name_snapshot),
-          h('span', { class: 'font-mono text-10px text-muted' }, row.unit_code_snapshot)
-        ])
+        h(
+          'span',
+          { class: 'block w-full truncate text-center text-12.5px font-600 text-ink', title: row.unit_name_snapshot },
+          row.unit_name_snapshot
+        )
     },
     {
-      title: '申请人 / 审批人',
-      key: 'people',
-      width: 180,
+      title: '申请人',
+      key: 'requester',
+      width: 130,
       titleAlign: 'center',
       render: row =>
         h('div', { class: 'flex flex-col items-center gap-3px text-11.5px' }, [
           h('span', { class: 'text-ink-soft' }, row.requester_name ?? '-'),
-          h(
-            'span',
-            { class: 'text-muted' },
-            row.is_self_approved ? `${row.reviewer_name ?? '-'}（自审）` : (row.reviewer_name ?? '-')
-          )
+          h('span', { class: 'text-muted' }, formatDateTime(row.requested_at))
+        ])
+    },
+    {
+      title: '审批人',
+      key: 'reviewer',
+      width: 130,
+      titleAlign: 'center',
+      render: row =>
+        h('div', { class: 'flex flex-col items-center gap-3px text-11.5px' }, [
+          h('span', { class: 'inline-flex items-center gap-4px text-ink-soft' }, [
+            row.reviewer_name ?? '-',
+            row.is_self_approved ? h(NTag, { size: 'tiny', bordered: false }, { default: () => '自审' }) : null
+          ]),
+          h('span', { class: 'text-muted' }, formatDateTime(row.reviewed_at))
         ])
     },
     {
       title: '删除原因',
       key: 'reason',
-      minWidth: 260,
-      align: 'left',
+      minWidth: 240,
+      align: 'center',
       titleAlign: 'center',
       render: row =>
-        h('span', { class: 'line-clamp-2 text-12px leading-19px text-ink-soft', title: row.reason ?? '' }, row.reason ?? '-')
+        h(
+          'span',
+          { class: 'line-clamp-2 text-center text-12px leading-19px text-ink-soft', title: row.reason ?? '' },
+          row.reason ?? '-'
+        )
     },
     {
       title: '数据量',
       key: 'counts',
-      width: 180,
+      width: 170,
       align: 'center',
       titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex flex-wrap justify-center gap-4px' }, [
-          h(NTag, { size: 'tiny', bordered: false }, { default: () => `${row.server_count} 台服务器` }),
-          h(NTag, { size: 'tiny', bordered: false }, { default: () => `${row.deployment_count} 套程序` }),
-          h(NTag, { size: 'tiny', bordered: false }, { default: () => `${row.database_count} 个库` }),
-          h(NTag, { size: 'tiny', bordered: false }, { default: () => `${row.attachment_count} 个附件` })
+        h('div', { class: 'flex flex-col items-center gap-3px text-11.5px text-ink-soft' }, [
+          h('span', `${row.server_count} 服务器 · ${row.deployment_count} 程序 · ${row.database_count} 数据库`),
+          h('span', { class: 'text-muted' }, `${row.attachment_count} 附件 · ${row.change_log_count} 变更`)
         ])
     },
     {
-      title: '执行人 / 时间',
-      key: 'purged',
-      width: 170,
+      title: '执行人',
+      key: 'purged_by',
+      width: 90,
       titleAlign: 'center',
       render: row =>
-        h('div', { class: 'flex flex-col items-center gap-3px text-11.5px' }, [
-          h('span', { class: 'text-ink-soft' }, row.purged_by_name),
-          h('span', { class: 'text-muted' }, formatDateTime(row.purged_at))
+        h(
+          'span',
+          { class: 'block w-full truncate text-11.5px text-ink-soft', title: row.purged_by_name },
+          row.purged_by_name
+        )
+    },
+    {
+      title: '执行时间',
+      key: 'purged_at',
+      width: 145,
+      align: 'center',
+      titleAlign: 'center',
+      render: row => formatDateTime(row.purged_at)
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 100,
+      fixed: 'right',
+      align: 'center',
+      titleAlign: 'center',
+      render: row =>
+        renderTableActions([
+          renderTableAction({
+            label: '查看详情',
+            icon: 'mdi:eye-outline',
+            onClick: () => openDetail(row)
+          })
         ])
     }
   ],
@@ -112,6 +141,11 @@ watch(
   () => pagination.itemCount,
   total => emit('totalChange', total ?? 0)
 );
+
+function openDetail(row: Api.Ops.PurgeRecord) {
+  activeRecord.value = row;
+  detailVisible.value = true;
+}
 
 async function refresh() {
   await getDataByPage(1);
@@ -159,5 +193,7 @@ onMounted(getData);
     <footer v-if="pagination.itemCount" class="mt-12px flex shrink-0 justify-end">
       <NPagination v-bind="mobilePagination" />
     </footer>
+
+    <OpsUnitsPurgeDetailDrawer v-model:visible="detailVisible" :record="activeRecord" />
   </div>
 </template>

@@ -129,61 +129,63 @@ async function persist() {
     preset="card"
     content-scrollable
     :title="isEdit ? '编辑程序部署' : '新增程序部署'"
-    style="width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
+    style="width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
-    <NForm label-placement="left" label-width="88">
-      <NFormItem label="所属服务器" required>
-        <NSelect
-          v-model:value="serverId"
-          :options="serverOptions"
-          :disabled="isEdit"
-          filterable
-          placeholder="选择部署服务器"
-        />
-      </NFormItem>
-      <NFormItem label="程序名称" required>
-        <NInput v-model:value="form.app_name" maxlength="128" placeholder="例如：TraceHub API" />
-      </NFormItem>
-      <NFormItem label="程序版本">
-        <NInput v-model:value="form.app_version" maxlength="64" placeholder="例如：v2.3.0" />
-      </NFormItem>
-      <NFormItem label="安装位置">
-        <NInput v-model:value="form.install_path" maxlength="512" placeholder="例如：/opt/tracehub/api" />
-      </NFormItem>
-      <NFormItem label="部署人">
-        <NSelect
-          v-model:value="form.deployer_id"
-          :options="metaStore.userOptions"
-          clearable
-          filterable
-          placeholder="选择内部部署人员"
-        />
-      </NFormItem>
-      <NFormItem label="部署时间">
-        <NDatePicker
-          v-model:value="deployedAt"
-          class="w-full"
-          type="datetime"
-          clearable
-          placeholder="选择部署时间"
-        />
-      </NFormItem>
-      <NFormItem label="运行状态">
-        <NSelect v-model:value="form.status" :options="statusOptions" />
-      </NFormItem>
-      <NFormItem label="关联数据库">
-        <NSelect
-          v-model:value="form.database_ids"
-          :options="databaseOptions"
-          multiple
-          clearable
-          filterable
-          placeholder="可关联多个数据库"
-        />
-      </NFormItem>
-      <NFormItem label="备注">
-        <NInput v-model:value="form.remark" type="textarea" :rows="3" maxlength="1000" show-count />
-      </NFormItem>
+    <NForm label-placement="left" label-width="104">
+      <div class="grid grid-cols-2 gap-x-14px">
+        <NFormItem label="所属服务器" required>
+          <NSelect
+            v-model:value="serverId"
+            :options="serverOptions"
+            :disabled="isEdit"
+            filterable
+            placeholder="选择部署服务器"
+          />
+        </NFormItem>
+        <NFormItem label="程序名称" required>
+          <NInput v-model:value="form.app_name" maxlength="128" placeholder="例如：TraceHub API" />
+        </NFormItem>
+        <NFormItem label="程序版本">
+          <NInput v-model:value="form.app_version" maxlength="64" placeholder="例如：v2.3.0" />
+        </NFormItem>
+        <NFormItem label="安装位置">
+          <NInput v-model:value="form.install_path" maxlength="512" placeholder="例如：/opt/tracehub/api" />
+        </NFormItem>
+        <NFormItem label="部署人">
+          <NSelect
+            v-model:value="form.deployer_id"
+            :options="metaStore.userOptions"
+            clearable
+            filterable
+            placeholder="选择内部部署人员"
+          />
+        </NFormItem>
+        <NFormItem label="部署时间">
+          <NDatePicker
+            v-model:value="deployedAt"
+            class="w-full"
+            type="datetime"
+            clearable
+            placeholder="选择部署时间"
+          />
+        </NFormItem>
+        <NFormItem label="运行状态">
+          <NSelect v-model:value="form.status" :options="statusOptions" />
+        </NFormItem>
+        <NFormItem label="关联数据库">
+          <NSelect
+            v-model:value="form.database_ids"
+            :options="databaseOptions"
+            multiple
+            clearable
+            filterable
+            placeholder="可关联多个数据库"
+          />
+        </NFormItem>
+        <NFormItem label="备注" class="col-span-2">
+          <NInput v-model:value="form.remark" type="textarea" :rows="3" maxlength="1000" show-count />
+        </NFormItem>
+      </div>
     </NForm>
 
     <template #footer>

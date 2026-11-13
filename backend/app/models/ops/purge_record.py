@@ -16,7 +16,7 @@ class OpsPurgeRecord(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True)
     certificate_no: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     unit_id_snapshot: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    unit_code_snapshot: Mapped[str] = mapped_column(String(64), nullable=False)
+    unit_code_snapshot: Mapped[str | None] = mapped_column(String(64), nullable=True)
     unit_name_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     request_id_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True)
     requester_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

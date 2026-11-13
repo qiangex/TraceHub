@@ -68,8 +68,8 @@ def list_servers(
     *,
     include_deleted: bool = False,
 ) -> list[OpsServer]:
-    """查询单位下的服务器。"""
-    get_unit(db, unit_id, data_scope, include_deleted=include_deleted)
+    """查询单位下的服务器；父单位在回收站时仍返回其关联数据。"""
+    get_unit(db, unit_id, data_scope, include_deleted=True)
     stmt = select(OpsServer).where(OpsServer.unit_id == unit_id).order_by(OpsServer.name, OpsServer.id)
     if not include_deleted:
         stmt = stmt.where(OpsServer.deleted_at.is_(None))

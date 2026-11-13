@@ -54,6 +54,46 @@ test('空态明确提醒口径，个人范围传递到台账，桌面无横向�
   await expect(appPage).toHaveURL(/status=pending/);
 });
 
+test('刷新后保留今日行动范围和分类', async ({ appPage, apiMock }) => {
+  await appPage.route('**/proxy-default/ledger/reminders?**', async route => {
+    await route.fulfill({
+      json: {
+        summary: { total: 2, overdue: 1, due_today: 1, due_soon: 0, stale: 0 },
+        items: [
+          {
+            kind: 'overdue',
+            level: 'danger',
+            title: '已超期 1 天',
+            detail: '',
+            item: { ...apiMock.items[0], title: '范围保持记录' }
+          },
+          {
+            kind: 'due_today',
+            level: 'warning',
+            title: '今天到期',
+            detail: '',
+            item: { ...apiMock.items[1], title: '分类保持记录' }
+          }
+        ]
+      }
+    });
+  });
+
+  await appPage.goto('/inbox');
+  await appPage.getByText('全部可见', { exact: true }).click();
+  await expect(appPage).toHaveURL(/scope=all/);
+
+  await appPage.reload();
+  await expect(appPage.getByRole('radio', { name: '全部可见' })).toBeChecked();
+
+  const queue = appPage.locator('#workbench-queue');
+  await queue.getByRole('button', { name: '今日到期', exact: true }).click();
+  await expect(appPage).toHaveURL(/kind=due_today/);
+
+  await appPage.reload();
+  await expect(queue.getByRole('button', { name: '今日到期', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('范围切换失败时不展示旧范围数据，重试恢复', async ({ appPage, apiMock }) => {
   test.info().annotations.push({ type: 'allow-console', description: '503 (Service Unavailable)' });
   let failAll = true;

@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import dayjs from 'dayjs';
 import { useLoading } from '@sa/hooks';
 import { itemChangedBus } from '@/utils/event-bus';
 import { fetchProjectSummaries } from '@/service/api';
 import { useActionQueue } from '@/hooks/business/use-action-queue';
+import { readQueryEnum, useQueryWriter } from '@/hooks/common/route-query';
 import InboxActionQueue from './components/inbox-action-queue.vue';
 import InboxProjectRadar from './components/inbox-project-radar.vue';
 import InboxWorkbenchBrief from './components/inbox-workbench-brief.vue';
 import InboxWorkbenchLinks from './components/inbox-workbench-links.vue';
+import { QUEUE_FILTERS } from './modules/workbench-meta';
+import type { QueueKind } from './modules/workbench-meta';
 
 /**
  * 今日行动：把散在项目里的需求、整改和待跟进，收束成今天能推进的动作。
@@ -16,8 +20,14 @@ import InboxWorkbenchLinks from './components/inbox-workbench-links.vue';
  * 技术路由仍叫 inbox，菜单权限和外部链接保持稳定；页面只负责"分诊与出发"，
  * 具体修改仍在台账、看板或详情页完成。
  */
+const route = useRoute();
+const writeQuery = useQueryWriter();
+const scopeOptions = ['mine', 'all'] as const;
+const kindOptions = QUEUE_FILTERS.map(item => item.key);
+const initialScope = readQueryEnum(route.query.scope, scopeOptions, 'mine');
+const initialKind = readQueryEnum(route.query.kind, kindOptions, 'all');
 const { scope, activeKind, page, pageSize, reminders, total, failed, loading, reload, changeScope, changeKind } =
-  useActionQueue();
+  useActionQueue(initialScope, initialKind);
 const { loading: projectsLoading, startLoading, endLoading } = useLoading();
 const projectSummaries = ref<Api.Project.Summary[]>([]);
 const projectsError = ref(false);
@@ -55,6 +65,26 @@ function refresh() {
   void loadProjects();
 }
 
+function changeScopeAndQuery(value: Api.Reminder.Scope) {
+  changeScope(value);
+  writeQuery({ scope: value === 'mine' ? undefined : value, kind: undefined });
+}
+
+function changeKindAndQuery(value: QueueKind) {
+  changeKind(value);
+  writeQuery({ kind: value === 'all' ? undefined : value });
+}
+
+watch(
+  () => [route.query.scope, route.query.kind] as const,
+  () => {
+    const nextScope = readQueryEnum(route.query.scope, scopeOptions, 'mine');
+    const nextKind = readQueryEnum(route.query.kind, kindOptions, 'all');
+    if (nextScope !== scope.value) changeScope(nextScope);
+    if (nextKind !== activeKind.value) changeKind(nextKind);
+  }
+);
+
 function openItem(item: Api.Item.ListItem) {
   selectedItemId.value = item.id;
   drawerVisible.value = true;
@@ -69,7 +99,7 @@ onUnmounted(() => itemChangedBus.off(refresh));
   <div class="th-workbench flex flex-col gap-14px">
     <PageHeader>
       <template #left>
-        <NRadioGroup :value="scope" size="small" @update:value="changeScope">
+        <NRadioGroup :value="scope" size="small" @update:value="changeScopeAndQuery">
           <NRadioButton value="mine">我负责的</NRadioButton>
           <NRadioButton value="all">全部可见</NRadioButton>
         </NRadioGroup>
@@ -100,7 +130,7 @@ onUnmounted(() => itemChangedBus.off(refresh));
           :scope="scope"
           :total="total"
           :page-size="pageSize"
-          @select-kind="changeKind"
+          @select-kind="changeKindAndQuery"
           @open="openItem"
         />
         <div v-else-if="loading" class="card p-20px"><NSkeleton :repeat="4" height="72px" class="mb-12px" /></div>

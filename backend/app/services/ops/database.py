@@ -76,8 +76,8 @@ def list_databases(
     *,
     include_deleted: bool = False,
 ) -> list[OpsDatabase]:
-    """查询单位下的数据库。"""
-    get_unit(db, unit_id, data_scope, include_deleted=include_deleted)
+    """查询单位下的数据库；父单位在回收站时仍返回其关联数据。"""
+    get_unit(db, unit_id, data_scope, include_deleted=True)
     stmt = (
         select(OpsDatabase)
         .where(OpsDatabase.unit_id == unit_id)

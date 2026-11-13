@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { purgeOpsUnits } from '@/service/api';
 import { useAuth } from '@/hooks/business/use-auth';
 import { useMetaStore } from '@/store/modules/meta';
@@ -26,8 +27,15 @@ import OpsUnitsUnitTable from './components/ops-units-unit-table.vue';
  */
 const { hasAuth, hasMenuAccess } = useAuth();
 const metaStore = useMetaStore();
+const route = useRoute();
+const router = useRouter();
 
-const view = ref<OpsUnitView>('all');
+function parseView(value: unknown): OpsUnitView {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return OPS_UNIT_VIEWS.some(item => item.value === raw) ? (raw as OpsUnitView) : 'all';
+}
+
+const view = ref<OpsUnitView>(parseView(route.query.view));
 const filters = reactive<Api.Ops.UnitFilters>({
   keyword: '',
   locked: null,
@@ -76,6 +84,8 @@ const queryKey = computed(() =>
   })
 );
 
+const routeView = computed(() => parseView(route.query.view));
+
 watch(queryKey, () => {
   if (!showFilters.value) return;
   if (queryTimer) clearTimeout(queryTimer);
@@ -84,10 +94,24 @@ watch(queryKey, () => {
   }, 280);
 });
 
+watch(routeView, nextView => {
+  if (nextView === view.value) return;
+  view.value = nextView;
+  total.value = 0;
+  selectedCount.value = 0;
+});
+
 function switchView(nextView: OpsUnitView) {
   view.value = nextView;
   total.value = 0;
   selectedCount.value = 0;
+
+  if (routeView.value === nextView) return;
+
+  const query = { ...route.query };
+  if (nextView === 'all') delete query.view;
+  else query.view = nextView;
+  void router.replace({ query });
 }
 
 function patchFilters(patch: Partial<Api.Ops.UnitFilters>) {

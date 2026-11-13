@@ -18,7 +18,7 @@ class OpsUnit(Base, TimestampMixin):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     short_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     unit_type: Mapped[str] = mapped_column(String(32), default="client", nullable=False)
