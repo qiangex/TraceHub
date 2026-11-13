@@ -1,6 +1,7 @@
 import { h } from 'vue';
-import { NButton, NSwitch } from 'naive-ui';
+import { NSwitch } from 'naive-ui';
 import SvgIcon from '@/components/common/svg-icon.vue';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 import { isIconAvailable } from '@/constants/offline-icons';
 
 interface ColumnActions {
@@ -130,52 +131,35 @@ export function createMenuColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           {
             title: '操作',
             key: 'actions',
-            minWidth: 160,
+            minWidth: 180,
             align: 'center' as const,
             titleAlign: 'center' as const,
             fixed: 'right' as const,
             render: (row: Api.Menu.Node) =>
-              h('div', { class: 'flex justify-center gap-2px' }, [
+              renderTableActions([
                 actions.canAdd
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        disabled: row.menu_type === 'F',
-                        title: row.menu_type === 'F' ? '按钮不能添加子项' : '新增子项',
-                        'aria-label': '新增子项',
-                        onClick: () => actions.onAddChild(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:plus' }) }
-                    )
+                  ? renderTableAction({
+                      label: '新增',
+                      icon: 'mdi:plus',
+                      disabled: row.menu_type === 'F',
+                      title: row.menu_type === 'F' ? '按钮不能添加子项' : '新增子项',
+                      onClick: () => actions.onAddChild(row)
+                    })
                   : null,
                 actions.canEdit
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        title: '编辑',
-                        'aria-label': '编辑',
-                        onClick: () => actions.onEdit(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-                    )
+                  ? renderTableAction({
+                      label: '编辑',
+                      icon: 'mdi:pencil-outline',
+                      onClick: () => actions.onEdit(row)
+                    })
                   : null,
                 actions.canRemove
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        type: 'error',
-                        title: '删除',
-                        'aria-label': '删除',
-                        onClick: () => actions.onRemove(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-                    )
+                  ? renderTableAction({
+                      label: '删除',
+                      icon: 'mdi:delete-outline',
+                      type: 'error',
+                      onClick: () => actions.onRemove(row)
+                    })
                   : null
               ])
           }

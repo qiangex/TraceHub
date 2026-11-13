@@ -187,7 +187,7 @@ function openItems() {
     </NTag>
   </div>
 
-  <div v-else class="flex items-center justify-center gap-2">
+  <div v-else class="flex items-center justify-center gap-2px">
     <NButton size="tiny" quaternary title="查看并整理项目记录" @click="openItems">
       <template #icon>
         <SvgIcon :icon="isGhost ? 'mdi:table' : open ? 'mdi:format-list-checks' : 'mdi:format-list-bulleted'" />

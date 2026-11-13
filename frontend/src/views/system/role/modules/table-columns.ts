@@ -1,8 +1,10 @@
 import { h } from 'vue';
-import { NButton, NSwitch } from 'naive-ui';
+import { NDropdown, NSwitch } from 'naive-ui';
+import type { DropdownOption } from 'naive-ui';
 import { isProtectedAdminRole } from '@/constants/rbac';
 import { formatDateTime } from '@/utils/common';
 import SvgIcon from '@/components/common/svg-icon.vue';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 
 interface ColumnActions {
   canEdit: boolean;
@@ -17,7 +19,7 @@ interface ColumnActions {
   onAssignUsers: (row: Api.Role.ListItem) => void;
 }
 
-/** 角色列表列定义：树形业务表不使用装饰图标，操作直接对应权限与用户分配。 */
+/** 角色列表列定义：树形业务表不使用装饰图标，操作按钮保持统一。 */
 export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.Role.ListItem>[] {
   const hasActions = actions.canEdit || actions.canRemove || actions.canAssign || actions.canAssignUsers;
 
@@ -99,68 +101,70 @@ export function createRoleColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           {
             title: '操作',
             key: 'actions',
-            minWidth: 220,
+            width: 190,
             align: 'center' as const,
             titleAlign: 'center' as const,
             fixed: 'right' as const,
-            render: (row: Api.Role.ListItem) =>
-              h('div', { class: 'flex justify-center gap-2px' }, [
+            render: (row: Api.Role.ListItem) => {
+              const moreOptions: DropdownOption[] = [];
+              if (actions.canEdit) {
+                moreOptions.push({
+                  label: '编辑',
+                  key: 'edit',
+                  icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' })
+                });
+              }
+              if (actions.canRemove) {
+                moreOptions.push({
+                  label: '删除',
+                  key: 'remove',
+                  icon: () => h(SvgIcon, { icon: 'mdi:delete-outline' }),
+                  disabled: isProtectedAdminRole(row.role_key),
+                  props: { class: 'text-danger' }
+                });
+              }
+
+              return renderTableActions([
                 actions.canAssign
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        type: 'primary',
-                        quaternary: true,
-                        title: '分配权限',
-                        'aria-label': '分配权限',
-                        onClick: () => actions.onAssignPermission(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:shield-key-outline' }) }
-                    )
+                  ? renderTableAction({
+                      label: '权限',
+                      icon: 'mdi:shield-key-outline',
+                      type: 'primary',
+                      title: '分配权限',
+                      onClick: () => actions.onAssignPermission(row)
+                    })
                   : null,
                 actions.canAssignUsers
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        title: '分配用户',
-                        'aria-label': '分配用户',
-                        onClick: () => actions.onAssignUsers(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:account-group-outline' }) }
-                    )
+                  ? renderTableAction({
+                      label: '用户',
+                      icon: 'mdi:account-group-outline',
+                      title: '分配用户',
+                      onClick: () => actions.onAssignUsers(row)
+                    })
                   : null,
-                actions.canEdit
+                moreOptions.length
                   ? h(
-                      NButton,
+                      NDropdown,
                       {
-                        size: 'small',
-                        quaternary: true,
-                        title: '编辑',
-                        'aria-label': '编辑',
-                        onClick: () => actions.onEdit(row)
+                        trigger: 'click',
+                        options: moreOptions,
+                        onSelect: (key: string | number) => {
+                          if (key === 'edit') actions.onEdit(row);
+                          if (key === 'remove') actions.onRemove(row);
+                        }
                       },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-                    )
-                  : null,
-                actions.canRemove
-                  ? h(
-                      NButton,
                       {
-                        size: 'small',
-                        quaternary: true,
-                        type: 'error',
-                        disabled: isProtectedAdminRole(row.role_key),
-                        title: isProtectedAdminRole(row.role_key) ? '系统管理员角色不能删除' : '删除',
-                        'aria-label': isProtectedAdminRole(row.role_key) ? '系统管理员角色不能删除' : '删除',
-                        onClick: () => actions.onRemove(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
+                        default: () =>
+                          renderTableAction({
+                            label: '更多',
+                            icon: 'mdi:dots-horizontal',
+                            title: '更多角色操作'
+                          })
+                      }
                     )
                   : null
-              ])
+              ]);
+            }
           }
         ]
       : [])

@@ -27,6 +27,7 @@ BUSINESS_MENUS = (
     "ledger_board",
     "summary_reports",
     "summary_worklogs",
+    "ops_units",
 )
 
 

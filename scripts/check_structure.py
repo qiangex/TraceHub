@@ -18,6 +18,7 @@ DOMAIN_TABLE_PREFIXES = {
     "ledger": "ledger_",
     "library": "library_",
     "ai": "ai_",
+    "ops": "ops_",
 }
 
 DOMAIN_MODEL_PREFIXES = {
@@ -25,6 +26,7 @@ DOMAIN_MODEL_PREFIXES = {
     "ledger": (),
     "library": ("Library",),
     "ai": ("Ai",),
+    "ops": ("Ops",),
 }
 
 SCHEMA_ROLE_SUFFIXES = (
@@ -82,6 +84,8 @@ PAGE_COMPONENT_PREFIXES = {
     "library/document": ("library-document-",),
     "library/documents": ("document-",),
     "library/imports": ("import-",),
+    "ops/unit": ("ops-unit-",),
+    "ops/units": ("ops-units-",),
     "search": ("search-",),
     "summary/worklogs": ("worklog-",),
     "system/ai/logs": ("call-log-",),

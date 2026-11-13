@@ -1,8 +1,9 @@
 import { h } from 'vue';
 import { RouterLink } from 'vue-router';
-import { NButton, NTag } from 'naive-ui';
+import { NTag } from 'naive-ui';
 import { formatDateTimeSeconds, formatWorklogTime } from '@/utils/common';
 import SvgIcon from '@/components/common/svg-icon.vue';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 
 export type WorklogSortField = 'title' | 'work_date' | 'kind' | 'user_name' | 'project_name' | 'dept_name' | 'days';
 
@@ -152,34 +153,24 @@ export function createWorklogColumns(actions: ColumnActions): NaiveUI.TableColum
     {
       title: '操作',
       key: 'actions',
-      width: 92,
+      width: 140,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
       render: row =>
-        h('div', { class: 'flex justify-center gap-2px' }, [
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              type: 'primary',
-              title: '修改',
-              onClick: () => actions.onEdit(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-          ),
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              type: 'error',
-              title: '删除',
-              onClick: () => actions.onRemove(row)
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-          )
+        renderTableActions([
+          renderTableAction({
+            label: '修改',
+            icon: 'mdi:pencil-outline',
+            type: 'primary',
+            onClick: () => actions.onEdit(row)
+          }),
+          renderTableAction({
+            label: '删除',
+            icon: 'mdi:delete-outline',
+            type: 'error',
+            onClick: () => actions.onRemove(row)
+          })
         ])
     }
   ];

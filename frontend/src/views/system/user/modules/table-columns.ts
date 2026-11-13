@@ -1,6 +1,6 @@
 import { h } from 'vue';
-import { NButton, NSwitch, NTag } from 'naive-ui';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { NSwitch, NTag } from 'naive-ui';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 
 interface ColumnActions {
   canEdit: boolean;
@@ -15,7 +15,7 @@ interface ColumnActions {
   onAssignRole: (row: Api.User.Detail) => void;
 }
 
-/** 用户列表列定义：账号信息、部门、角色和启停状态集中展示，操作统一使用图标。 */
+/** 用户列表列定义：账号信息、部门、角色和启停状态集中展示，操作使用统一按钮。 */
 export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<Api.User.Detail>[] {
   const hasActions = actions.canEdit || actions.canRemove || actions.canAssignRole;
 
@@ -141,56 +141,40 @@ export function createUserColumns(actions: ColumnActions): NaiveUI.TableColumn<A
           {
             title: '操作',
             key: 'actions',
-            width: 140,
+            width: 200,
             align: 'center' as const,
             titleAlign: 'center' as const,
             fixed: 'right' as const,
             render: (row: Api.User.Detail) =>
-              h('div', { class: 'flex justify-center gap-2px' }, [
+              renderTableActions([
                 actions.canAssignRole
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        title: '分配角色',
-                        'aria-label': '分配角色',
-                        onClick: () => actions.onAssignRole(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:account-key-outline' }) }
-                    )
+                  ? renderTableAction({
+                      label: '角色',
+                      icon: 'mdi:account-key-outline',
+                      title: '分配角色',
+                      onClick: () => actions.onAssignRole(row)
+                    })
                   : null,
                 actions.canEdit
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        title: '编辑',
-                        'aria-label': '编辑',
-                        onClick: () => actions.onEdit(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-                    )
+                  ? renderTableAction({
+                      label: '编辑',
+                      icon: 'mdi:pencil-outline',
+                      onClick: () => actions.onEdit(row)
+                    })
                   : null,
                 actions.canRemove
-                  ? h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        type: 'error',
-                        disabled: actions.isSelf(row) || actions.isProtectedAdmin(row),
-                        title: actions.isProtectedAdmin(row)
-                          ? '系统管理员账号不能删除'
-                          : actions.isSelf(row)
-                            ? '不能删除当前登录的账号'
-                            : '删除',
-                        'aria-label': actions.isProtectedAdmin(row) ? '系统管理员账号不能删除' : '删除',
-                        onClick: () => actions.onRemove(row)
-                      },
-                      { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-                    )
+                  ? renderTableAction({
+                      label: '删除',
+                      icon: 'mdi:delete-outline',
+                      type: 'error',
+                      disabled: actions.isSelf(row) || actions.isProtectedAdmin(row),
+                      title: actions.isProtectedAdmin(row)
+                        ? '系统管理员账号不能删除'
+                        : actions.isSelf(row)
+                          ? '不能删除当前登录的账号'
+                          : '删除',
+                      onClick: () => actions.onRemove(row)
+                    })
                   : null
               ])
           }

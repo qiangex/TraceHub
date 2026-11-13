@@ -2,7 +2,7 @@ import { h } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import { LIBRARY_IMPORT_STATUS_META, libraryCategoryColor, libraryCategoryLabel } from '@/constants/library';
 import { formatDateTime } from '@/utils/common';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 
 interface ColumnActions {
   deleted: boolean;
@@ -170,49 +170,36 @@ export function createDocumentColumns(actions: ColumnActions): NaiveUI.TableColu
     {
       title: '操作',
       key: 'actions',
-      width: 110,
+      width: 132,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
       render: row => {
         const canOperate = actions.deleted ? actions.canRestore : actions.canRecycle;
 
-        return h('div', { class: 'flex items-center justify-center gap-4px' }, [
-          h(
-            NButton,
-            {
-              size: 'small',
-              quaternary: true,
-              title: '预览当前版本',
-              disabled: !row.current_version,
-              onClick: (event: MouseEvent) => {
-                event.stopPropagation();
-                actions.onPreview(row);
-              }
-            },
-            { icon: () => h(SvgIcon, { icon: 'mdi:eye-outline' }) }
-          ),
+        return renderTableActions([
+          renderTableAction({
+            label: '预览',
+            icon: 'mdi:eye-outline',
+            title: '预览当前版本',
+            disabled: !row.current_version,
+            onClick: (event: MouseEvent) => {
+              event.stopPropagation();
+              actions.onPreview(row);
+            }
+          }),
           canOperate
-            ? h(
-                NButton,
-                {
-                  size: 'small',
-                  quaternary: true,
-                  type: actions.deleted ? 'success' : 'error',
-                  title: actions.deleted ? '恢复资料' : '移入回收站',
-                  onClick: (event: MouseEvent) => {
-                    event.stopPropagation();
-                    if (actions.deleted) actions.onRestore(row);
-                    else actions.onRecycle(row);
-                  }
-                },
-                {
-                  icon: () =>
-                    h(SvgIcon, {
-                      icon: actions.deleted ? 'mdi:restore' : 'mdi:trash-can-outline'
-                    })
+            ? renderTableAction({
+                label: actions.deleted ? '恢复' : '删除',
+                icon: actions.deleted ? 'mdi:restore' : 'mdi:delete-outline',
+                type: actions.deleted ? 'success' : 'error',
+                title: actions.deleted ? '恢复资料' : '移入回收站',
+                onClick: (event: MouseEvent) => {
+                  event.stopPropagation();
+                  if (actions.deleted) actions.onRestore(row);
+                  else actions.onRecycle(row);
                 }
-              )
+              })
             : null
         ]);
       }

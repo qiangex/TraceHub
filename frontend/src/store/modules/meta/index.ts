@@ -6,7 +6,8 @@ import { BUSINESS_MENU_KEYS } from '@/constants/menu-access';
 import { useAuthStore } from '../auth';
 
 const TAG_MENUS = [...BUSINESS_MENU_KEYS, 'sys_tag'];
-const USER_MENUS = [...BUSINESS_MENU_KEYS, 'sys_dept', 'sys_user'];
+const DEPT_MENUS = [...BUSINESS_MENU_KEYS, 'ops_units'];
+const USER_MENUS = [...BUSINESS_MENU_KEYS, 'ops_units', 'sys_dept', 'sys_user'];
 
 /**
  * 项目 / 标签 / 成员三张字典表。
@@ -38,7 +39,7 @@ export const useMetaStore = defineStore(SetupStoreId.Meta, () => {
         menuKeys.some(menuKey => authStore.userInfo.menuRouteKeys.includes(menuKey));
       const [projectList, deptList, tagList, userList] = await Promise.all([
         canAccess(BUSINESS_MENU_KEYS) ? fetchProjects() : null,
-        canAccess(BUSINESS_MENU_KEYS) ? fetchBusinessDeptOptions() : null,
+        canAccess(DEPT_MENUS) ? fetchBusinessDeptOptions() : null,
         canAccess(TAG_MENUS) ? fetchTags() : null,
         canAccess(USER_MENUS) ? fetchUserOptions() : null
       ]);

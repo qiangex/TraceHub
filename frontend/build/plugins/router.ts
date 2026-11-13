@@ -9,7 +9,7 @@ import ElegantVueRouter from '@elegant-router/vue/vite';
  * 但"图标 / 排序 / 是否显示在菜单里"这类信息框架推不出来，在这里集中声明。
  * 新增页面时：先建 src/views/<路由名>/index.vue，再补一张表里的条目。
  *
- * 顺序按实际工作流排：入口（今日行动）→ 检索 → 台账（收集整理）→ 资料库 → 汇总（上报）→ 系统管理。
+ * 顺序按实际工作流排：入口（今日行动）→ 检索 → 台账（收集整理）→ 资料库 → 运维档案 → 汇总（上报）→ 系统管理。
  * 目录即分组：`views/ledger/items/index.vue` 得到路由名 `ledger_items`，
  * 分组目录（ledger / library / summary / system 本身）不放 index.vue，只作为父菜单。
  */
@@ -32,13 +32,17 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
   library_documents: { icon: 'mdi:file-document-multiple-outline', order: 1 },
   library_imports: { icon: 'mdi:file-import-outline', order: 2 },
 
+  // 运维档案：被运维单位的服务器、程序、数据库与责任记录
+  ops: { icon: 'mdi:shield-lock-outline', order: 5 },
+  ops_units: { icon: 'mdi:database-outline', order: 1 },
+
   // 汇总：对外上报
-  summary: { icon: 'mdi:chart-box-outline', order: 5 },
+  summary: { icon: 'mdi:chart-box-outline', order: 6 },
   summary_worklogs: { icon: 'mdi:clock-edit-outline', order: 1 },
   summary_reports: { icon: 'mdi:calendar-week-outline', order: 2 },
 
   // 系统管理
-  sys: { icon: 'mdi:application-cog-outline', order: 6 },
+  sys: { icon: 'mdi:application-cog-outline', order: 7 },
   sys_dept: { icon: 'mdi:sitemap-outline', order: 1 },
   sys_user: { icon: 'mdi:account-multiple-outline', order: 2 },
   sys_role: { icon: 'mdi:shield-account-outline', order: 3 },
@@ -69,6 +73,13 @@ const businessRouteMeta: Partial<Record<RouteKey, Omit<RouteMeta, 'title'>>> = {
       'library_imports',
       'summary_worklogs'
     ]
+  },
+  // 运维单位详情从档案列表进入，菜单仍停在“运维档案”。
+  ops_unit: {
+    hideInMenu: true,
+    activeMenu: 'ops_units',
+    singleTab: true,
+    menuKeys: ['ops_units']
   }
 };
 
@@ -99,6 +110,10 @@ export function setupElegantRouter() {
 
       if (key === 'library_document') {
         return '/library/documents/:id';
+      }
+
+      if (key === 'ops_unit') {
+        return '/ops/units/:id';
       }
 
       // Route keys are shortened to sys_*, while the public URL stays under /system.

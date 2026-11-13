@@ -1,12 +1,12 @@
 import { h } from 'vue';
-import { NButton, NSelect, NTag } from 'naive-ui';
+import { NSelect, NTag } from 'naive-ui';
 import { ITEM_STATUS_OPTIONS, ITEM_TYPES } from '@/constants/item';
 import { colorOf, labelOf } from '@/utils/option';
 import { formatDate } from '@/utils/common';
 import { isOverdue } from '@/utils/item';
 import PriorityTag from '@/components/custom/priority-tag.vue';
 import StatusTag from '@/components/custom/status-tag.vue';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 import { LedgerView } from '@/enum';
 
 interface ColumnActions {
@@ -191,59 +191,47 @@ export function createItemColumns(actions: ColumnActions): NaiveUI.TableColumn<A
     {
       title: '操作',
       key: 'actions',
-      width: 92,
+      width: 140,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
       render: row => {
         if (actions.quickView === LedgerView.Trash) {
           return actions.canEdit
-            ? h(
-                NButton,
-                {
-                  size: 'small',
-                  quaternary: true,
+            ? renderTableActions([
+                renderTableAction({
+                  label: '恢复',
+                  icon: 'mdi:restore',
                   onClick: (event: MouseEvent) => {
                     event.stopPropagation();
                     actions.onRestore(row);
                   }
-                },
-                { default: () => '恢复' }
-              )
+                })
+              ])
             : h('span', { class: 'text-12px text-muted' }, '-');
         }
 
-        return h('div', { class: 'flex items-center justify-center gap-2px' }, [
+        return renderTableActions([
           actions.canEdit
-            ? h(
-                NButton,
-                {
-                  size: 'small',
-                  quaternary: true,
-                  title: '编辑',
-                  onClick: (event: MouseEvent) => {
-                    event.stopPropagation();
-                    actions.onEdit(row);
-                  }
-                },
-                { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-              )
+            ? renderTableAction({
+                label: '编辑',
+                icon: 'mdi:pencil-outline',
+                onClick: (event: MouseEvent) => {
+                  event.stopPropagation();
+                  actions.onEdit(row);
+                }
+              })
             : null,
           actions.canRemove
-            ? h(
-                NButton,
-                {
-                  size: 'small',
-                  quaternary: true,
-                  type: 'error',
-                  title: '删除',
-                  onClick: (event: MouseEvent) => {
-                    event.stopPropagation();
-                    actions.onRemove(row);
-                  }
-                },
-                { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-              )
+            ? renderTableAction({
+                label: '删除',
+                icon: 'mdi:delete-outline',
+                type: 'error',
+                onClick: (event: MouseEvent) => {
+                  event.stopPropagation();
+                  actions.onRemove(row);
+                }
+              })
             : null
         ]);
       }

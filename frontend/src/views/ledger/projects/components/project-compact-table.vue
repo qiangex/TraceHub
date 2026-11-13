@@ -117,7 +117,7 @@ const columns = computed<NaiveUI.TableColumn<ProjectTableRow>[]>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: 200,
+    width: 190,
     align: 'center',
     titleAlign: 'center',
     fixed: 'right',

@@ -1,6 +1,6 @@
 import { h } from 'vue';
-import { NButton, NTag, NTooltip } from 'naive-ui';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { NTag, NTooltip } from 'naive-ui';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 import { formatCostAmount, formatDateTime, formatLatencySeconds } from '@/utils/common';
 
 const SCENE_LABELS: Record<string, string> = {
@@ -39,22 +39,6 @@ interface CallLogActions {
   fixedActions: boolean;
   showCost: boolean;
   onView: (row: Api.Ai.CallLog) => void;
-}
-
-function actionButton(
-  label: string,
-  icon: string,
-  onClick: () => void,
-  type: 'primary' | 'error' = 'primary'
-) {
-  return h(
-    NButton,
-    { size: 'small', quaternary: true, type, title: label, onClick },
-    {
-      icon: () => h(SvgIcon, { icon }),
-      default: () => label
-    }
-  );
 }
 
 /** 调用记录明细。 */
@@ -228,16 +212,18 @@ export function createCallLogColumns(actions: CallLogActions): NaiveUI.TableColu
     {
       title: '操作',
       key: 'actions',
-      width: 96,
+      width: 90,
       align: 'center',
       titleAlign: 'center',
       fixed: actions.fixedActions ? 'right' : undefined,
       render: row =>
-        h(
-          'div',
-          { class: 'flex justify-center' },
-          actionButton('详情', 'mdi:file-search-outline', () => actions.onView(row))
-        )
+        renderTableActions([
+          renderTableAction({
+            label: '详情',
+            icon: 'mdi:eye-outline',
+            onClick: () => actions.onView(row)
+          })
+        ])
     }
   ];
 

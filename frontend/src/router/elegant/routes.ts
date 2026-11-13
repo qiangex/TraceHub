@@ -201,6 +201,46 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'ops',
+    path: '/ops',
+    component: 'layout.base',
+    meta: {
+      title: 'ops',
+      i18nKey: 'route.ops',
+      menuKey: 'ops',
+      icon: 'mdi:shield-lock-outline',
+      order: 5
+    },
+    children: [
+      {
+        name: 'ops_unit',
+        path: '/ops/units/:id',
+        component: 'view.ops_unit',
+        meta: {
+          title: 'ops_unit',
+          i18nKey: 'route.ops_unit',
+          menuKey: 'ops_unit',
+          hideInMenu: true,
+          activeMenu: 'ops_units',
+          singleTab: true,
+          menuKeys: ['ops_units']
+        }
+      },
+      {
+        name: 'ops_units',
+        path: '/ops/units',
+        component: 'view.ops_units',
+        meta: {
+          title: 'ops_units',
+          i18nKey: 'route.ops_units',
+          menuKey: 'ops_units',
+          icon: 'mdi:database-outline',
+          order: 1
+        }
+      }
+    ]
+  },
+  {
     name: 'search',
     path: '/search',
     component: 'layout.base$view.search',

@@ -70,6 +70,59 @@ class WorklogKind(StrEnum):
     ADJUST = "adjust"  # 事后调整
 
 
+class OpsUnitStatus(StrEnum):
+    """被运维单位状态。"""
+
+    ACTIVE = "active"
+    MAINTENANCE = "maintenance"
+    INACTIVE = "inactive"
+
+
+class OpsEnvironmentType(StrEnum):
+    """服务器或部署环境类型。"""
+
+    PRODUCTION = "production"
+    STAGING = "staging"
+    TEST = "test"
+    DEVELOPMENT = "development"
+
+
+class OpsServerStatus(StrEnum):
+    """服务器运行状态。"""
+
+    RUNNING = "running"
+    MAINTENANCE = "maintenance"
+    OFFLINE = "offline"
+    RETIRED = "retired"
+
+
+class OpsDeploymentStatus(StrEnum):
+    """程序部署运行状态。"""
+
+    RUNNING = "running"
+    STOPPED = "stopped"
+    ABNORMAL = "abnormal"
+    ARCHIVED = "archived"
+
+
+class OpsDatabaseStatus(StrEnum):
+    """数据库运行状态。"""
+
+    RUNNING = "running"
+    MAINTENANCE = "maintenance"
+    OFFLINE = "offline"
+    RETIRED = "retired"
+
+
+class OpsDeleteRequestStatus(StrEnum):
+    """删除申请状态。"""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
 # 中文展示名，供前端与导出复用
 ITEM_TYPE_LABELS = {
     ItemType.REQUIREMENT: "需求",

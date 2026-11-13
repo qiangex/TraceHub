@@ -53,3 +53,26 @@ export const PERM_AI_PROVIDER_EDIT = 'ai:provider:edit';
 export const PERM_AI_PROVIDER_REMOVE = 'ai:provider:remove';
 export const PERM_AI_PROVIDER_TEST = 'ai:provider:test';
 export const PERM_AI_LOG_VIEW = 'ai:log:view';
+
+export const PERM_OPS_UNIT_ADD = 'ops:unit:add';
+export const PERM_OPS_UNIT_EDIT = 'ops:unit:edit';
+export const PERM_OPS_UNIT_REMOVE = 'ops:unit:remove';
+export const PERM_OPS_UNIT_RESTORE = 'ops:unit:restore';
+export const PERM_OPS_UNIT_PURGE = 'ops:unit:purge';
+export const PERM_OPS_UNIT_LOCK = 'ops:unit:lock';
+export const PERM_OPS_UNIT_DELETE_APPROVE = 'ops:unit:delete-approve';
+
+export const PERM_OPS_SERVER_ADD = 'ops:server:add';
+export const PERM_OPS_SERVER_EDIT = 'ops:server:edit';
+export const PERM_OPS_SERVER_REMOVE = 'ops:server:remove';
+export const PERM_OPS_DEPLOYMENT_ADD = 'ops:deployment:add';
+export const PERM_OPS_DEPLOYMENT_EDIT = 'ops:deployment:edit';
+export const PERM_OPS_DEPLOYMENT_REMOVE = 'ops:deployment:remove';
+export const PERM_OPS_DATABASE_ADD = 'ops:database:add';
+export const PERM_OPS_DATABASE_EDIT = 'ops:database:edit';
+export const PERM_OPS_DATABASE_REMOVE = 'ops:database:remove';
+export const PERM_OPS_ATTACHMENT_ADD = 'ops:attachment:add';
+export const PERM_OPS_ATTACHMENT_REMOVE = 'ops:attachment:remove';
+export const PERM_OPS_SECRET_VIEW = 'ops:secret:view';
+export const PERM_OPS_CHANGE_VIEW = 'ops:change:view';
+export const PERM_OPS_PURGE_RECORD_VIEW = 'ops:purge-record:view';

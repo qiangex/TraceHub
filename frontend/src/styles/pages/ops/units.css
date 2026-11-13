@@ -1,0 +1,139 @@
+/* 运维档案列表：视图切换、查询条与待审批行状态。 */
+.ops-page {
+  min-width: 0;
+}
+
+.ops-view-bar {
+  display: flex;
+  min-height: 46px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--th-line);
+  padding: 8px 16px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--th-sunken) 48%, var(--th-panel)),
+    var(--th-panel) 52%
+  );
+}
+
+.ops-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--th-line);
+  padding: 11px 16px;
+}
+
+.ops-filter-search {
+  display: flex;
+  width: 286px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--th-line);
+  border-radius: 9px;
+  padding: 0 9px;
+  background: var(--th-panel);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.ops-filter-search:focus-within {
+  border-color: color-mix(in srgb, rgb(var(--primary-color)) 42%, var(--th-line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, rgb(var(--primary-color)) 7%, transparent);
+}
+
+.ops-filter-search__icon {
+  color: var(--th-muted);
+  font-size: 15px;
+}
+
+.ops-filter-search .n-input__border,
+.ops-filter-search .n-input__state-border {
+  display: none;
+}
+
+.ops-filter-search .n-input-wrapper {
+  padding-left: 0;
+}
+
+.ops-filter-field {
+  width: 142px;
+}
+
+.ops-filter-field--short {
+  width: 118px;
+}
+
+.ops-filter-reset {
+  display: inline-flex;
+  height: 28px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--th-line);
+  border-radius: 8px;
+  padding: 0 9px;
+  background: var(--th-panel);
+  color: var(--th-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.ops-filter-reset:hover:not(:disabled) {
+  border-color: color-mix(in srgb, rgb(var(--primary-color)) 28%, var(--th-line));
+  background: color-mix(in srgb, rgb(var(--primary-color)) 4%, var(--th-panel));
+  color: rgb(var(--primary-color));
+}
+
+.ops-filter-reset:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ops-filter-reset svg {
+  font-size: 13px;
+}
+
+.ops-table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 12px;
+}
+
+.ops-table-toolbar__selected {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: color-mix(in srgb, rgb(var(--primary-color)) 9%, var(--th-panel));
+  color: rgb(var(--primary-color));
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ops-row-pending td {
+  background: color-mix(in srgb, var(--th-muted) 5%, var(--th-panel)) !important;
+  filter: grayscale(0.8);
+}
+
+.ops-row-pending td:first-child {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--th-danger) 55%, transparent);
+}
+
+@media (width <= 1200px) {
+  .ops-filter-search {
+    width: 240px;
+  }
+}

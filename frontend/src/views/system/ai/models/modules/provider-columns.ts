@@ -1,6 +1,6 @@
 import { h } from 'vue';
-import { NButton, NTag } from 'naive-ui';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { NTag } from 'naive-ui';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 
 const PROVIDER_TYPE_LABELS: Record<Api.Ai.Provider['provider_type'], string> = {
   external: '外部模型',
@@ -24,22 +24,6 @@ function roleLabel(role: Api.Ai.Provider['role']) {
   if (role === 'default') return '默认';
   if (role === 'fallback') return '备用';
   return '未分配';
-}
-
-function actionButton(
-  label: string,
-  icon: string,
-  onClick: () => void,
-  type: 'primary' | 'error' = 'primary'
-) {
-  return h(
-    NButton,
-    { size: 'small', quaternary: true, type, title: label, onClick },
-    {
-      icon: () => h(SvgIcon, { icon }),
-      default: () => label
-    }
-  );
 }
 
 /** 模型配置列表。 */
@@ -124,21 +108,32 @@ export function createProviderColumns(actions: ProviderActions): NaiveUI.TableCo
     {
       title: '操作',
       key: 'actions',
-      width: 180,
+      width: 150,
       align: 'center',
       titleAlign: 'center',
       fixed: actions.fixedActions ? 'right' : undefined,
       render: row => {
         const actionsList = [];
         if (actions.canEdit) {
-          actionsList.push(actionButton('编辑', 'mdi:pencil-outline', () => actions.onEdit(row)));
+          actionsList.push(
+            renderTableAction({
+              label: '编辑',
+              icon: 'mdi:pencil-outline',
+              onClick: () => actions.onEdit(row)
+            })
+          );
         }
         if (actions.canRemove) {
           actionsList.push(
-            actionButton('删除', 'mdi:trash-can-outline', () => actions.onRemove(row), 'error')
+            renderTableAction({
+              label: '删除',
+              icon: 'mdi:delete-outline',
+              type: 'error',
+              onClick: () => actions.onRemove(row)
+            })
           );
         }
-        return h('div', { class: 'flex justify-center gap-2px' }, actionsList);
+        return renderTableActions(actionsList);
       }
     }
   ];

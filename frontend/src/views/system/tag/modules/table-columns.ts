@@ -1,6 +1,5 @@
 import { h } from 'vue';
-import { NButton } from 'naive-ui';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 
 interface ColumnActions {
   rowNumberOf: (rowIndex: number) => number;
@@ -62,7 +61,7 @@ export function createTagColumns(actions: ColumnActions): NaiveUI.TableColumn<Ap
     columns.push({
       title: '操作',
       key: 'actions',
-      width: 110,
+      width: 140,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
@@ -70,23 +69,24 @@ export function createTagColumns(actions: ColumnActions): NaiveUI.TableColumn<Ap
         const buttons = [];
         if (actions.canEdit) {
           buttons.push(
-            h(
-              NButton,
-              { size: 'small', quaternary: true, title: '编辑', onClick: () => actions.onEdit(row) },
-              { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-            )
+            renderTableAction({
+              label: '编辑',
+              icon: 'mdi:pencil-outline',
+              onClick: () => actions.onEdit(row)
+            })
           );
         }
         if (actions.canRemove) {
           buttons.push(
-            h(
-              NButton,
-              { size: 'small', quaternary: true, type: 'error', title: '删除', onClick: () => actions.onRemove(row) },
-              { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-            )
+            renderTableAction({
+              label: '删除',
+              icon: 'mdi:delete-outline',
+              type: 'error',
+              onClick: () => actions.onRemove(row)
+            })
           );
         }
-        return h('div', { class: 'flex justify-center gap-4px' }, buttons);
+        return renderTableActions(buttons);
       }
     });
   }

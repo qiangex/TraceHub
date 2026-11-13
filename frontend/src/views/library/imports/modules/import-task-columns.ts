@@ -1,6 +1,6 @@
 import { h } from 'vue';
-import { NButton, NTag } from 'naive-ui';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { NTag } from 'naive-ui';
+import { renderTableAction, renderTableActions } from '@/components/common/table-action';
 import { formatDateTime } from '@/utils/common';
 import { IMPORT_TASK_ACTION_LABELS, IMPORT_TASK_STATUS_TYPES } from './import-task-meta';
 
@@ -168,34 +168,26 @@ export function createImportTaskColumns(
     {
       title: '操作',
       key: 'actions',
-      width: 106,
+      width: 110,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
       render: row =>
-        h(
-          NButton,
-          {
-            size: 'small',
-            quaternary: true,
+        renderTableActions([
+          renderTableAction({
+            label: IMPORT_TASK_ACTION_LABELS[row.status],
+            icon:
+              row.status === 'failed'
+                ? 'mdi:alert-circle-outline'
+                : row.status === 'completed'
+                  ? 'mdi:text-box-check-outline'
+                  : row.status === 'awaiting_confirmation'
+                    ? 'mdi:clipboard-check-outline'
+                    : 'mdi:progress-clock',
             type: row.status === 'failed' ? 'error' : row.status === 'awaiting_confirmation' ? 'warning' : 'primary',
             onClick: () => actions.onOpen(row)
-          },
-          {
-            icon: () =>
-              h(SvgIcon, {
-                icon:
-                  row.status === 'failed'
-                    ? 'mdi:alert-circle-outline'
-                    : row.status === 'completed'
-                      ? 'mdi:text-box-check-outline'
-                      : row.status === 'awaiting_confirmation'
-                        ? 'mdi:clipboard-check-outline'
-                        : 'mdi:progress-clock'
-              }),
-            default: () => IMPORT_TASK_ACTION_LABELS[row.status]
-          }
-        )
+          })
+        ])
     }
   ];
 }

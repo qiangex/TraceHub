@@ -22,6 +22,17 @@ from app.models.library import (
     LibraryJob,
     LibraryVersion,
 )
+from app.models.ops import (
+    OpsAttachment,
+    OpsChangeLog,
+    OpsDatabase,
+    OpsDeleteRequest,
+    OpsDeployment,
+    OpsPurgeRecord,
+    OpsServer,
+    OpsUnit,
+    ops_deployment_databases,
+)
 from app.models.system import Dept, Menu, Role, User, role_depts, role_menus, user_roles
 
 __all__ = [
@@ -45,6 +56,14 @@ __all__ = [
     "LibraryVersion",
     "Menu",
     "MenuType",
+    "OpsAttachment",
+    "OpsChangeLog",
+    "OpsDatabase",
+    "OpsDeleteRequest",
+    "OpsDeployment",
+    "OpsPurgeRecord",
+    "OpsServer",
+    "OpsUnit",
     "Project",
     "Role",
     "RoleDataScope",
@@ -55,6 +74,7 @@ __all__ = [
     "Worklog",
     "WorklogKind",
     "item_tags",
+    "ops_deployment_databases",
     "role_depts",
     "role_menus",
     "user_roles",

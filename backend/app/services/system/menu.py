@@ -21,6 +21,8 @@ STATIC_ROUTES: dict[str, dict[str, str]] = {
     "library": {"path": "/library", "component": ""},
     "library_documents": {"path": "/library/documents", "component": "views/library/documents/index.vue"},
     "library_imports": {"path": "/library/imports", "component": "views/library/imports/index.vue"},
+    "ops": {"path": "/ops", "component": ""},
+    "ops_units": {"path": "/ops/units", "component": "views/ops/units/index.vue"},
     "summary": {"path": "/summary", "component": ""},
     "summary_reports": {"path": "/summary/reports", "component": "views/summary/reports/index.vue"},
     "summary_worklogs": {"path": "/summary/worklogs", "component": "views/summary/worklogs/index.vue"},

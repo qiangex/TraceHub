@@ -103,6 +103,9 @@ class Settings(BaseSettings):
 
     # 模型配置里保存的 API Key 用它加密；留空时从 SECRET_KEY 派生，轮换 SECRET_KEY 前请先迁移密钥。
     ai_config_encryption_key: str = ""
+    # 运维档案的服务器/数据库密码使用独立用途密钥，避免与 AI 配置共用密文。
+    ops_config_encryption_key: str = ""
+    ops_recycle_retention_days: int = 30
     # provider_type=local 只允许访问这些主机名，避免把本地模型配置变成 SSRF 入口。
     local_ai_allowed_hosts: Annotated[list[str], NoDecode] = ["localhost", "127.0.0.1", "::1"]
 

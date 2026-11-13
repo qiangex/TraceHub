@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Select, false, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Dept, Item, LibraryDocument, Project, User, Worklog
+from app.models import Dept, Item, LibraryDocument, OpsUnit, Project, User, Worklog
 
 SCOPE_ALL = "1"
 SCOPE_CUSTOM = "2"
@@ -206,3 +206,28 @@ def apply_library_scope(stmt: Select, data_scope: DataScope | None) -> Select:
     if not conditions:
         return stmt.where(false())
     return stmt.where(_scope_filter(*conditions))
+
+
+def apply_ops_scope(stmt: Select, data_scope: DataScope | None) -> Select:
+    """按被运维单位归属部门，或运维负责人/创建人本人过滤。"""
+    if data_scope is None or data_scope.unrestricted:
+        return stmt
+
+    conditions = []
+    if data_scope.dept_ids:
+        conditions.append(OpsUnit.dept_id.in_(data_scope.dept_ids))
+    if data_scope.include_self and data_scope.user_id is not None:
+        conditions.append(OpsUnit.owner_id == data_scope.user_id)
+        conditions.append(OpsUnit.created_by_id == data_scope.user_id)
+    if not conditions:
+        return stmt.where(false())
+    return stmt.where(_scope_filter(*conditions))
+
+
+def can_access_ops_unit(unit: OpsUnit, data_scope: DataScope | None) -> bool:
+    """判断数据范围是否允许访问指定被运维单位。"""
+    if data_scope is None or data_scope.unrestricted:
+        return True
+    if unit.dept_id in data_scope.dept_ids:
+        return True
+    return data_scope.include_self and data_scope.user_id in {unit.owner_id, unit.created_by_id}

@@ -1,8 +1,8 @@
 import { h } from 'vue';
 import { RouterLink } from 'vue-router';
-import { NButton, NTag } from 'naive-ui';
+import { NTag } from 'naive-ui';
 import { formatDateTimeSeconds, formatWorklogTime } from '@/utils/common';
-import SvgIcon from '@/components/common/svg-icon.vue';
+import { renderTableAction } from '@/components/common/table-action';
 
 export interface WorklogGroupRow {
   key: string;
@@ -79,28 +79,20 @@ export function createWorklogGroupColumns(actions: ColumnActions): NaiveUI.Table
                     : null
                 ]),
                 h('div', { class: 'worklog-group-entry__actions' }, [
-                  h(
-                    NButton,
-                    {
-                      size: 'tiny',
-                      quaternary: true,
-                      type: 'primary',
-                      title: '修改这笔报工',
-                      onClick: () => actions.onEdit(worklog)
-                    },
-                    { icon: () => h(SvgIcon, { icon: 'mdi:pencil-outline' }) }
-                  ),
-                  h(
-                    NButton,
-                    {
-                      size: 'tiny',
-                      quaternary: true,
-                      type: 'error',
-                      title: '删除这笔报工',
-                      onClick: () => actions.onRemove(worklog)
-                    },
-                    { icon: () => h(SvgIcon, { icon: 'mdi:trash-can-outline' }) }
-                  )
+                  renderTableAction({
+                    label: '修改',
+                    icon: 'mdi:pencil-outline',
+                    type: 'primary',
+                    title: '修改这笔报工',
+                    onClick: () => actions.onEdit(worklog)
+                  }),
+                  renderTableAction({
+                    label: '删除',
+                    icon: 'mdi:delete-outline',
+                    type: 'error',
+                    title: '删除这笔报工',
+                    onClick: () => actions.onRemove(worklog)
+                  })
                 ])
               ])
             )

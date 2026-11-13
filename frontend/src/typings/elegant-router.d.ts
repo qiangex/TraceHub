@@ -32,6 +32,9 @@ declare module "@elegant-router/types" {
     "library_documents": "/library/documents";
     "library_imports": "/library/imports";
     "login": "/login/:module(pwd-login)?";
+    "ops": "/ops";
+    "ops_unit": "/ops/units/:id";
+    "ops_units": "/ops/units";
     "search": "/search";
     "summary": "/summary";
     "summary_reports": "/summary/reports";
@@ -84,6 +87,7 @@ declare module "@elegant-router/types" {
     | "ledger"
     | "library"
     | "login"
+    | "ops"
     | "search"
     | "summary"
     | "sys"
@@ -116,6 +120,8 @@ declare module "@elegant-router/types" {
     | "library_document"
     | "library_documents"
     | "library_imports"
+    | "ops_unit"
+    | "ops_units"
     | "search"
     | "summary_reports"
     | "summary_worklogs"

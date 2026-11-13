@@ -9,7 +9,7 @@ import app.models  # noqa: F401  让 Base.metadata 收集全部模型
 from app.db.base import Base
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
-ALLOWED_PREFIXES = ("sys_", "ledger_", "library_", "ai_")
+ALLOWED_PREFIXES = ("sys_", "ledger_", "library_", "ai_", "ops_")
 OLD_TABLES = {
     "items",
     "projects",
@@ -111,18 +111,23 @@ DOMAIN_PACKAGES = (
     "api/v1/ai",
     "api/v1/ledger",
     "api/v1/library",
+    "api/v1/ops",
     "api/v1/system",
     "models/ai",
     "models/ledger",
     "models/library",
+    "models/ops",
     "models/system",
     "schemas/ai",
     "schemas/ledger",
     "schemas/library",
+    "schemas/ops",
     "schemas/system",
     "services/ai",
     "services/ledger",
     "services/library",
+    "services/ops",
+    "services/ops/unit",
     "services/system",
     "workers/library",
 )
@@ -208,7 +213,7 @@ def test_item_menu_constants_have_a_single_source() -> None:
 def test_permission_codes_are_centralized() -> None:
     """权限码只在 core/permissions.py 定义，路由和业务代码统一引用常量。"""
     canonical_file = APP_DIR / "core" / "permissions.py"
-    pattern = re.compile(r"""["'](?:sys|system|ledger|library|ai):[a-z_]+:[a-z_]+["']""")
+    pattern = re.compile(r"""["'](?:sys|system|ledger|library|ai|ops):[a-z_]+:[a-z_]+["']""")
     offenders = sorted(
         str(path.relative_to(APP_DIR))
         for path in APP_DIR.rglob("*.py")

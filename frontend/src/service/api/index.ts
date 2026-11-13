@@ -6,6 +6,7 @@ export * from './library-import';
 export * from './item';
 export * from './library';
 export * from './menu';
+export * from './ops';
 export * from './project';
 export * from './reminder';
 export * from './role';

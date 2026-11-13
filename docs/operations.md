@@ -47,10 +47,12 @@ chmod 600 .env
 | `POSTGRES_USER` / `POSTGRES_DB` | 生产建议使用独立名称和账号 |
 | `CORS_ORIGINS` | 填写实际前端来源，例如 `https://tracehub.example.com` |
 | `AI_CONFIG_ENCRYPTION_KEY` | 建议显式设置并长期保存；留空时从 `SECRET_KEY` 派生 |
+| `OPS_CONFIG_ENCRYPTION_KEY` | 建议显式设置并长期保存；留空时从 `SECRET_KEY` 派生 |
 | `TRUSTED_PROXY_IPS` | 填写反向代理到 API 的直连地址，只信任这些地址 |
 | `TZ` / `TIMEZONE` | 与业务使用的本地日历时区保持一致 |
 | `TRACEHUB_API_PORT` | API 在宿主机上的监听端口，默认 `18080` |
 | `TRACEHUB_DB_PORT` | 数据库在宿主机上的端口，默认仅本机可访问 |
+| `OPS_RECYCLE_RETENTION_DAYS` | 运维档案回收站保留天数，默认 `30` |
 | `LIBRARY_WORKER_CPUS` / `LIBRARY_WORKER_MEMORY_LIMIT` | 按服务器规格设置 Worker 上限 |
 
 生成密钥：
@@ -59,11 +61,15 @@ chmod 600 .env
 openssl rand -hex 32   # SECRET_KEY
 openssl rand -hex 24   # POSTGRES_PASSWORD
 openssl rand -hex 32   # AI_CONFIG_ENCRYPTION_KEY（建议显式设置）
+openssl rand -hex 32   # OPS_CONFIG_ENCRYPTION_KEY（建议显式设置）
 ```
 
 `AI_CONFIG_ENCRYPTION_KEY` 用于加密模型服务 API Key。它变更后，已保存的模型 Key
 将无法解密，需要在「系统管理 → AI 能力 → 模型配置」中重新录入。
 如果留空，它会从 `SECRET_KEY` 派生，因此轮换 `SECRET_KEY` 也会影响模型 Key。
+
+`OPS_CONFIG_ENCRYPTION_KEY` 用于加密运维档案中的服务器和数据库密码。它变更后，
+已保存的运维密码将无法解密，需要重新录入；留空时会从 `SECRET_KEY` 派生。
 
 Compose 会将 API 和 Worker 的 `ENVIRONMENT` 固定为 `production`。API/Worker 启动时
 会拒绝默认密钥和弱数据库口令，API 还会拒绝内置管理员的默认密码。
@@ -192,7 +198,8 @@ curl -fsS http://127.0.0.1:18080/health
 
 ## 6. 上线检查清单
 
-- `SECRET_KEY`、数据库口令和 `AI_CONFIG_ENCRYPTION_KEY` 已替换为生产值。
+- `SECRET_KEY`、数据库口令、`AI_CONFIG_ENCRYPTION_KEY` 和
+  `OPS_CONFIG_ENCRYPTION_KEY` 已替换为生产值。
 - `admin` 默认密码已修改，并确认生产启动检查通过。
 - `CORS_ORIGINS` 只包含实际前端来源。
 - Nginx 的 `/` 回退和 `/api/` 反向代理都可用。
@@ -222,6 +229,15 @@ docker system df
 - **每月**：审查账号权限和备份保留周期，并做一次恢复演练。
 - **升级前**：先备份数据库和上传卷，再执行“版本升级与回滚”。
 
+运维档案回收站需要单独配置定时清理。建议每天低峰期执行一次：
+
+```cron
+0 3 * * * cd /opt/tracehub && docker compose exec -T api python -m app.workers.ops_cleanup >> /var/log/tracehub-ops-cleanup.log 2>&1
+```
+
+任务会处理 `purge_after` 已到期的单位，生成删除凭证并清理业务数据、变更记录和附件。
+执行前确认 `api` 容器处于运行状态，并把日志接入现有日志轮转策略。
+
 持续观察日志：
 
 ```bash
@@ -234,8 +250,8 @@ docker compose logs --tail=500 api | grep -Ei "error|traceback|exception"
 ```
 
 Docker 日志默认由宿主机管理。生产环境应在 Docker daemon 或日志采集器中配置轮转，
-避免容器日志占满磁盘。项目没有内置 Prometheus、告警平台或自动清理任务；应使用外部
-监控或定时脚本检查 `/health`、容器状态和磁盘空间。
+避免容器日志占满磁盘。项目没有内置 Prometheus 或告警平台；除运维档案回收站清理脚本外，
+其他周期维护应使用外部监控或定时脚本检查 `/health`、容器状态和磁盘空间。
 
 ## 8. 备份与恢复
 
@@ -338,6 +354,8 @@ Worker 资源上限由 `LIBRARY_WORKER_CPUS` 和 `LIBRARY_WORKER_MEMORY_LIMIT` �
 - `SECRET_KEY` 轮换会使现有 JWT 失效，用户需要重新登录。
 - `AI_CONFIG_ENCRYPTION_KEY` 若未固定，会从 `SECRET_KEY` 派生；轮换 `SECRET_KEY`
   后，原模型 API Key 将无法解密，需要重新录入。
+- `OPS_CONFIG_ENCRYPTION_KEY` 若未固定，也会从 `SECRET_KEY` 派生；轮换 `SECRET_KEY`
+  后，原服务器和数据库密码将无法解密，需要重新录入。
 - 修改数据库口令后，必须同步更新 `.env` 并重建/重启 API 和 Worker。
 - 生产环境只保留必要的公开端口，数据库端口禁止暴露到公网。
 

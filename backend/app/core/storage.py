@@ -20,6 +20,7 @@ from app.core.config import settings
 
 SHARD_COUNT = 256
 ATTACHMENTS_ROOT = "ledger/attachments"
+OPS_ATTACHMENTS_ROOT = "ops/attachments"
 DOCUMENTS_ROOT = "library/documents"
 STAGING_ROOT = "library/staging"
 IMPORTS_ROOT = "tmp/document-imports"
@@ -224,6 +225,17 @@ def attachment_key(item_id: int, suffix: str) -> str:
 def attachment_prefix(item_id: int) -> str:
     """返回附件对象键前缀。"""
     return f"{ATTACHMENTS_ROOT}/{shard_for(item_id)}/{item_id}"
+
+
+def ops_attachment_key(unit_id: int, suffix: str) -> str:
+    """生成运维档案附件对象键。"""
+    suffix = normalized_suffix(suffix)
+    return f"{OPS_ATTACHMENTS_ROOT}/{shard_for(unit_id)}/{unit_id}/{uuid.uuid4().hex}{suffix}"
+
+
+def ops_attachment_prefix(unit_id: int) -> str:
+    """返回运维档案附件对象键前缀。"""
+    return f"{OPS_ATTACHMENTS_ROOT}/{shard_for(unit_id)}/{unit_id}"
 
 
 def document_prefix(document_id: int) -> str:

@@ -34,3 +34,6 @@ export const LIBRARY_WRITE_MENU_KEYS = [
 
 /** Menus that expose worklog editing; item search and report pages stay read-only. */
 export const WORKLOG_WRITE_MENU_KEYS = [...ITEM_WRITE_MENU_KEYS, 'summary_worklogs'];
+
+/** 运维档案页面入口；服务器、部署、数据库和附件都跟随该菜单授权。 */
+export const OPS_MENU_KEYS = ['ops_units'];
