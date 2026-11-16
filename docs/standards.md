@@ -330,7 +330,7 @@ def list_items(
 ## 7. 交付评审
 
 自动化命令、浏览器检查和 E2E 运行方式见
-[development.md](development.md#7-验证与排查)，本文不重复维护命令。
+[development.md](development.md#验证门禁)，本文不重复维护命令。
 
 提交前从代码层面确认：
 

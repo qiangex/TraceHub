@@ -10,7 +10,7 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，数据库为 PostgreSQL 16 + 
 ## 1. 启动
 
 环境准备、启动顺序、服务地址和默认账号统一见
-[development.md](../docs/development.md#2-日常启动)。后端入口是
+[development.md](../docs/development.md#日常启动)。后端入口是
 `app/main.py`，本地使用 `make api` 启动。
 
 ## 2. 目录与分层
@@ -66,11 +66,11 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，数据库为 PostgreSQL 16 + 
 - 进入不可重建阶段后，迁移从 `0002` 开始追加，不再修改已执行的历史迁移。
 - 迁移只按 PostgreSQL 方言生成和验证。
 
-迁移命令和开发库重建步骤见 [development.md](../docs/development.md#5-数据库迁移)。
+迁移命令和开发库重建步骤见 [development.md](../docs/development.md#数据库迁移)。
 
 ## 6. 测试
 
-- 完整验证命令见 [development.md](../docs/development.md#7-验证与排查)。
+- 完整验证命令见 [development.md](../docs/development.md#验证门禁)。
 - 测试使用真实 PostgreSQL 的独立库 `tracehub_test`，不存在时自动创建。
 - 每个用例开始前清空测试表，不会影响开发库 `tracehub`。
 - 换库时设置 `TEST_DATABASE_URL`。
@@ -84,8 +84,9 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，数据库为 PostgreSQL 16 + 
 - 本地默认 `LIBRARY_INLINE_PROCESSING=true`，API 内联处理资料任务。
 - 生产由 `library-worker` 消费转换、OCR、向量化和导入任务。
 - Worker 领取、租约、重试和导入规则以实现和相关测试为准。
-- 启动命令、`--once` 模式和周报命令见
-  [development.md](../docs/development.md#6-后台任务)。
+- 周报命令见 [development.md](../docs/development.md#后台任务)；
+  独立 Worker 通过 Docker Compose 运行，见
+  [operations.md](../docs/operations.md#资料-worker)。
 
 ## 8. 修改后端
 
@@ -101,5 +102,5 @@ model、schema、service、route、权限、迁移和测试。
 
 ## 9. 排障
 
-本地排障统一见 [development.md](../docs/development.md#7-验证与排查)；
-生产故障和恢复流程见 [operations.md](../docs/operations.md#11-故障处置)。
+本地排障统一见 [development.md](../docs/development.md#本地排障)；
+生产故障和恢复流程见 [operations.md](../docs/operations.md#故障处置)。

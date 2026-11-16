@@ -1,7 +1,7 @@
 # TraceHub 的单机部署编排。
 #
 #   docker compose up -d postgres        # 只起数据库（开发期连它）
-#   docker compose --profile app up -d   # 数据库 + 后端 API
+#   docker compose --profile backend up -d   # 数据库 + 后端 API + Worker
 #   docker compose down                  # 停掉；数据在具名卷里，不会丢
 #
 # 变量取自同目录的 .env（先 cp .env.example .env）。
@@ -41,8 +41,8 @@ services:
       - tracehub-net
 
   api:
-    # 默认不随 `up` 启动，需要时加 --profile app
-    profiles: ["app"]
+    # 默认不随 `up` 启动，需要时加 --profile backend
+    profiles: ["backend"]
     build:
       context: ./backend
     container_name: tracehub-api
@@ -101,7 +101,7 @@ services:
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   library-worker:
-    profiles: ["app"]
+    profiles: ["backend"]
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
