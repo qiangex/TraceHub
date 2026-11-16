@@ -5,7 +5,7 @@ import {
   deleteOpsAttachment,
   downloadOpsAttachment,
   restoreOpsAttachment,
-  uploadOpsAttachment
+  uploadOpsAttachments
 } from '@/service/api';
 import { useAuth } from '@/hooks/business/use-auth';
 import { OPS_MENU_KEYS } from '@/constants/menu-access';
@@ -15,7 +15,8 @@ import {
   PERM_OPS_UNIT_DELETE_APPROVE
 } from '@/constants/permissions';
 import { downloadBlob, formatDateTime } from '@/utils/common';
-import { formatOpsFileSize, isOpsPreviewType } from '@/utils/ops';
+import { formatOpsFileSize } from '@/utils/ops';
+import { isPreviewableAttachment } from '@/utils/preview';
 import OpsUnitPreviewDialog from './ops-unit-preview-dialog.vue';
 
 defineOptions({
@@ -35,6 +36,9 @@ const { hasAuth, hasMenuAccess } = useAuth();
 const showDeleted = ref(false);
 const previewTarget = ref<Api.Ops.Attachment | null>(null);
 const previewVisible = ref(false);
+const uploading = ref(false);
+const pendingUploads: UploadCustomRequestOptions[] = [];
+let flushScheduled = false;
 
 const isAdmin = computed(() => hasAuth(PERM_OPS_UNIT_DELETE_APPROVE));
 const canUpload = computed(
@@ -65,23 +69,49 @@ const rows = computed(() =>
   showDeleted.value ? props.attachments : props.attachments.filter(item => !item.deleted_at)
 );
 
-function uploadFile(options: UploadCustomRequestOptions) {
-  const raw = options.file.file;
-  if (!raw) return;
-
-  void doUpload(raw, options);
-}
-
-async function doUpload(file: File, options: UploadCustomRequestOptions) {
-  const { error } = await uploadOpsAttachment(props.unitId, file);
-  if (error) {
+function queueUploadFiles(options: UploadCustomRequestOptions) {
+  if (!options.file.file) {
     options.onError();
     return;
   }
+  pendingUploads.push(options);
+  if (flushScheduled) return;
 
-  options.onFinish();
-  window.$message?.success('附件已上传');
-  emit('changed');
+  flushScheduled = true;
+  queueMicrotask(() => void flushUploadBatch());
+}
+
+async function flushUploadBatch() {
+  flushScheduled = false;
+  const batch = pendingUploads.splice(0);
+  const uploads = batch.flatMap(options => {
+    const file = options.file.file;
+    if (!file) {
+      options.onError();
+      return [];
+    }
+    return [{ file, options }];
+  });
+  if (!uploads.length) return;
+
+  uploading.value = true;
+  try {
+    const { error } = await uploadOpsAttachments(
+      props.unitId,
+      uploads.map(item => item.file)
+    );
+    if (error) {
+      uploads.forEach(item => item.options.onError());
+      return;
+    }
+
+    uploads.forEach(item => item.options.onFinish());
+    const count = uploads.length;
+    window.$message?.success(count > 1 ? `已上传 ${count} 个附件` : '附件已上传');
+    emit('changed');
+  } finally {
+    uploading.value = false;
+  }
 }
 
 function preview(attachment: Api.Ops.Attachment) {
@@ -141,20 +171,22 @@ function fileTone(attachment: Api.Ops.Attachment) {
         <span class="ops-tab-panel__icon"><SvgIcon icon="mdi:paperclip" /></span>
         <div>
           <h2>附件</h2>
-          <p>材料直接挂接到单位下；图片、PDF、文本和 Markdown 可在线预览。</p>
+          <p>材料直接挂接到单位下；图片、PDF、Word、Excel、PowerPoint、文本和 CSV 可在线预览。</p>
         </div>
       </div>
-      <div class="flex items-center gap-10px">
-        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted">
+      <div class="flex shrink-0 items-center gap-10px whitespace-nowrap">
+        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted" size="small">
           显示已删除（{{ deletedCount }}）
         </NCheckbox>
         <NUpload
           v-if="canUpload"
+          multiple
           :show-file-list="false"
-          :custom-request="uploadFile"
+          :disabled="uploading"
+          :custom-request="queueUploadFiles"
           accept=".png,.jpg,.jpeg,.gif,.webp,.svg,.pdf,.txt,.md,.markdown,.csv,.html,.htm,.xhtml,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.7z,.rar,.tar,.gz"
         >
-          <NButton size="small" type="primary">
+          <NButton size="small" type="primary" :loading="uploading">
             <template #icon><SvgIcon icon="mdi:upload" /></template>
             上传附件
           </NButton>
@@ -173,7 +205,7 @@ function fileTone(attachment: Api.Ops.Attachment) {
       <span class="ops-attachment-empty__icon"><SvgIcon icon="mdi:file-outline" /></span>
       <div>
         <strong>{{ activeCount ? '没有匹配的附件' : '暂无附件' }}</strong>
-        <p>可上传部署文档、验收材料、拓扑图或备份说明。</p>
+        <p>可一次选择多个部署文档、验收材料、拓扑图或备份说明。</p>
       </div>
     </div>
 
@@ -192,7 +224,7 @@ function fileTone(attachment: Api.Ops.Attachment) {
             <strong class="truncate" :title="attachment.filename">{{ attachment.filename }}</strong>
             <NTag v-if="attachment.deleted_at" size="tiny" :bordered="false">已删除</NTag>
             <NTag
-              v-else-if="!isOpsPreviewType(attachment.content_type)"
+              v-else-if="!isPreviewableAttachment(attachment.content_type)"
               size="tiny"
               :bordered="false"
               type="warning"
@@ -209,7 +241,7 @@ function fileTone(attachment: Api.Ops.Attachment) {
         </div>
         <div class="ops-attachment-row__actions">
           <NButton
-            v-if="!attachment.deleted_at && isOpsPreviewType(attachment.content_type)"
+            v-if="!attachment.deleted_at && isPreviewableAttachment(attachment.content_type)"
             size="tiny"
             quaternary
             @click="preview(attachment)"

@@ -40,6 +40,9 @@ const rowLocator = computed(() => {
   const row = props.locator?.row_from ?? props.locator?.row;
   return typeof row === 'number' && row > 0 ? Math.floor(row) : null;
 });
+const previewTitle = computed(() =>
+  preview.value?.filename ? `资料预览 · ${preview.value.filename}` : '资料预览'
+);
 
 watch(
   () => [visible.value, props.documentId, props.versionId] as const,
@@ -123,29 +126,26 @@ function download() {
 </script>
 
 <template>
-  <NModal
-    v-model:show="visible"
-    preset="card"
-    title="资料预览"
-    :style="{ width: 'min(1180px, calc(100vw - 24px))', height: 'min(820px, calc(100dvh - 24px))' }"
-    :content-style="{ minHeight: 0, overflow: 'hidden' }"
-    @after-leave="clearPdf"
+  <PreviewDialogShell
+    v-model:visible="visible"
+    :title="previewTitle"
+    tall
+    :maximizable="false"
+    @closed="clearPdf"
   >
-    <div class="flex h-full min-h-0 flex-col">
-      <header class="mb-10px flex shrink-0 flex-wrap items-center gap-8px text-11px text-muted">
-        <span class="min-w-0 flex-1 truncate text-13px font-550 text-ink" :title="preview?.filename">
-          {{ preview?.filename ?? '正在准备预览' }}
-        </span>
-        <NTag v-if="preview?.ocr_used" size="tiny" type="warning" :bordered="false">包含 OCR 文本</NTag>
-        <span v-if="preview?.locator_support.length">
-          定位：{{ preview.locator_support.join(' / ') }}
-        </span>
-        <NButton size="tiny" :disabled="!versionId" @click="download">
-          <template #icon><SvgIcon icon="mdi:download-outline" /></template>
-          下载原文件
-        </NButton>
-      </header>
+    <!-- 工具条放头部，正文滚动时保持可见 -->
+    <template #header-meta>
+      <NTag v-if="preview?.ocr_used" size="tiny" type="warning" :bordered="false">包含 OCR 文本</NTag>
+      <span v-if="preview?.locator_support.length">
+        定位：{{ preview.locator_support.join(' / ') }}
+      </span>
+      <NButton size="tiny" :disabled="!versionId" @click="download">
+        <template #icon><SvgIcon icon="mdi:download-outline" /></template>
+        下载原文件
+      </NButton>
+    </template>
 
+    <div class="flex min-h-0 flex-1 flex-col">
       <NAlert v-if="preview?.warning" class="mb-10px shrink-0" type="warning" :bordered="false">
         {{ preview.warning }}
       </NAlert>
@@ -225,7 +225,7 @@ function download() {
         </div>
       </div>
     </div>
-  </NModal>
+  </PreviewDialogShell>
 </template>
 
 <style scoped>

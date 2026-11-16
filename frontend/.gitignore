@@ -13,6 +13,7 @@ dist
 dist-ssr
 coverage
 *.local
+public/file-viewer
 test-results
 playwright-report
 blob-report

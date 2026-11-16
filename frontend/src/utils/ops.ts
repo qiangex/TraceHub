@@ -49,14 +49,6 @@ export function formatOpsFileSize(size?: number | null): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** 只允许明确安全的类型在浏览器内嵌预览。 */
-export function isOpsPreviewType(contentType?: string | null): boolean {
-  const normalized = (contentType ?? '').split(';', 1)[0].trim().toLowerCase();
-  return ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain', 'text/markdown'].includes(
-    normalized
-  );
-}
-
 export interface OpsUnitCopyData {
   unit: Api.Ops.UnitDetail;
   servers: Api.Ops.Server[];

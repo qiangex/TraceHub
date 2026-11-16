@@ -14,9 +14,11 @@ from app.core.storage import content_disposition, get_storage
 from app.models import User
 from app.schemas.ops import OpsAttachmentOut
 from app.services.ops import attachment as attachment_service
+from app.services.ops.attachment import OpsAttachmentUpload
 from app.services.ops.unit.query import get_unit
 
 router = APIRouter(prefix="/ops", tags=["运维附件"])
+
 
 @router.get("/units/{unit_id}/attachments", response_model=list[OpsAttachmentOut], summary="附件列表")
 def list_attachments(
@@ -39,28 +41,33 @@ def list_attachments(
 
 @router.post(
     "/units/{unit_id}/attachments",
-    response_model=OpsAttachmentOut,
+    response_model=list[OpsAttachmentOut],
     status_code=http_status.HTTP_201_CREATED,
-    summary="上传附件",
+    summary="批量上传附件",
 )
-def upload_attachment(
+def upload_attachments(
     unit_id: int,
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_OPS_ATTACHMENT_ADD, *OPS_WRITE_MENUS))],
-    file: Annotated[UploadFile, File(description="运维档案附件")],
+    files: Annotated[list[UploadFile], File(description="运维档案附件，可多选")],
 ):
-    """上传附件。"""
+    """一次上传一个或多个附件。"""
     data_scope = resolve_data_scope(db, actor)
     unit = get_unit(db, unit_id, data_scope)
-    attachment = attachment_service.create_attachment_from_upload(
+    attachments = attachment_service.create_attachments_from_upload(
         db,
         unit,
         actor,
-        filename=file.filename or "attachment",
-        content_type=file.content_type,
-        stream=file.file,
+        uploads=[
+            OpsAttachmentUpload(
+                filename=file.filename or "attachment",
+                content_type=file.content_type,
+                stream=file.file,
+            )
+            for file in files
+        ],
     )
-    return OpsAttachmentOut.model_validate(attachment)
+    return [OpsAttachmentOut.model_validate(attachment) for attachment in attachments]
 
 
 @router.get("/attachments/{attachment_id}/preview", summary="预览附件")
@@ -143,6 +150,4 @@ def restore_attachment(
     """恢复附件。"""
     data_scope = resolve_data_scope(db, actor)
     attachment = attachment_service.get_attachment(db, attachment_id, data_scope, include_deleted=True)
-    return OpsAttachmentOut.model_validate(
-        attachment_service.restore_attachment(db, attachment, actor, data_scope)
-    )
+    return OpsAttachmentOut.model_validate(attachment_service.restore_attachment(db, attachment, actor, data_scope))

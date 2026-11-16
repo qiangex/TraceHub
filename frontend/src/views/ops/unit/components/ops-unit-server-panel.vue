@@ -287,8 +287,8 @@ function confirmRestore(server: Api.Ops.Server) {
           <p>一台服务器只保存一份登录信息，程序部署单独维护。</p>
         </div>
       </div>
-      <div class="flex items-center gap-10px">
-        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted">
+      <div class="flex shrink-0 items-center gap-10px whitespace-nowrap">
+        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted" size="small">
           显示已删除（{{ deletedCount }}）
         </NCheckbox>
         <NButton v-if="canAdd" size="small" type="primary" @click="openCreate">

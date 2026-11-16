@@ -35,6 +35,10 @@
   },
   "dependencies": {
     "@better-scroll/core": "2.5.1",
+    "@file-viewer/renderer-presentation": "3.3.4",
+    "@file-viewer/renderer-spreadsheet": "3.3.4",
+    "@file-viewer/renderer-word": "3.3.4",
+    "@file-viewer/vue3": "3.3.4",
     "@iconify/vue": "5.0.3",
     "@sa/axios": "workspace:*",
     "@sa/color": "workspace:*",
@@ -61,6 +65,9 @@
   },
   "devDependencies": {
     "@elegant-router/vue": "0.3.8",
+    "@file-viewer/assets-ppt": "3.3.4",
+    "@file-viewer/assets-standard": "3.3.4",
+    "@file-viewer/vite-plugin": "3.3.4",
     "@iconify/json": "2.2.541",
     "@playwright/test": "1.64.1",
     "@sa/scripts": "workspace:*",

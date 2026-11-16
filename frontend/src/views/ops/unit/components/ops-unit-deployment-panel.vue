@@ -268,8 +268,8 @@ function confirmRestore(deployment: Api.Ops.Deployment) {
           <p>一套程序的一次部署一条记录，可关联多套数据库。</p>
         </div>
       </div>
-      <div class="flex items-center gap-10px">
-        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted">
+      <div class="flex shrink-0 items-center gap-10px whitespace-nowrap">
+        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted" size="small">
           显示已删除（{{ deletedCount }}）
         </NCheckbox>
         <NButton v-if="canAdd" size="small" type="primary" @click="openCreate">

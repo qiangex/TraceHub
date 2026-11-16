@@ -1,4 +1,5 @@
 import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, loadEnv } from 'vite-plus';
 import { fmt, lint } from '@soybeanjs/oxc-config';
 import { createViteProxy, getBuildTime } from './build/config';
@@ -16,17 +17,32 @@ export default defineConfig(configEnv => {
     staged: {
       '*': 'vp check --fix'
     },
-    lint,
+    // 修改底座原因：file-viewer 插件会把 Worker/WASM 复制到这两个目录，属于构建产物，不参与检查。
+    lint: {
+      ...lint,
+      ignorePatterns: ['dist/**', 'public/file-viewer/**']
+    },
     fmt: {
       ...fmt,
       ignorePatterns: [
         'CHANGELOG.md',
         'src/typings/components.d.ts',
         'src/typings/elegant-router.d.ts',
-        'src/router/elegant'
+        'src/router/elegant',
+        'dist/**',
+        'public/file-viewer/**'
       ]
     },
     resolve: {
+      // 修改底座原因：Excel 预览链里的 jszip 会探测 Node 的 stream.Readable。
+      // Node 内置模块被 Vite 外置后，该探测会在开发控制台刷 "externalized for browser
+      // compatibility" 警告，违反"控制台 0 warning"。这里指向空实现，让探测结果为 false。
+      alias: [
+        {
+          find: /^stream$/,
+          replacement: fileURLToPath(new URL('./src/shims/stream.ts', import.meta.url))
+        }
+      ],
       tsconfigPaths: true
     },
     css: {

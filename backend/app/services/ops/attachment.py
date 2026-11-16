@@ -3,6 +3,8 @@
 import hashlib
 import logging
 import mimetypes
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
@@ -12,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.data_scope import DataScope, apply_ops_scope
-from app.core.storage import get_storage, ops_attachment_key
+from app.core.storage import Storage, get_storage, ops_attachment_key
 from app.db.base import utcnow
 from app.models import OpsAttachment, OpsUnit, User
 from app.services.ops.change_log import add_action_log
@@ -28,20 +30,21 @@ OPS_PREVIEW_TYPES = frozenset(
         "image/gif",
         "image/webp",
         "application/pdf",
-        "text/plain",
-        "text/markdown",
-    }
-)
-
-OPS_UPLOAD_TYPES = OPS_PREVIEW_TYPES | frozenset(
-    {
-        "text/csv",
         "application/msword",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.ms-excel",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.ms-powerpoint",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "text/csv",
+        "text/plain",
+        "text/markdown",
+    }
+)
+
+# 预览白名单之外，只额外放开压缩包和文本类高风险格式（仅允许下载）。
+OPS_UPLOAD_TYPES = OPS_PREVIEW_TYPES | frozenset(
+    {
         "application/zip",
         "application/x-7z-compressed",
         "application/x-rar-compressed",
@@ -74,21 +77,72 @@ OPS_EXTRA_MIME_TYPES = {
 }
 
 
-def create_attachment_from_upload(
+@dataclass(frozen=True)
+class OpsAttachmentUpload:
+    """一次待保存的附件上传。"""
+
+    filename: str
+    content_type: str | None
+    stream: BinaryIO
+
+
+def create_attachments_from_upload(
     db: Session,
     unit: OpsUnit,
     actor: User,
     *,
-    filename: str,
-    content_type: str | None,
-    stream: BinaryIO,
-) -> OpsAttachment:
-    """分块保存附件，限制大小并计算 SHA-256。"""
+    uploads: Iterable[OpsAttachmentUpload],
+) -> list[OpsAttachment]:
+    """批量保存附件；任一文件失败时回滚全部记录并清理已写入文件。"""
     ensure_unit_editable(unit)
-    safe_name = Path(filename or "").name or "attachment"
-    normalized_type = normalize_upload_content_type(safe_name, content_type)
-    storage_key = ops_attachment_key(unit.id, Path(safe_name).suffix)
+    upload_list = list(uploads)
+    if not upload_list:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="请选择要上传的文件")
+
     storage = get_storage()
+    attachments: list[OpsAttachment] = []
+    storage_keys: list[str] = []
+    try:
+        for upload in upload_list:
+            safe_name = Path(upload.filename or "").name or "attachment"
+            normalized_type = normalize_upload_content_type(safe_name, upload.content_type)
+            storage_key = ops_attachment_key(unit.id, Path(safe_name).suffix)
+            size, sha256 = _write_upload(storage, storage_key, upload.stream)
+            storage_keys.append(storage_key)
+            attachment = OpsAttachment(
+                unit=unit,
+                uploader_id=actor.id,
+                filename=safe_name,
+                storage_key=storage_key,
+                content_type=normalized_type,
+                size=size,
+                sha256=sha256,
+            )
+            db.add(attachment)
+            db.flush()
+            add_action_log(
+                db,
+                unit,
+                actor,
+                entity_type="attachment",
+                entity_id=attachment.id,
+                entity_label=attachment.filename,
+                action="attachment_add",
+                label="上传附件",
+            )
+            attachments.append(attachment)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _delete_uploaded_files(storage, storage_keys)
+        raise
+    for attachment in attachments:
+        db.refresh(attachment)
+    return attachments
+
+
+def _write_upload(storage: Storage, storage_key: str, stream: BinaryIO) -> tuple[int, str]:
+    """分块写入单个文件，同时限制大小并计算 SHA-256。"""
     limit = settings.max_upload_mb * 1024 * 1024
     digest = hashlib.sha256()
 
@@ -110,30 +164,16 @@ def create_attachment_from_upload(
     except Exception:
         storage.delete(storage_key)
         raise
-    attachment = OpsAttachment(
-        unit=unit,
-        uploader_id=actor.id,
-        filename=safe_name,
-        storage_key=storage_key,
-        content_type=normalized_type,
-        size=size,
-        sha256=digest.hexdigest(),
-    )
-    db.add(attachment)
-    db.flush()
-    add_action_log(
-        db,
-        unit,
-        actor,
-        entity_type="attachment",
-        entity_id=attachment.id,
-        entity_label=attachment.filename,
-        action="attachment_add",
-        label="上传附件",
-    )
-    db.commit()
-    db.refresh(attachment)
-    return attachment
+    return size, digest.hexdigest()
+
+
+def _delete_uploaded_files(storage: Storage, storage_keys: Iterable[str]) -> None:
+    """批量上传回滚时清理已写入的文件。"""
+    for storage_key in storage_keys:
+        try:
+            storage.delete(storage_key)
+        except Exception:
+            logger.warning("清理未提交的运维档案附件失败: %s", storage_key, exc_info=True)
 
 
 def list_attachments(

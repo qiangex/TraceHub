@@ -9,6 +9,8 @@ from factories import create_user as _create_user
 from factories import login as _login
 from sqlalchemy import select
 
+from app.core.config import settings
+from app.core.storage import get_storage
 from app.db.base import utcnow
 from app.models import (
     Menu,
@@ -213,10 +215,7 @@ def test_ops_unit_server_deployment_database_and_change_log(client, auth_headers
     assert secret_change["is_secret"] is True
     assert secret_change["old_value"] is None
     assert secret_change["new_value"] == "密码已修改"
-    assert all(
-        "server-secret-v1" not in (row["old_value"] or "") + (row["new_value"] or "")
-        for row in rows
-    )
+    assert all("server-secret-v1" not in (row["old_value"] or "") + (row["new_value"] or "") for row in rows)
 
     unit_detail = client.get(f"{UNITS_API}/{unit['id']}", headers=auth_headers)
     assert unit_detail.status_code == 200, unit_detail.text
@@ -348,7 +347,7 @@ def test_ops_delete_approval_keeps_related_data_until_purge(client, auth_headers
     deployment = _create_deployment(client, auth_headers, server["id"], [database["id"]])
     attachment = client.post(
         f"{UNITS_API}/{unit['id']}/attachments",
-        files={"file": ("运维说明.md", io.BytesIO(b"# server notes"), "text/markdown")},
+        files={"files": ("运维说明.md", io.BytesIO(b"# server notes"), "text/markdown")},
         headers=auth_headers,
     )
     assert attachment.status_code == 201, attachment.text
@@ -397,7 +396,7 @@ def test_ops_delete_approval_keeps_related_data_until_purge(client, auth_headers
         (f"{UNITS_API}/{unit['id']}/servers", server["id"]),
         (f"{UNITS_API}/{unit['id']}/deployments", deployment["id"]),
         (f"{UNITS_API}/{unit['id']}/databases", database["id"]),
-        (f"{UNITS_API}/{unit['id']}/attachments", attachment.json()["id"]),
+        (f"{UNITS_API}/{unit['id']}/attachments", attachment.json()[0]["id"]),
     ):
         listed = client.get(path, params={"include_deleted": "true"}, headers=auth_headers)
         assert listed.status_code == 200, listed.text
@@ -407,7 +406,7 @@ def test_ops_delete_approval_keeps_related_data_until_purge(client, auth_headers
         (f"{UNITS_API}/{unit['id']}/servers", server["id"]),
         (f"{UNITS_API}/{unit['id']}/deployments", deployment["id"]),
         (f"{UNITS_API}/{unit['id']}/databases", database["id"]),
-        (f"{UNITS_API}/{unit['id']}/attachments", attachment.json()["id"]),
+        (f"{UNITS_API}/{unit['id']}/attachments", attachment.json()[0]["id"]),
     ):
         listed = client.get(path, headers=auth_headers)
         assert listed.status_code == 200, listed.text
@@ -542,11 +541,11 @@ def test_ops_attachment_preview_recycle_and_type_guard(client, auth_headers):
     unit = _create_unit(client, auth_headers, "FILES")
     uploaded = client.post(
         f"{UNITS_API}/{unit['id']}/attachments",
-        files={"file": ("运维说明.md", io.BytesIO(b"# server notes"), "text/markdown")},
+        files={"files": ("运维说明.md", io.BytesIO(b"# server notes"), "text/markdown")},
         headers=auth_headers,
     )
     assert uploaded.status_code == 201, uploaded.text
-    attachment = uploaded.json()
+    attachment = uploaded.json()[0]
     assert attachment["content_type"] == "text/markdown"
 
     preview = client.get(
@@ -587,17 +586,17 @@ def test_ops_attachment_preview_recycle_and_type_guard(client, auth_headers):
 
     svg_upload = client.post(
         f"{UNITS_API}/{unit['id']}/attachments",
-        files={"file": ("payload.svg", io.BytesIO(b"<svg/>"), "image/svg+xml")},
+        files={"files": ("payload.svg", io.BytesIO(b"<svg/>"), "image/svg+xml")},
         headers=auth_headers,
     )
     assert svg_upload.status_code == 201, svg_upload.text
     svg_preview = client.get(
-        f"/api/v1/ops/attachments/{svg_upload.json()['id']}/preview",
+        f"/api/v1/ops/attachments/{svg_upload.json()[0]['id']}/preview",
         headers=auth_headers,
     )
     assert svg_preview.status_code == 415
     svg_download = client.get(
-        f"/api/v1/ops/attachments/{svg_upload.json()['id']}/download",
+        f"/api/v1/ops/attachments/{svg_upload.json()[0]['id']}/download",
         headers=auth_headers,
     )
     assert svg_download.status_code == 200
@@ -605,15 +604,101 @@ def test_ops_attachment_preview_recycle_and_type_guard(client, auth_headers):
 
     html_disguised = client.post(
         f"{UNITS_API}/{unit['id']}/attachments",
-        files={"file": ("payload.html", io.BytesIO(b"<script/>"), "text/html")},
+        files={"files": ("payload.html", io.BytesIO(b"<script/>"), "text/html")},
         headers=auth_headers,
     )
     assert html_disguised.status_code == 201, html_disguised.text
     html_preview = client.get(
-        f"/api/v1/ops/attachments/{html_disguised.json()['id']}/preview",
+        f"/api/v1/ops/attachments/{html_disguised.json()[0]['id']}/preview",
         headers=auth_headers,
     )
     assert html_preview.status_code == 415
+
+
+def test_ops_attachment_office_preview(client, auth_headers):
+    """验证 Word、Excel 和旧版 Office 文件可按原文件流在线预览。"""
+    unit = _create_unit(client, auth_headers, "OFFICE-FILES")
+    files = [
+        (
+            "files",
+            (
+                "部署方案.docx",
+                io.BytesIO(b"PK\x03\x04docx"),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+        ),
+        (
+            "files",
+            (
+                "旧版清单.xls",
+                io.BytesIO(b"\xd0\xcf\x11\xe0xls"),
+                "application/vnd.ms-excel",
+            ),
+        ),
+    ]
+    uploaded = client.post(
+        f"{UNITS_API}/{unit['id']}/attachments",
+        files=files,
+        headers=auth_headers,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+
+    for attachment in uploaded.json():
+        preview = client.get(
+            f"/api/v1/ops/attachments/{attachment['id']}/preview",
+            headers=auth_headers,
+        )
+        assert preview.status_code == 200, preview.text
+        assert preview.headers["content-type"].startswith(attachment["content_type"])
+        assert preview.headers["content-disposition"].startswith("inline")
+
+
+def test_ops_attachment_multi_upload_is_atomic(
+    client,
+    auth_headers,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    """验证多文件一次提交成功，且任一文件非法时整批回滚并清理文件。"""
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "uploads")
+    unit = _create_unit(client, auth_headers, "MULTI-FILES")
+    uploaded = client.post(
+        f"{UNITS_API}/{unit['id']}/attachments",
+        files=[
+            ("files", ("部署说明.md", io.BytesIO(b"# deploy"), "text/markdown")),
+            ("files", ("网络拓扑.png", io.BytesIO(b"png"), "image/png")),
+        ],
+        headers=auth_headers,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert {item["filename"] for item in uploaded.json()} == {"部署说明.md", "网络拓扑.png"}
+    assert len(list(get_storage().iter_objects("ops/attachments"))) == 2
+
+    invalid = client.post(
+        f"{UNITS_API}/{unit['id']}/attachments",
+        files=[
+            ("files", ("会被回滚.md", io.BytesIO(b"# rollback"), "text/markdown")),
+            ("files", ("blocked.exe", io.BytesIO(b"exe"), "application/x-msdownload")),
+        ],
+        headers=auth_headers,
+    )
+    assert invalid.status_code == 415, invalid.text
+
+    listed = client.get(
+        f"{UNITS_API}/{unit['id']}/attachments",
+        params={"include_deleted": "true"},
+        headers=auth_headers,
+    )
+    assert {item["filename"] for item in listed.json()} == {"部署说明.md", "网络拓扑.png"}
+    logs = db_session.execute(
+        select(OpsChangeLog).where(
+            OpsChangeLog.unit_id == unit["id"],
+            OpsChangeLog.action == "attachment_add",
+        )
+    ).scalars()
+    assert len(list(logs)) == 2
+    assert len(list(get_storage().iter_objects("ops/attachments"))) == 2
 
 
 def test_ops_data_scope_and_delete_request_visibility(client, auth_headers, db_session):

@@ -1,10 +1,10 @@
 # TraceHub 开发命令入口，都在仓库根目录执行。
 #
-#   make setup   首次准备：起库 + 装依赖 + 建表并写入基线数据
-#   make db      起数据库（PostgreSQL 16 + pgvector，宿主 55432）并等到 healthy
-#   make api     起后端（http://127.0.0.1:18080）
-#   make web     起前端（http://localhost:9527）
-#   make help    列出全部命令
+#   make setup     第一次准备：起库 + 装依赖 + 建表并写入基线数据
+#   make db-start  起数据库（PostgreSQL 16 + pgvector，宿主 55432）并等到 healthy
+#   make api       起后端（http://127.0.0.1:18080）
+#   make web       起前端（http://localhost:9527）
+#   make help      列出全部命令
 #
 # 只是把官方命令包了一层，参数都写在目标里、不藏行为：想看某条实际执行什么，用 make -n <目标>。
 
@@ -21,18 +21,21 @@ PNPM ?= npx -y pnpm@12.10.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup install db db-stop db-reset migrate api library-worker web test lint structure-check
+.PHONY: help setup install db-start db-stop db-reset migrate api web test check-structure lint
 
+##@ 查看帮助
 help:  ## 列出全部命令
-	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-9s\033[0m %s\n", $$1, $$2}'
+	@awk 'BEGIN {FS = ":.*?## "} /^##@ / {printf "\n\033[1m%s\033[0m\n", substr($$0, 5); next} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-setup: db install migrate  ## 首次准备：起库 + 装依赖 + 建表并写入基线数据
+##@ 首次准备
+setup: db-start install migrate  ## 第一次拉代码后执行一次：起 PostgreSQL、装依赖、迁移
 
-install:  ## 安装前后端依赖
+install:  ## 只重装前后端依赖，不启动数据库
 	cd $(BACKEND) && uv sync
 	cd $(FRONTEND) && $(PNPM) install
 
-db:  ## 起数据库并等到 healthy（数据在具名卷 tracehub-postgres-data 里）
+##@ 日常开发
+db-start:  ## 只启动 PostgreSQL 容器并等待 healthy
 	@$(COMPOSE) up -d postgres
 	@printf "PostgreSQL"
 	@for _ in $$(seq 1 60); do \
@@ -43,30 +46,29 @@ db:  ## 起数据库并等到 healthy（数据在具名卷 tracehub-postgres-dat
 		|| { echo " 超时：60 秒内没就绪，看日志 $(COMPOSE) logs postgres"; exit 1; }
 	@echo " 就绪：$$($(COMPOSE) port postgres 5432 | head -1)"
 
-db-stop:  ## 停数据库（数据保留在具名卷里）
+db-stop:  ## 只停止 PostgreSQL 容器，保留具名卷里的数据
 	$(COMPOSE) stop postgres
 
-db-reset: db  ## 清空数据库 schema 并重新执行迁移（不动上传文件）
+api: db-start  ## 确保 PostgreSQL 已启动，再在本机启动后端热更新
+	cd $(BACKEND) && uv run uvicorn app.main:app --reload --port 18080
+
+web:  ## 只启动前端开发服务器，不启动后端和数据库
+	cd $(FRONTEND) && $(PNPM) dev
+
+##@ 数据库与迁移
+migrate: db-start  ## 确保 PostgreSQL 已启动，执行 Alembic 到最新
+	cd $(BACKEND) && uv run alembic upgrade head
+
+db-reset: db-start  ## 启动 PostgreSQL，清空本地 schema 后重新迁移（保留上传文件）
 	$(COMPOSE) exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
 	cd $(BACKEND) && uv run alembic upgrade head
 
-migrate: db  ## 建表 / 升级到最新迁移
-	cd $(BACKEND) && uv run alembic upgrade head
-
-api: db  ## 起后端（127.0.0.1:18080，带 --reload）
-	cd $(BACKEND) && uv run uvicorn app.main:app --reload --port 18080
-
-library-worker: db  ## 起资料库 Worker（生产模式；本地需要 LibreOffice / OCR）
-	cd $(BACKEND) && uv run python -m app.workers.library.worker
-
-web:  ## 起前端开发服务器（localhost:9527）
-	cd $(FRONTEND) && $(PNPM) dev
-
-test: db  ## 跑后端测试（测试库 tracehub_test 不存在会自动建）
+##@ 检查与测试
+test: db-start  ## 确保 PostgreSQL 已启动，用 tracehub_test 跑后端 pytest
 	cd $(BACKEND) && uv run pytest
 
-structure-check:  ## 检查前后端分层、命名、路由与页面样式规范
+check-structure:  ## 只检查目录、命名、路由和样式位置，不启动数据库
 	python3 scripts/check_structure.py
 
-lint: structure-check  ## 结构检查 + 后端 ruff 检查
+lint: check-structure  ## 只跑结构检查和后端 ruff，不启动数据库
 	cd $(BACKEND) && uv run ruff check .

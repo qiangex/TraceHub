@@ -1,11 +1,9 @@
-# 开发手册
+# 本地开发
 
-本文是本地开发操作的唯一入口，负责环境准备、日常启动、数据库迁移、后台任务、
-测试和开发排障。
-编码约定见 [standards.md](standards.md)，生产发布、升级和运维见
-[operations.md](operations.md)。
+本文覆盖从准备环境到提交前验证的本地闭环。生产部署、升级、备份和故障处置见
+[operations.md](operations.md)，编码约定见 [standards.md](standards.md)。
 
-## 1. 环境准备
+## 首次准备
 
 前置条件：
 
@@ -13,25 +11,28 @@
 - Python 3.12+ 和 [uv](https://docs.astral.sh/uv/)。
 - Node.js 20.19+ 和 `npx`。
 
-首次准备在仓库根目录执行：
+在仓库根目录执行：
 
 ```bash
 cp .env.example .env
 make setup
 ```
 
-`make setup` 会启动 PostgreSQL、安装前后端依赖并执行 Alembic 迁移。
-默认账号是 `admin` / `admin123`。
+`make setup` 会启动 PostgreSQL、安装前后端依赖并执行 Alembic 迁移。初始化迁移
+会写入基线数据和默认账号 `admin` / `admin123`。
 
-## 2. 日常启动
+## 日常启动
 
 分别打开三个终端：
 
 ```bash
-make db    # PostgreSQL 16 + pgvector，宿主端口 55432
-make api   # FastAPI，127.0.0.1:18080
-make web   # Vite，localhost:9527
+make db-start  # PostgreSQL 16 + pgvector，宿主端口 55432
+make api       # FastAPI，127.0.0.1:18080
+make web       # Vite，localhost:9527
 ```
+
+`make db-start` 只启动 PostgreSQL 容器，不会启动 API、前端或资料 Worker；
+API 和前端分别由 `make api`、`make web` 启动。
 
 | 服务 | 地址 |
 | --- | --- |
@@ -40,42 +41,72 @@ make web   # Vite，localhost:9527
 | Swagger | <http://127.0.0.1:18080/docs> |
 | 健康检查 | <http://127.0.0.1:18080/health> |
 
-前端开发期的请求走 `/proxy-default`，由 Vite 转发到后端
-`http://127.0.0.1:18080/api/v1`。不要把前端开发地址写成 `/api` 直连。
+前端开发期请求走 `/proxy-default`，由 Vite 转发到后端
+`http://127.0.0.1:18080/api/v1`。不要在页面里改成 `/api` 直连。
 
-资料处理在本地默认由 API 内联执行。需要模拟生产的独立处理时，另开终端运行：
+资料处理默认由 API 内联执行。本机不再直接运行独立的资料 Worker；需要独立
+Worker 时使用 Docker Compose（`docker compose --profile backend up -d --build`，
+按生产配置校验 `.env`），见 [operations.md](operations.md#资料-worker)。
+
+停止数据库但保留数据：
 
 ```bash
-make library-worker
+make db-stop
 ```
 
-## 3. 配置文件
+## 配置
 
-- 后端运行时配置放在仓库根目录 `.env`，模板见 [`.env.example`](../.env.example)。
+- 后端运行时配置放在仓库根目录 `.env`，完整模板见 [`.env.example`](../.env.example)。
 - 前端配置放在 `frontend/.env`、`frontend/.env.test` 和 `frontend/.env.prod`。
 - `.env` 已被 Git 忽略，不要提交真实密钥或生产口令。
-- 生产环境的变量清单和生成方式见 [operations.md](operations.md)。
 - 资料库的固定处理策略在 `backend/app/core/library_policy.py`，不是环境变量。
 
-## 4. 常用命令
+本地常用的后端变量：
 
-| 命令 | 作用 |
+| 变量 | 用途 |
 | --- | --- |
-| `make help` | 列出 Makefile 目标 |
-| `make setup` | 首次起库、安装依赖并迁移 |
-| `make install` | 只安装前后端依赖 |
-| `make db` | 启动数据库并等待 healthy |
-| `make db-stop` | 停止数据库，保留具名卷中的数据 |
-| `make api` | 启动后端热更新服务 |
-| `make web` | 启动前端开发服务器 |
-| `make test` | 启动数据库并运行后端 pytest |
-| `make lint` | 结构检查 + 后端 ruff |
-| `make structure-check` | 只检查前后端结构和命名 |
-| `make migrate` | 执行到最新 Alembic 迁移 |
-| `make db-reset` | 清空数据库 schema 后重新迁移，保留上传文件 |
-| `make library-worker` | 启动资料处理 Worker |
+| `POSTGRES_*` / `TRACEHUB_DB_PORT` | 数据库账号、库名和宿主机端口 |
+| `STORAGE_DIR` | 上传目录；本地相对仓库根目录，容器内为 `/app/data/uploads` |
+| `LIBRARY_INLINE_PROCESSING` | `true` 由 API 内联处理，`false` 交给 Worker |
+| `MAX_UPLOAD_MB` | 单文件上传上限 |
+| `OPS_RECYCLE_RETENTION_DAYS` | 运维档案回收站保留天数 |
+| `CORS_ORIGINS` | 允许的前端来源；默认包含 `localhost:9527` |
 
-## 5. 数据库迁移
+生产环境的变量要求和密钥生成方式见
+[operations.md](operations.md#准备主机和配置)。
+
+## 常用命令
+
+先执行 `make help` 查看分组。常用场景：
+
+| 什么时候用 | 命令 | 启动或改动什么 |
+| --- | --- | --- |
+| 第一次拉代码，准备本地环境 | `make setup` | 启动 PostgreSQL；安装前后端依赖；执行 Alembic 迁移 |
+| 只重装前后端依赖 | `make install` | 只安装依赖，不启动数据库 |
+| 每天开始开发前启动数据库 | `make db-start` | 只启动 PostgreSQL 容器并等待 healthy |
+| 启动后端开发服务 | `make api` | 确保 PostgreSQL 已启动，再在本机启动 FastAPI |
+| 启动前端开发服务 | `make web` | 只启动 Vite，不启动后端和数据库 |
+| 收工停止数据库，保留数据 | `make db-stop` | 只停止 PostgreSQL 容器，不删除具名卷 |
+| 拉取新迁移后升级本地库 | `make migrate` | 确保 PostgreSQL 已启动，执行 Alembic 到最新 |
+| 本地库结构异常，清空重建 | `make db-reset` | 启动 PostgreSQL，清空本地 schema 后重新迁移；不动上传文件 |
+| 提交前跑后端测试 | `make test` | 确保 PostgreSQL 已启动，用独立测试库 `tracehub_test` 跑 pytest（不存在会自动创建） |
+| 提交前跑结构检查和后端 lint | `make lint` | 只跑结构检查和 ruff，不启动数据库 |
+| 只检查目录、命名、路由和样式位置 | `make check-structure` | 只做结构检查，不启动数据库 |
+
+`make db-start` 不执行迁移，也不修改数据。`make api` 和 `make test` 会先确保
+PostgreSQL 已启动；`make web`、`make lint` 和 `make check-structure` 不依赖数据库。
+`make api` 也不会自动执行 Alembic 迁移；拉取新迁移后先运行 `make migrate`。
+
+需要把 API 和资料 Worker 也放进 Docker 时，使用：
+
+```bash
+docker compose --profile backend up -d --build
+```
+
+它会启动 `postgres`、`api` 和 `library-worker` 三个服务；`make db-start` 只启动
+其中的 `postgres`。Compose 会按生产配置校验 `.env`，不能使用开发默认密钥。
+
+## 数据库迁移
 
 表结构只通过 Alembic 变更，业务代码不使用 `create_all`。
 
@@ -94,20 +125,14 @@ uv run alembic downgrade -1
 - 测试库会用 SQLAlchemy 元数据重建 schema，不执行 Alembic；pytest 通过不代表迁移
   已验证，改表结构后仍需在真实 PostgreSQL 上执行迁移检查。
 
-## 6. 后台任务
+## 后台任务
 
 ### 资料 Worker
 
-本地默认 `LIBRARY_INLINE_PROCESSING=true`，请求内直接处理资料任务。
-需要独立 Worker 时：
-
-```bash
-cd backend
-uv run python -m app.workers.library.worker
-uv run python -m app.workers.library.worker --once
-```
-
-本地直接运行 Worker 需要 LibreOffice、OCRmyPDF 和 Tesseract；Docker Worker 镜像已包含这些依赖。
+本地默认 `LIBRARY_INLINE_PROCESSING=true`，请求内直接处理资料任务，不需要单独
+启动 Worker。需要独立 Worker 时使用 Docker Compose；镜像已包含 LibreOffice、
+OCRmyPDF 和 Tesseract 等依赖。启动、日志和排障见
+[operations.md](operations.md#资料-worker)。
 
 ### 周报与周期报表
 
@@ -124,7 +149,7 @@ uv run python -m app.workers.digest --days 7
 
 `digest` 会在当前工作目录的 `data/reports/` 下生成 JSON 和 Markdown 报表。
 
-### 运维档案回收站清理
+### 运维档案回收站
 
 回收站默认保留 30 天，可通过 `OPS_RECYCLE_RETENTION_DAYS` 调整。到期单位会生成
 删除凭证，并连同服务器、程序、数据库、附件、变更记录和删除申请一起清理：
@@ -137,13 +162,16 @@ uv run python -m app.workers.ops_cleanup
 
 本地手动执行用于验证清理链路；生产环境应交给 cron 或部署平台定时执行。
 
-## 7. 验证与排查
+## 验证门禁
+
+交付前必须完整执行本节，并在交付说明中报告实际命令和结果；不要只跑受影响的部分。
 
 ### 自动化检查
 
 ```bash
 # 仓库根目录
-make test && make lint
+make test
+make lint
 
 # 前端
 cd frontend
@@ -154,7 +182,12 @@ pnpm lint
 pnpm test:e2e
 ```
 
-`pnpm lint` 会执行自动修复；需要单独格式化时运行 `pnpm fmt`。
+`make lint` 包含结构检查和后端 ruff；`pnpm lint` 会执行自动修复。
+需要单独格式化前端时运行 `pnpm fmt`。
+
+前端构建会自动把 Office 预览的 Worker/WASM 复制到 `dist/file-viewer/`；本地开发
+对应 `public/file-viewer/`，属于生成物，已在 `.gitignore` 中忽略。
+
 E2E 首次运行需要安装 Chromium：
 
 ```bash
@@ -163,7 +196,7 @@ pnpm exec playwright install chromium
 ```
 
 E2E 默认使用 mock API，不修改本地数据库。需要验证真实链路时，在终端 1 启动
-`make db` 和 `make api`，再在终端 2 执行 `pnpm test:e2e:real`。
+`make db-start` 和 `make api`，再在终端 2 执行 `pnpm test:e2e:real`。
 
 ### 浏览器检查
 
@@ -178,15 +211,17 @@ E2E 默认使用 mock API，不修改本地数据库。需要验证真实链路�
 
 验收范围只有桌面 Web；不检查也不新增平板、手机或窄屏专属交互。
 
-### 常见问题
+## 本地排障
 
 | 现象 | 排查方向 |
 | --- | --- |
-| 连不上数据库 | 先执行 `make db`；默认宿主端口是 `55432` |
+| 连不上数据库 | 先执行 `make db-start`；默认宿主端口是 `55432` |
 | 前端依赖或类型异常 | 使用 `npx -y pnpm@12.10.1 install`，不要用不匹配的全局 pnpm |
 | 接口返回 401 | 令牌过期、账号停用，或退出登录后令牌版本已失效 |
 | 接口返回 403 | 角色缺少菜单、按钮权限，或数据不在角色范围内 |
-| 资料一直处理中 | 检查 `LIBRARY_INLINE_PROCESSING`、`make library-worker` 和 Worker 日志 |
+| 资料一直处理中 | 检查 `LIBRARY_INLINE_PROCESSING`；独立 Worker 用 `docker compose ps library-worker` 和日志排查 |
 | 迁移后开发库异常 | 使用 `make db-reset` 重建开发库；不要对生产库执行该命令 |
+| 端口被占用 | 检查 `18080`、`9527` 和 `55432` 上的进程，或调整 `.env` 中的端口 |
 
-生产环境故障、备份恢复和密钥轮换见 [operations.md](operations.md)。
+生产环境故障、备份恢复和密钥轮换见
+[operations.md](operations.md#故障处置)。

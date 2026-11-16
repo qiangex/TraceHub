@@ -62,6 +62,17 @@ test('资料命中抽屉优先展示片段，并支持翻页和原文定位', as
 
   await drawerPanel.getByRole('button', { name: '上一份' }).click();
   await drawer.getByRole('button', { name: '在原文中定位' }).click();
-  await expect(appPage.locator('.n-modal').filter({ hasText: '资料预览' })).toBeVisible();
+  const previewModal = appPage.locator('.n-modal').filter({ hasText: '资料预览' });
+  await expect(previewModal).toBeVisible();
   await expect(appPage.locator('.library-preview__target')).toHaveText('权限校验');
+
+  // 工具条在弹窗头部固定区，正文滚动容器之外。
+  const toolbar = previewModal.locator('.preview-dialog__meta');
+  await expect(toolbar.getByRole('button', { name: '下载原文件' })).toBeVisible();
+  expect(
+    await toolbar.evaluate(element => {
+      const scrollRegion = element.closest('.n-card__content-scrollbar');
+      return Boolean(element.closest('.n-card-header')) && scrollRegion === null;
+    })
+  ).toBe(true);
 });

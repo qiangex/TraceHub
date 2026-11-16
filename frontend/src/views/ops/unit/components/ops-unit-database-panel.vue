@@ -321,8 +321,8 @@ function confirmRestore(database: Api.Ops.Database) {
           <p>数据库独立保存账号密码，可与多套程序部署关联。</p>
         </div>
       </div>
-      <div class="flex items-center gap-10px">
-        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted">
+      <div class="flex shrink-0 items-center gap-10px whitespace-nowrap">
+        <NCheckbox v-if="deletedCount" v-model:checked="showDeleted" size="small">
           显示已删除（{{ deletedCount }}）
         </NCheckbox>
         <NButton v-if="canAdd" size="small" type="primary" @click="openCreate">

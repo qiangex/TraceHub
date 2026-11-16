@@ -192,12 +192,12 @@ export function fetchOpsAttachments(unitId: number, includeDeleted = false) {
   });
 }
 
-/** 上传单位附件 */
-export function uploadOpsAttachment(unitId: number, file: File) {
+/** 批量上传单位附件 */
+export function uploadOpsAttachments(unitId: number, files: File[]) {
   const form = new FormData();
-  form.append('file', file);
+  files.forEach(file => form.append('files', file));
 
-  return request<Api.Ops.Attachment>({
+  return request<Api.Ops.Attachment[]>({
     url: `/ops/units/${unitId}/attachments`,
     method: 'post',
     data: form,

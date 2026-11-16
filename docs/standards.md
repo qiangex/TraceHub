@@ -41,6 +41,7 @@ frontend/src/
 ├─ hooks/business/         业务 hooks
 ├─ views/                  页面、页面私有组件和模块
 ├─ theme/ locales/ styles/ 主题、文案和样式
+├─ shims/                  第三方库探测 Node 内置模块时的浏览器侧空实现
 └─ enum/ constants/ utils/ 枚举、常量和纯函数
 ```
 
@@ -330,7 +331,7 @@ def list_items(
 ## 7. 交付评审
 
 自动化命令、浏览器检查和 E2E 运行方式见
-[development.md](development.md#7-验证与排查)，本文不重复维护命令。
+[development.md](development.md#验证门禁)，本文不重复维护命令。
 
 提交前从代码层面确认：
 
