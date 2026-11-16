@@ -1,0 +1,208 @@
+import type { Route } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+const NOW = '2026-11-05T02:00:00';
+
+const unit: Api.Ops.UnitDetail = {
+  id: 1,
+  code: 'HUADONG',
+  name: '华东制造集团',
+  short_name: '华东制造',
+  unit_type: 'client',
+  industry: '装备制造',
+  region: '上海',
+  status: 'active',
+  dept_id: 1,
+  dept_name: '平台工程部',
+  owner: {
+    id: 2,
+    username: 'zhangwei',
+    display_name: '张伟',
+    dept_id: 1,
+    dept_name: '平台工程部',
+    is_active: true
+  },
+  created_by_id: 1,
+  is_locked: false,
+  locked_at: null,
+  delete_requested_at: null,
+  deleted_at: null,
+  purge_after: null,
+  server_count: 1,
+  deployment_count: 1,
+  database_count: 1,
+  created_at: NOW,
+  updated_at: NOW,
+  contact_name: '王敏',
+  contact_phone: '13800000000',
+  contact_email: 'wangmin@example.com',
+  address: '上海市浦东新区世纪大道 100 号',
+  remark: '核心生产环境，变更需提前一天通知。',
+  creator: {
+    id: 1,
+    username: 'admin',
+    display_name: '管理员',
+    dept_id: 1,
+    dept_name: '平台工程部',
+    is_active: true
+  },
+  locked_by_id: null,
+  locker: null,
+  deleted_by_id: null,
+  deleter: null,
+  pending_delete_request: null
+};
+
+const servers: Api.Ops.Server[] = [
+  {
+    id: 11,
+    unit_id: 1,
+    name: '生产应用服务器',
+    environment_type: 'production',
+    server_type: 'cloud',
+    host: '10.0.0.8',
+    ssh_port: 22,
+    os: 'Ubuntu 24.04',
+    login_username: 'deploy',
+    has_secret: true,
+    secret_masked: '••••••••',
+    secret_updated_at: NOW,
+    status: 'running',
+    remark: '主应用节点',
+    deleted_at: null,
+    created_at: NOW,
+    updated_at: NOW
+  }
+];
+
+const deployments: Api.Ops.Deployment[] = [
+  {
+    id: 21,
+    unit_id: 1,
+    server_id: 11,
+    app_name: '订单中心',
+    app_version: 'v2.4.1',
+    install_path: '/opt/order',
+    deployer_id: 2,
+    deployer_name: '张伟',
+    deployed_at: NOW,
+    status: 'running',
+    remark: '双节点部署',
+    database_ids: [31],
+    deleted_at: null,
+    created_at: NOW,
+    updated_at: NOW
+  }
+];
+
+const databases: Api.Ops.Database[] = [
+  {
+    id: 31,
+    unit_id: 1,
+    server_id: 11,
+    name: '订单库',
+    db_type: 'postgresql',
+    host: '10.0.0.9',
+    port: 5432,
+    database_name: 'orders',
+    username: 'order_app',
+    has_secret: true,
+    secret_masked: '••••••••',
+    secret_updated_at: NOW,
+    version: '16',
+    purpose: '订单主数据',
+    backup_policy: '每日 02:00 全量备份',
+    last_backup_at: NOW,
+    status: 'running',
+    remark: null,
+    deployment_ids: [21],
+    deleted_at: null,
+    created_at: NOW,
+    updated_at: NOW
+  }
+];
+
+const attachments: Api.Ops.Attachment[] = [
+  {
+    id: 41,
+    unit_id: 1,
+    filename: '架构图.pdf',
+    content_type: 'application/pdf',
+    size: 2048,
+    sha256: 'a'.repeat(64),
+    uploader: unit.owner,
+    deleted_at: null,
+    created_at: NOW
+  }
+];
+
+async function respond(route: Route, data: unknown, status = 200) {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify(data)
+  });
+}
+
+test('运维单位详情可以预览并复制全部档案信息', async ({ appPage }) => {
+  await appPage.route('**/proxy-default/ops/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/proxy-default/, '');
+
+    if (path === '/ops/units/1') {
+      await respond(route, unit);
+      return;
+    }
+    if (path === '/ops/units/1/servers') {
+      await respond(route, servers);
+      return;
+    }
+    if (path === '/ops/units/1/deployments') {
+      await respond(route, deployments);
+      return;
+    }
+    if (path === '/ops/units/1/databases') {
+      await respond(route, databases);
+      return;
+    }
+    if (path === '/ops/units/1/attachments') {
+      await respond(route, attachments);
+      return;
+    }
+    if (path === '/ops/units/1/changes') {
+      await respond(route, []);
+      return;
+    }
+    if (path === '/ops/delete-requests' || path === '/ops/delete-requests/notices') {
+      await respond(route, { items: [], total: 0, page: 1, pageSize: 10 });
+      return;
+    }
+
+    await respond(route, { detail: '未找到接口' }, 404);
+  });
+  await appPage.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+
+  await appPage.goto('/ops/units/1');
+
+  await expect(appPage.getByRole('heading', { name: '华东制造集团', level: 1 })).toBeVisible();
+  await appPage.getByRole('button', { name: '复制信息' }).click();
+
+  const dialog = appPage.getByRole('dialog').filter({ hasText: '复制运维单位信息' });
+  await expect(dialog).toContainText('【单位资料】');
+  await expect(dialog).toContainText('生产应用服务器');
+  await expect(dialog).toContainText('订单中心');
+  await expect(dialog).toContainText('订单库');
+  await expect(dialog).toContainText('架构图.pdf');
+  expect(
+    await dialog.locator('pre').evaluate(element => Number.parseFloat(getComputedStyle(element).lineHeight))
+  ).toBeGreaterThanOrEqual(18);
+
+  await dialog.getByRole('button', { name: '复制全部' }).click();
+
+  const clipboard = await appPage.evaluate(() => navigator.clipboard.readText());
+  expect(clipboard).toContain('单位名称：华东制造集团');
+  expect(clipboard).toContain('地址：10.0.0.8:22');
+  expect(clipboard).toContain('程序部署（1 套）');
+  expect(clipboard).toContain('关联数据库：订单库');
+  expect(clipboard).toContain('密码：已保存（不展示明文）');
+  expect(clipboard).not.toContain('••••••••');
+});

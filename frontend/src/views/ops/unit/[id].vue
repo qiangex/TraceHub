@@ -36,6 +36,7 @@ import OpsDeleteRequestDialog from '@/components/custom/ops-delete-request-dialo
 import OpsUnitFormDialog from '@/components/custom/ops-unit-form-dialog.vue';
 import OpsUnitAttachmentPanel from './components/ops-unit-attachment-panel.vue';
 import OpsUnitChangePanel from './components/ops-unit-change-panel.vue';
+import OpsUnitCopyDialog from './components/ops-unit-copy-dialog.vue';
 import OpsUnitDatabasePanel from './components/ops-unit-database-panel.vue';
 import OpsUnitDeploymentPanel from './components/ops-unit-deployment-panel.vue';
 import OpsUnitLockDialog from './components/ops-unit-lock-dialog.vue';
@@ -59,6 +60,7 @@ const { bool: formVisible, setTrue: openForm } = useBoolean();
 const { bool: requestVisible, setTrue: openRequest } = useBoolean();
 const { bool: lockVisible, setTrue: openLockDialog } = useBoolean();
 const { bool: reviewVisible, setTrue: openReviewDialog } = useBoolean();
+const { bool: copyVisible, setTrue: openCopyDialog } = useBoolean();
 
 const unit = ref<Api.Ops.UnitDetail | null>(null);
 const servers = ref<Api.Ops.Server[]>([]);
@@ -347,6 +349,10 @@ onMounted(() => {
               <template #icon><SvgIcon icon="mdi:chevron-left" /></template>
               返回
             </NButton>
+            <NButton size="small" quaternary @click="openCopyDialog">
+              <template #icon><SvgIcon icon="mdi:content-copy" /></template>
+              复制信息
+            </NButton>
             <NButton v-if="canEditUnit" size="small" @click="editUnit">
               <template #icon><SvgIcon icon="mdi:pencil-outline" /></template>
               编辑
@@ -525,6 +531,14 @@ onMounted(() => {
         :request="pendingRequest"
         :mode="reviewMode"
         @reviewed="load"
+      />
+      <OpsUnitCopyDialog
+        v-model:visible="copyVisible"
+        :unit="unit"
+        :servers="servers"
+        :deployments="deployments"
+        :databases="databases"
+        :attachments="attachments"
       />
     </div>
   </NSpin>

@@ -10,6 +10,7 @@ const MENU_ROUTE_KEYS = [
   'ledger_board',
   'library_documents',
   'library_imports',
+  'ops_units',
   'search',
   'summary_reports',
   'summary_worklogs',
