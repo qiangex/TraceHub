@@ -8,6 +8,8 @@ const themePages = [
 ];
 
 test('业务页深色模式使用页面级语义变量', async ({ appPage }) => {
+  await appPage.addInitScript(() => window.localStorage.removeItem('TH_themeSettings'));
+
   for (const item of themePages) {
     await appPage.goto(item.path);
     await appPage.getByRole('button', { name: '主题模式' }).click();
@@ -34,4 +36,14 @@ test('登录页深色模式使用页面级语义变量', async ({ page }) => {
     .evaluate(element => getComputedStyle(element).getPropertyValue('--login-page-start').trim());
 
   expect(value).toBe('#070d16');
+});
+
+test('刷新后保留深色模式', async ({ appPage }) => {
+  await appPage.goto('/inbox');
+  await appPage.getByRole('button', { name: '主题模式' }).click();
+  await expect.poll(() => appPage.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
+
+  await appPage.reload();
+
+  await expect.poll(() => appPage.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true);
 });

@@ -224,20 +224,17 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
 
   /** Cache theme settings */
   function cacheThemeSettings() {
-    const isProd = import.meta.env.PROD;
-
-    if (!isProd) return;
-
     localStg.set('themeSettings', settings.value);
   }
 
-  // cache theme settings when page is closed or refreshed
   useEventListener(window, 'beforeunload', () => {
     cacheThemeSettings();
   });
 
   // watch store
   scope.run(() => {
+    watch(settings, cacheThemeSettings, { deep: true });
+
     // watch dark mode
     watch(
       darkMode,
