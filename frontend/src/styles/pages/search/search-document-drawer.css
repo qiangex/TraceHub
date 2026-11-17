@@ -1,6 +1,5 @@
 /* 资料抽屉 */
-.search-document-drawer,
-.search-document-drawer__title {
+.search-document-drawer-theme {
   --search-accent: rgb(var(--primary-color));
   --search-accent-soft: color-mix(in srgb, var(--search-accent) 9%, var(--th-panel));
   --search-accent-line: color-mix(in srgb, var(--search-accent) 26%, var(--th-line));
@@ -9,8 +8,7 @@
   --search-doc-mark: color-mix(in srgb, var(--search-doc-accent) 20%, transparent);
 }
 
-.dark .search-document-drawer,
-.dark .search-document-drawer__title {
+.dark .search-document-drawer-theme {
   --search-accent-soft: rgb(37 99 235 / 0.12);
   --search-accent-line: rgb(96 165 250 / 0.28);
   --search-doc-accent: #4fd1c5;
@@ -132,10 +130,4 @@
 
 .search-document-drawer__empty {
   padding: 80px 20px;
-}
-
-@media (max-width: 480px) {
-  .search-document-drawer__body {
-    padding: 17px 16px 24px;
-  }
 }

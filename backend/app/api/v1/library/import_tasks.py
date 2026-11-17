@@ -14,8 +14,8 @@ from app.models import LibraryImportTask, User
 from app.schemas.common import Page
 from app.schemas.library.import_parse import LibraryImportCommitResult, LibraryImportOptions
 from app.schemas.library.import_task import (
+    LibraryImportBatchResult,
     LibraryImportItemOut,
-    LibraryImportTaskBatchCreateResult,
     LibraryImportTaskCommitRequest,
     LibraryImportTaskCreate,
     LibraryImportTaskDetail,
@@ -89,7 +89,7 @@ def list_import_tasks(
 
 @router.post(
     "",
-    response_model=LibraryImportTaskBatchCreateResult,
+    response_model=LibraryImportBatchResult,
     status_code=http_status.HTTP_202_ACCEPTED,
     summary="批量创建资料导入任务",
 )
@@ -98,7 +98,7 @@ def create_import_tasks(
     background_tasks: BackgroundTasks,
     db: DbSession,
     actor: Annotated[User, Depends(require_menu_permission(PERM_IMPORT_ADD, *IMPORT_MENUS))],
-) -> LibraryImportTaskBatchCreateResult:
+) -> LibraryImportBatchResult:
     """批量创建资料导入任务。"""
     batch_id, tasks, jobs, errors = import_tasks.create_import_tasks(
         db,
@@ -109,7 +109,7 @@ def create_import_tasks(
     if settings.library_inline_processing:
         for job in jobs:
             background_tasks.add_task(run_library_job, job.id, session_engine(db))
-    return LibraryImportTaskBatchCreateResult(
+    return LibraryImportBatchResult(
         batch_id=batch_id,
         tasks=[LibraryImportTaskOut.model_validate(task) for task in tasks],
         errors=errors,

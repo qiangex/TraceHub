@@ -14,8 +14,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STORAGE_DIR = PROJECT_ROOT / "data" / "uploads"
 DEFAULT_SECRET_KEY = "dev-only-secret-key-change-me-in-production"
 DEFAULT_DATABASE_URL = "postgresql+psycopg://tracehub:tracehub@127.0.0.1:55432/tracehub"
-MIN_PRODUCTION_SECRET_KEY_LENGTH = 32
-MIN_PRODUCTION_DATABASE_PASSWORD_LENGTH = 12
+MIN_PROD_SECRET_KEY_LENGTH = 32
+MIN_PROD_DB_PASSWORD_LENGTH = 12
 WEAK_SECRET_KEYS = {
     "changeme",
     "change-me",
@@ -161,7 +161,7 @@ class Settings(BaseSettings):
         return _project_path(value)
 
     @model_validator(mode="after")
-    def _reject_insecure_production_defaults(self) -> "Settings":
+    def _reject_insecure_defaults(self) -> "Settings":
         """生产环境拒绝默认密钥和弱数据库配置。"""
         if "database_url" not in self.model_fields_set and self.postgres_password:
             self.database_url = build_database_url(
@@ -177,7 +177,7 @@ class Settings(BaseSettings):
         secret = self.secret_key.strip()
         if (
             secret == DEFAULT_SECRET_KEY
-            or len(secret) < MIN_PRODUCTION_SECRET_KEY_LENGTH
+            or len(secret) < MIN_PROD_SECRET_KEY_LENGTH
             or len(set(secret)) < 8
             or secret.lower() in WEAK_SECRET_KEYS
         ):
@@ -191,7 +191,7 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL 格式不正确") from exc
         password = database.password or ""
         if (
-            len(password) < MIN_PRODUCTION_DATABASE_PASSWORD_LENGTH
+            len(password) < MIN_PROD_DB_PASSWORD_LENGTH
             or password.lower() in WEAK_DATABASE_PASSWORDS
         ):
             raise ValueError("生产环境必须使用至少 12 位且非弱口令的数据库密码")

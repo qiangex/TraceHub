@@ -48,7 +48,7 @@ const canReset = computed(() =>
   Boolean(filters.keyword.trim() || filters.project_id !== null || filters.category !== null)
 );
 
-const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, getData, getDataByPage } = useNaivePaginatedTable<
   LibraryListResponse,
   Api.Library.Document
 >({
@@ -407,7 +407,7 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
         </div>
 
         <div class="mt-12px flex shrink-0 justify-end">
-          <NPagination v-bind="mobilePagination" />
+          <NPagination v-bind="pagination" />
         </div>
       </div>
     </section>

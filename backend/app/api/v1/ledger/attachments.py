@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 
@@ -13,8 +13,7 @@ from app.core.permissions import (
     PERM_ATTACHMENT_ADD,
     PERM_ATTACHMENT_REMOVE,
 )
-from app.core.storage import content_disposition, get_storage
-from app.models import Attachment, User
+from app.models import User
 from app.schemas.common import Message
 from app.schemas.ledger.attachment import AttachmentOut
 from app.services.ledger import attachment as attachment_service
@@ -61,20 +60,11 @@ def download_item_attachment(
     user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
 ) -> StreamingResponse:
     """下载附件。"""
-    attachment = db.get(Attachment, attachment_id)
-    if attachment is None:
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")
+    attachment = attachment_service.get_attachment(db, attachment_id)
     get_readable_item(db, user, attachment.item_id)
 
-    storage = get_storage()
-    if not storage.exists(attachment.storage_key):
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
-
-    return StreamingResponse(
-        storage.iter_bytes(attachment.storage_key),
-        media_type=attachment.content_type or "application/octet-stream",
-        headers={"Content-Disposition": content_disposition(attachment.filename)},
-    )
+    file = attachment_service.build_download_file(attachment)
+    return StreamingResponse(file.chunks, media_type=file.media_type, headers=file.headers)
 
 
 @router.delete("/attachments/{attachment_id}", response_model=Message, summary="删除附件")
@@ -84,17 +74,12 @@ def delete_item_attachment(
     actor: Annotated[User, Depends(require_menu_permission(PERM_ATTACHMENT_REMOVE, *ITEM_WRITE_MENUS))],
 ) -> Message:
     """删除附件。"""
-    attachment = db.get(Attachment, attachment_id)
-    if attachment is None:
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件不存在")
+    attachment = attachment_service.get_attachment(db, attachment_id)
     item_service.get_item(
         db,
         attachment.item_id,
         data_scope=resolve_data_scope(db, actor),
     )
 
-    storage_key = attachment.storage_key
-    db.delete(attachment)
-    db.commit()
-    attachment_service.delete_attachment_file(storage_key)
+    attachment_service.delete_attachment(db, attachment)
     return Message(detail="已删除")

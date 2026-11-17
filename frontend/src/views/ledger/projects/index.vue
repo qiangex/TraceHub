@@ -330,7 +330,7 @@ onActivated(() => {
               <SvgIcon icon="mdi:briefcase-variant-outline" />
               项目组合 · {{ scopeLabel }}
             </span>
-            <h1 class="text-26px leading-tight font-700 tracking-tight max-sm:text-24px">{{ overviewTitle }}</h1>
+            <h1 class="text-26px leading-tight font-700 tracking-tight">{{ overviewTitle }}</h1>
             <p class="text-12px leading-relaxed">{{ overviewDescription }}</p>
 
             <div class="project-pulse__signals">
@@ -387,7 +387,7 @@ onActivated(() => {
           :class="{ 'min-h-0 flex-1': viewMode === 'table' }"
         >
           <div class="card flex shrink-0 flex-wrap items-center gap-2.5 px-3.5 py-3 shadow-sm">
-            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 max-sm:w-full">
+            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
               <NInput
                 v-model:value="keyword"
                 class="!w-320px"
@@ -403,7 +403,7 @@ onActivated(() => {
                 <span v-if="riskCount" class="ml-3px text-11px text-muted">{{ riskCount }}</span>
               </NCheckbox>
 
-              <span class="inline-flex items-center gap-1 whitespace-nowrap text-12px text-muted max-sm:hidden">
+              <span class="inline-flex items-center gap-1 whitespace-nowrap text-12px text-muted">
                 <SvgIcon icon="mdi:sort-variant" />
                 风险优先
               </span>
@@ -413,7 +413,7 @@ onActivated(() => {
               </NButton>
             </div>
 
-            <div class="ml-auto flex flex-wrap items-center gap-2.5 max-sm:ml-0 max-sm:w-full max-sm:justify-end">
+            <div class="ml-auto flex flex-wrap items-center gap-2.5">
               <NRadioGroup v-model:value="viewMode" class="project-view-switch" size="small" aria-label="项目视图">
                 <NRadioButton value="cards">
                   <span class="project-view-switch__label">

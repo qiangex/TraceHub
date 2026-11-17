@@ -22,7 +22,7 @@ const density = ref<'small' | 'medium' | 'large'>('small');
 const detailVisible = ref(false);
 const activeRecord = ref<Api.Ops.PurgeRecord | null>(null);
 
-const { columns, columnChecks, data, loading, pagination, mobilePagination, getData, getDataByPage } =
+const { columns, columnChecks, data, loading, pagination, getData, getDataByPage } =
   useNaivePaginatedTable<PurgeListResponse, Api.Ops.PurgeRecord>({
   api: (): Promise<PurgeListResponse> =>
     fetchOpsPurgeRecords(pagination.page, pagination.pageSize),
@@ -191,7 +191,7 @@ onMounted(getData);
     </div>
 
     <footer v-if="pagination.itemCount" class="mt-12px flex shrink-0 justify-end">
-      <NPagination v-bind="mobilePagination" />
+      <NPagination v-bind="pagination" />
     </footer>
 
     <OpsUnitsPurgeDetailDrawer v-model:visible="detailVisible" :record="activeRecord" />

@@ -42,7 +42,7 @@ const canAdd = computed(() => hasAuth(PERM_SYSTEM_TAG_ADD));
 const canEdit = computed(() => hasAuth(PERM_SYSTEM_TAG_EDIT));
 const canRemove = computed(() => hasAuth(PERM_SYSTEM_TAG_REMOVE));
 
-const { columns, data, loading, pagination, mobilePagination, columnChecks, getData } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, columnChecks, getData } = useNaivePaginatedTable<
   TagPage,
   Api.Tag.ListItem
 >({
@@ -203,10 +203,10 @@ onMounted(() => {
   <div class="flex min-w-0 flex-1 flex-col">
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
-        <div class="flex w-full min-w-0 items-center gap-8px sm:w-auto">
+        <div class="flex min-w-0 items-center gap-8px">
           <NInput
             v-model:value="keyword"
-            class="w-full sm:w-260px"
+            class="w-260px"
             size="small"
             placeholder="标签名称或颜色"
             clearable
@@ -216,7 +216,7 @@ onMounted(() => {
           </NInput>
         </div>
 
-        <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
+        <div class="ml-auto flex flex-wrap items-center gap-8px">
           <NButton v-if="canAdd" size="small" type="primary" @click="openCreate">
             <template #icon><SvgIcon icon="mdi:plus" /></template>
             新建标签
@@ -225,7 +225,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
+      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px">
         <div class="min-h-240px flex-1 overflow-hidden rd-10px border border-line">
           <NDataTable
             remote
@@ -251,7 +251,7 @@ onMounted(() => {
         </div>
 
         <footer v-if="pagination.itemCount" class="mt-12px flex flex-wrap items-center gap-10px">
-          <NPagination v-bind="mobilePagination" class="ml-auto" />
+          <NPagination v-bind="pagination" class="ml-auto" />
         </footer>
       </div>
     </div>

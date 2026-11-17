@@ -256,11 +256,11 @@ onUnmounted(() => itemChangedBus.off(load));
           {{ activeTotal }} 条在办
         </span>
         <span v-if="showClosed" class="th-board-page__stat is-muted">{{ closedTotal }} 条已结束</span>
-        <span v-if="canEdit" class="th-board-page__drag-hint hidden lg:inline-flex">
+        <span v-if="canEdit" class="th-board-page__drag-hint inline-flex">
           <SvgIcon icon="mdi:cursor-move" />
           拖动卡片流转状态
         </span>
-        <span v-else class="th-board-page__drag-hint hidden lg:inline-flex">
+        <span v-else class="th-board-page__drag-hint inline-flex">
           <SvgIcon icon="mdi:eye-outline" />
           只读：当前账号无编辑权限
         </span>

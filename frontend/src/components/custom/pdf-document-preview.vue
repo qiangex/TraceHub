@@ -235,6 +235,8 @@ onBeforeUnmount(() => void destroyDocument());
 }
 
 .pdf-stage {
+  --pdf-canvas-bg: #fff;
+
   display: flex;
   min-height: 0;
   flex: 1;
@@ -249,7 +251,7 @@ onBeforeUnmount(() => void destroyDocument());
   max-width: none;
   flex: 0 0 auto;
   border-radius: 3px;
-  background: #fff;
+  background: var(--pdf-canvas-bg);
   box-shadow: 0 8px 28px rgb(15 23 42 / 12%);
 }
 

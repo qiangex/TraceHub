@@ -445,7 +445,7 @@ def test_auto_uses_semantic_model_for_flexible_docx(client, auth_headers, tmp_pa
     assert commit.json()["attachments"] == 1
 
 
-def test_long_docx_uses_chunks_after_exceeding_single_request_limit(
+def test_long_docx_falls_back_to_chunks(
     client,
     auth_headers,
     tmp_path,
@@ -515,7 +515,7 @@ def test_document_chunks_split_an_oversized_single_paragraph():
     assert "".join(chunks) == text
 
 
-def test_fallback_chunks_stay_within_single_minute_request_budget():
+def test_fallback_chunks_fit_request_budget():
     """验证回退分块控制在单分钟请求预算内。"""
     from app.services.library.parsing import llm
 
@@ -553,7 +553,7 @@ def test_normal_document_uses_one_model_request(monkeypatch):
     assert len(calls) == 1
     assert "当前片段：整篇文档" in calls[0]["user"]
     assert calls[0]["max_tokens"] >= 2048
-    assert calls[0]["min_interval_seconds"] == llm.DOCUMENT_REQUEST_INTERVAL_SECONDS
+    assert calls[0]["min_interval_seconds"] == llm.DOC_REQUEST_INTERVAL_SEC
     assert calls[0]["rate_limit_retries"] == 1
     assert entries[0]["title"] == "一次请求解析完整文档"
     assert warnings == []
@@ -630,7 +630,7 @@ def test_chunk_failures_are_not_exposed_as_user_warnings(monkeypatch):
     assert warnings == []
 
 
-def test_full_model_failure_falls_back_to_rules_without_technical_warning(
+def test_model_failure_uses_rules_without_warning(
     client,
     auth_headers,
     monkeypatch,
@@ -652,7 +652,7 @@ def test_full_model_failure_falls_back_to_rules_without_technical_warning(
     assert not any("调用大模型失败" in warning for warning in body["warnings"])
 
 
-def test_partial_model_failure_falls_back_to_rules_without_user_warning(
+def test_partial_model_failure_uses_rules(
     client,
     auth_headers,
     monkeypatch,

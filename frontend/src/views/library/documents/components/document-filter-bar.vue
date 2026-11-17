@@ -19,8 +19,8 @@ const metaStore = useMetaStore();
 </script>
 
 <template>
-  <div class="grid grid-cols-2 items-end gap-x-12px gap-y-10px border-b border-line px-16px py-12px lg:flex lg:flex-wrap">
-    <div class="col-span-2 min-w-0 lg:w-300px lg:shrink-0">
+  <div class="flex flex-wrap items-end gap-x-12px gap-y-10px border-b border-line px-16px py-12px">
+    <div class="w-300px min-w-0 shrink-0">
       <NInput
         :value="props.filters.keyword"
         clearable
@@ -33,7 +33,7 @@ const metaStore = useMetaStore();
       </NInput>
     </div>
 
-    <div class="min-w-0 lg:w-160px">
+    <div class="w-160px min-w-0">
       <NSelect
         :value="props.filters.project_id"
         clearable
@@ -46,7 +46,7 @@ const metaStore = useMetaStore();
       />
     </div>
 
-    <div class="min-w-0 lg:w-150px">
+    <div class="w-150px min-w-0">
       <NSelect
         :value="props.filters.category"
         clearable
@@ -69,7 +69,7 @@ const metaStore = useMetaStore();
       重置筛选
     </NButton>
 
-    <div class="col-span-2 flex flex-wrap items-center justify-self-end gap-8px lg:ml-auto">
+    <div class="ml-auto flex flex-wrap items-center gap-8px">
       <slot name="actions" />
     </div>
   </div>

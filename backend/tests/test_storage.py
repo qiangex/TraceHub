@@ -16,7 +16,7 @@ from app.core.storage import (
 )
 
 
-def test_object_keys_use_domain_shards_and_separate_derived_files() -> None:
+def test_object_keys_use_shards_and_derived_files() -> None:
     """验证对象键按业务域分片并分离派生文件。"""
     assert shard_for(1) == "01"
     assert shard_for(257) == "01"
@@ -44,7 +44,7 @@ def test_staging_path_never_contains_user_supplied_name() -> None:
     assert "采购方案" not in key
 
 
-def test_local_storage_rejects_traversal_and_supports_prefix_lifecycle(tmp_path: Path) -> None:
+def test_local_storage_guards_path_and_prefix(tmp_path: Path) -> None:
     """验证本地存储拒绝路径穿越并支持前缀生命周期操作。"""
     storage = LocalStorage(tmp_path)
     storage.write_bytes("ledger/attachments/01/1/a.txt", b"alpha")

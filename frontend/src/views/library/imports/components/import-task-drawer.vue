@@ -278,7 +278,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer));
                 · 发起人 {{ detail.requester?.display_name ?? '未知' }}
               </p>
             </div>
-            <div class="grid grid-cols-2 gap-x-16px gap-y-6px text-11px sm:grid-cols-4">
+            <div class="grid grid-cols-4 gap-x-16px gap-y-6px text-11px">
               <span><b class="text-14px text-ink">{{ detail.entry_count }}</b> 草稿</span>
               <span><b class="text-14px text-success">{{ detail.created_count }}</b> 记录</span>
               <span><b class="text-14px text-ink">{{ detail.worklog_count }}</b> 工时</span>

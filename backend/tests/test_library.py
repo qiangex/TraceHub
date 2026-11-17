@@ -275,7 +275,7 @@ def test_document_question_extracts_terms_from_natural_sentence(
     assert "接口调用失败时保留原始错误码" not in body["answer"]
 
 
-def test_archived_project_cannot_accept_new_version_for_existing_document(
+def test_archived_project_rejects_new_version(
     client,
     auth_headers,
     project,
@@ -318,7 +318,7 @@ def test_archived_project_cannot_accept_new_version_for_existing_document(
     assert len(versions.json()) == 1
 
 
-def test_library_reader_can_open_only_linked_record_without_record_writes(
+def test_reader_opens_linked_record_read_only(
     client,
     auth_headers,
     db_session,
@@ -600,7 +600,7 @@ def test_sheet_preview_and_manual_version(client, auth_headers, project):
     assert updated["current_version"]["version_note"] == "补充一版"
 
 
-def test_legacy_xls_uses_worker_cached_workbook_for_preview_and_import(
+def test_legacy_xls_uses_cached_workbook(
     client,
     auth_headers,
     project,
@@ -652,7 +652,7 @@ def test_legacy_xls_uses_worker_cached_workbook_for_preview_and_import(
     assert conversion_calls == 1
 
 
-def test_import_creates_record_and_evidence_stays_on_original_version(
+def test_import_keeps_evidence_on_source_version(
     client,
     auth_headers,
     project,
@@ -761,7 +761,7 @@ def test_similarity_medium_score_requires_confirmation(client, auth_headers, pro
     assert resolved.json()["id"] != first_document_id
 
 
-def test_near_identical_filename_with_large_edit_requires_confirmation(
+def test_similar_upload_requires_confirmation(
     client,
     auth_headers,
     project,
@@ -805,7 +805,7 @@ def test_near_identical_filename_with_large_edit_requires_confirmation(
     assert pending["candidate_document_id"] == first_document_id
 
 
-def test_existing_date_suffixed_documents_can_be_detected_and_merged(
+def test_date_suffixed_documents_can_merge(
     client,
     auth_headers,
     db_session,
@@ -912,7 +912,7 @@ def test_existing_date_suffixed_documents_can_be_detected_and_merged(
     assert item_links.json()[0]["version_id"] == source_version_id
 
 
-def test_high_total_score_with_low_content_similarity_never_auto_merges(
+def test_low_content_similarity_never_auto_merges(
     client,
     auth_headers,
     project,
@@ -986,7 +986,7 @@ def test_library_scope_isolates_other_departments(
     assert client.get(DOCUMENTS_API, headers=headers).json()["total"] == 0
 
 
-def test_resolve_upload_cannot_merge_into_document_outside_data_scope(
+def test_upload_merge_rejects_out_of_scope_document(
     db_session,
     admin_user,
 ):
@@ -1044,7 +1044,7 @@ def test_resolve_upload_cannot_merge_into_document_outside_data_scope(
     assert exc.value.status_code == 404
 
 
-def test_similarity_candidates_are_limited_to_the_same_department(
+def test_similarity_candidates_stay_in_department(
     db_session,
     admin_user,
     project,

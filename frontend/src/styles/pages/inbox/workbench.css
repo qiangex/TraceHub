@@ -78,12 +78,6 @@
   }
 }
 
-@media (max-width: 1080px) {
-  .th-workbench .workbench-body {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .th-workbench .daily-brief,
   .th-workbench .action-queue,
@@ -281,43 +275,6 @@
   font-size: 20px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 1120px) {
-  .daily-brief {
-    grid-template-columns: 86px minmax(0, 1fr);
-  }
-
-  .daily-brief__signals {
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-top: 1px solid var(--th-wb-accent-line);
-    padding-top: 14px;
-  }
-}
-
-@media (max-width: 560px) {
-  .daily-brief {
-    grid-template-columns: 68px minmax(0, 1fr);
-    gap: 14px;
-    padding: 16px;
-  }
-
-  .daily-brief__date {
-    padding-right: 13px;
-  }
-
-  .daily-brief__date strong {
-    font-size: 32px;
-  }
-
-  .daily-brief h1 {
-    font-size: 22px;
-  }
-
-  .daily-brief__signals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 /* 行动队列 */
@@ -533,25 +490,6 @@
   filter: brightness(0.94);
 }
 
-@media (max-width: 760px) {
-  .action-queue__head {
-    flex-wrap: wrap;
-  }
-
-  .action-queue__ledger {
-    margin-inline-start: 42px;
-  }
-
-  .action-queue__list {
-    max-height: none;
-  }
-
-  .action-queue__empty {
-    min-height: 220px;
-    padding: 28px 18px;
-  }
-}
-
 .queue-item {
   --queue-accent: var(--th-muted);
 
@@ -729,34 +667,6 @@
 .queue-item[data-kind='due_today'] .queue-item__due {
   color: var(--queue-accent);
   font-weight: 600;
-}
-
-@media (max-width: 760px) {
-  .queue-item {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 13px 13px 13px 17px;
-  }
-
-  .queue-item__body {
-    flex-basis: calc(100% - 8px);
-  }
-
-  .queue-item__title {
-    white-space: normal;
-  }
-
-  .queue-item__side {
-    width: 100%;
-    align-items: center;
-    justify-content: space-between;
-    padding-left: 2px;
-  }
-
-  .queue-item__side .n-button {
-    width: 100%;
-  }
 }
 
 /* 项目雷达 */

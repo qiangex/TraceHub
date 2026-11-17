@@ -62,7 +62,7 @@ const llmHint = computed(() => {
 </script>
 
 <template>
-  <aside v-if="phase === 'parse'" class="card-pad w-full shrink-0 lg:w-260px">
+  <aside v-if="phase === 'parse'" class="card-pad w-260px shrink-0">
     <header class="mb-16px flex items-start gap-10px">
       <span class="grid h-30px w-30px shrink-0 place-items-center rd-8px bg-primary-soft text-16px text-primary">
         <SvgIcon icon="mdi:tune-variant" />
@@ -125,7 +125,7 @@ const llmHint = computed(() => {
         <p class="m-0 text-11px leading-relaxed text-muted">条目自己带项目的优先；这里只做兜底。</p>
       </div>
 
-      <div class="w-220px max-sm:w-full">
+      <div class="w-220px">
         <label class="field-label">默认项目</label>
         <NSelect
           v-model:value="projectId"
@@ -136,7 +136,7 @@ const llmHint = computed(() => {
         />
       </div>
 
-      <div class="w-180px max-sm:w-full">
+      <div class="w-180px">
         <label class="field-label">默认负责人</label>
         <NSelect
           v-model:value="assigneeId"

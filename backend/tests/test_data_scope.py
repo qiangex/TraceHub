@@ -130,7 +130,7 @@ def _button_menu_ids(db_session, *permissions: str) -> list[int]:
     return list(db_session.execute(select(Menu.id).where(Menu.perms.in_(permissions))).scalars())
 
 
-def test_self_data_scope_filters_records_worklogs_project_summary_and_reminders(
+def test_self_scope_filters_all_read_views(
     client,
     auth_headers,
     db_session,
@@ -441,7 +441,7 @@ def test_custom_department_and_multiple_roles_are_unioned(client, auth_headers, 
     assert summaries.status_code == 200
 
 
-def test_custom_department_scope_does_not_implicitly_include_self(
+def test_custom_department_scope_excludes_self(
     client,
     auth_headers,
     db_session,
@@ -499,7 +499,7 @@ def test_ai_draft_similar_records_respect_data_scope(client, auth_headers, db_se
     assert other_item["id"] not in similar_ids
 
 
-def test_department_scope_uses_business_ownership_after_user_moves(
+def test_department_scope_follows_ownership(
     client,
     auth_headers,
     db_session,
@@ -584,7 +584,7 @@ def test_explicit_department_outside_scope_is_rejected(client, auth_headers, db_
     assert denied_worklog.status_code == 403
 
 
-def test_project_list_summary_and_user_options_respect_department_scope(
+def test_project_reads_follow_department_scope(
     client,
     auth_headers,
     db_session,

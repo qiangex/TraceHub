@@ -286,7 +286,7 @@ async function save() {
         </NTabPane>
 
         <NTabPane name="data" tab="数据权限">
-          <div class="grid gap-x-16px sm:grid-cols-2">
+          <div class="grid grid-cols-2 gap-x-16px">
             <NFormItem label="权限范围">
               <NSelect v-model:value="form.data_scope" :options="dataScopeOptions" />
             </NFormItem>

@@ -200,7 +200,7 @@ async function submit() {
         <h4 class="m-0 text-13px font-600 text-ink">账号信息</h4>
         <p class="m-0 mt-2px text-12px text-muted">账号创建后不可修改，其他资料可随时维护。</p>
       </div>
-      <div class="grid gap-x-14px sm:grid-cols-2">
+      <div class="grid grid-cols-2 gap-x-14px">
         <NFormItem label="账号" path="username" required>
           <NInput
             v-model:value="form.username"
@@ -246,7 +246,7 @@ async function submit() {
         <h4 class="m-0 text-13px font-600 text-ink">组织与权限</h4>
         <p class="m-0 mt-2px text-12px text-muted">部门用于筛选和报表归属，角色决定账号可访问的功能。</p>
       </div>
-      <div class="grid gap-x-14px sm:grid-cols-2">
+      <div class="grid grid-cols-2 gap-x-14px">
         <NFormItem label="部门" path="dept_id">
           <NTreeSelect
             v-model:value="form.dept_id"
@@ -266,7 +266,7 @@ async function submit() {
             系统管理员账号不能停用
           </span>
         </NFormItem>
-        <NFormItem v-if="canAssignRoles" class="sm:col-span-2" label="角色" path="role_ids">
+        <NFormItem v-if="canAssignRoles" class="col-span-2" label="角色" path="role_ids">
           <NSelect
             v-model:value="form.role_ids"
             :options="roleSelectOptions"

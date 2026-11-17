@@ -280,7 +280,7 @@ export function fetchOpsDeleteRequestNotices(page = 1, pageSize = 10) {
   return request<Api.Common.PageResult<Api.Ops.DeleteRequest>>({
     url: '/ops/delete-requests/notices',
     method: 'get',
-    params: { page, pageSize }
+    params: toQueryParams({ page, pageSize })
   });
 }
 
@@ -324,6 +324,6 @@ export function fetchOpsPurgeRecords(page = 1, pageSize = 20) {
   return request<Api.Common.PageResult<Api.Ops.PurgeRecord>>({
     url: '/ops/purge-records',
     method: 'get',
-    params: { page, pageSize }
+    params: toQueryParams({ page, pageSize })
   });
 }

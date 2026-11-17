@@ -136,28 +136,3 @@
   color: var(--search-accent);
   transform: translateX(2px);
 }
-
-@media (max-width: 640px) {
-  .search-record-item {
-    align-items: start;
-    padding: 11px 13px 11px 11px;
-    grid-template-columns: 3px minmax(0, 1fr);
-  }
-
-  .search-record-item__title {
-    white-space: normal;
-  }
-
-  .search-record-item__code {
-    display: none;
-  }
-
-  .search-record-item__tail {
-    grid-column: 2;
-    justify-content: space-between;
-  }
-
-  .search-record-item__tags {
-    justify-content: flex-start;
-  }
-}

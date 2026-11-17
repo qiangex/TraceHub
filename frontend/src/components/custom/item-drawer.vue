@@ -231,6 +231,8 @@ watch([visible, () => props.itemId], ([show, id]) => {
 }
 
 .item-drawer {
+  --item-tab-shadow: 0 1px 2px color-mix(in srgb, var(--th-ink) 4%, transparent);
+
   height: 100%;
   min-height: 0;
   background: var(--th-panel);
@@ -431,7 +433,7 @@ watch([visible, () => props.itemId], ([show, id]) => {
 .item-drawer__tab.is-active {
   border-color: color-mix(in srgb, var(--item-accent) 18%, var(--th-line));
   background: var(--th-panel);
-  box-shadow: 0 1px 2px rgb(15 27 45 / 0.04);
+  box-shadow: var(--item-tab-shadow);
   color: var(--item-accent);
   font-weight: 600;
 }
@@ -530,9 +532,4 @@ watch([visible, () => props.itemId], ([show, id]) => {
   line-height: 1.5;
 }
 
-@media (max-width: 720px) {
-  .item-drawer__updated {
-    margin-left: 0;
-  }
-}
 </style>

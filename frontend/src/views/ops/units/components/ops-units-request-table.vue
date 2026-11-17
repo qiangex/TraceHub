@@ -3,7 +3,6 @@ import { computed, h, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { FlatResponseData } from '@sa/axios';
 import { NPagination } from 'naive-ui';
-import type { PaginationProps } from 'naive-ui';
 import {
   approveOpsDeleteRequest,
   cancelOpsDeleteRequest,
@@ -40,15 +39,14 @@ const canApprove = computed(
 );
 const canCancel = computed(() => hasMenuAccess(OPS_MENU_KEYS) && hasAuth(PERM_OPS_UNIT_REMOVE));
 const density = ref<'small' | 'medium' | 'large'>('small');
-let tablePagination: PaginationProps = { page: 1, pageSize: 10 };
 
-const { columns, columnChecks, data, loading, pagination, mobilePagination, getData, getDataByPage } =
+const { columns, columnChecks, data, loading, pagination, getData, getDataByPage } =
   useNaivePaginatedTable<RequestListResponse, Api.Ops.DeleteRequest>({
-  api: (): Promise<RequestListResponse> =>
+  api: ({ page, pageSize }): Promise<RequestListResponse> =>
     fetchOpsDeleteRequests({
       status: 'pending',
-      page: tablePagination.page,
-      pageSize: tablePagination.pageSize
+      page,
+      pageSize
     }),
   transform: pageResultTransform,
   immediate: false,
@@ -114,7 +112,6 @@ const { columns, columnChecks, data, loading, pagination, mobilePagination, getD
   paginationProps: { pageSizes: [10, 20, 50, 100] },
   showTotal: false
 });
-tablePagination = pagination;
 
 const tableScrollX = computed(() =>
   columns.value.reduce((total, column) => total + Number(column.width ?? column.minWidth ?? 120), 0)
@@ -125,8 +122,8 @@ watch(
   total => emit('totalChange', total ?? 0)
 );
 
-function rowNumberOf(rowIndex: number) {
-  const { page = 1, pageSize = 10 } = tablePagination;
+function rowNumberOf(rowIndex: number): number {
+  const { page = 1, pageSize = 10 } = pagination;
   return (page - 1) * pageSize + rowIndex + 1;
 }
 
@@ -271,7 +268,7 @@ onMounted(getData);
     </div>
 
     <footer v-if="pagination.itemCount" class="mt-12px flex shrink-0 justify-end">
-      <NPagination v-bind="mobilePagination" />
+      <NPagination v-bind="pagination" />
     </footer>
   </div>
 </template>

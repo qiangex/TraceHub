@@ -1,6 +1,5 @@
 """资料库版本接口：历史、归并、重处理、拆分与文件读取。"""
 
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
@@ -12,7 +11,6 @@ from app.core.config import settings
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access, require_menu_permission
 from app.core.permissions import PERM_LIBRARY_EDIT, PERM_LIBRARY_UPLOAD
-from app.core.storage import content_disposition, get_storage
 from app.db.session import session_engine
 from app.models import User
 from app.schemas.common import Message
@@ -90,7 +88,7 @@ def list_library_versions(
     response_model=list[LibraryVersionCandidateOut],
     summary="扫描疑似同资料的历史版本",
 )
-def list_library_version_candidates(
+def list_version_candidates(
     document_id: int,
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*LIBRARY_READ_MENUS))],
@@ -184,18 +182,8 @@ def get_library_preview_file(
 ) -> StreamingResponse:
     """读取资料预览文件。"""
     version = version_service.get_version(db, version_id, resolve_data_scope(db, user))
-    storage = get_storage()
-    storage_key = library_storage.preview_file_key(version)
-    if storage_key is None and version.extension == ".pdf":
-        storage_key = version.storage_key if storage.exists(version.storage_key) else None
-    if storage_key is None:
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="预览文件尚未生成")
-    filename = f"{Path(version.original_filename).stem}.pdf"
-    return StreamingResponse(
-        storage.iter_bytes(storage_key),
-        media_type="application/pdf",
-        headers={"Content-Disposition": content_disposition(filename, inline=True)},
-    )
+    file = library_storage.build_preview_file(version)
+    return StreamingResponse(file.chunks, media_type=file.media_type, headers=file.headers)
 
 
 @router.get("/versions/{version_id}/download", summary="下载资料原文件")
@@ -206,11 +194,5 @@ def download_library_version(
 ) -> StreamingResponse:
     """下载资料原文件。"""
     version = version_service.get_version(db, version_id, resolve_data_scope(db, user))
-    storage = get_storage()
-    if not storage.exists(version.storage_key):
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="资料文件已丢失")
-    return StreamingResponse(
-        storage.iter_bytes(version.storage_key),
-        media_type=version.content_type or "application/octet-stream",
-        headers={"Content-Disposition": content_disposition(version.original_filename)},
-    )
+    file = library_storage.build_original_file(version)
+    return StreamingResponse(file.chunks, media_type=file.media_type, headers=file.headers)

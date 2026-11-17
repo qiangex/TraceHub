@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 
@@ -10,7 +10,6 @@ from app.api.v1.ops.shared import OPS_READ_MENUS, OPS_WRITE_MENUS
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access, require_menu_permission
 from app.core.permissions import PERM_OPS_ATTACHMENT_ADD, PERM_OPS_ATTACHMENT_REMOVE
-from app.core.storage import content_disposition, get_storage
 from app.models import User
 from app.schemas.ops import OpsAttachmentOut
 from app.services.ops import attachment as attachment_service
@@ -78,25 +77,8 @@ def preview_attachment(
 ) -> StreamingResponse:
     """返回可安全内嵌预览的附件内容。"""
     attachment = attachment_service.get_attachment(db, attachment_id, resolve_data_scope(db, user))
-    content_type = (attachment.content_type or "").split(";", 1)[0].strip().lower()
-    if content_type not in attachment_service.OPS_PREVIEW_TYPES:
-        raise HTTPException(
-            status_code=http_status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="该文件类型不支持在线预览，请下载查看",
-        )
-    storage = get_storage()
-    if not storage.exists(attachment.storage_key):
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
-    return StreamingResponse(
-        storage.iter_bytes(attachment.storage_key),
-        media_type=content_type,
-        headers={
-            "Content-Disposition": content_disposition(attachment.filename, inline=True),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox",
-        },
-    )
+    file = attachment_service.build_preview_file(attachment)
+    return StreamingResponse(file.chunks, media_type=file.media_type, headers=file.headers)
 
 
 @router.get("/attachments/{attachment_id}/download", summary="下载附件")
@@ -107,18 +89,8 @@ def download_attachment(
 ) -> StreamingResponse:
     """下载附件。"""
     attachment = attachment_service.get_attachment(db, attachment_id, resolve_data_scope(db, user))
-    storage = get_storage()
-    if not storage.exists(attachment.storage_key):
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
-    return StreamingResponse(
-        storage.iter_bytes(attachment.storage_key),
-        media_type=attachment.content_type or "application/octet-stream",
-        headers={
-            "Content-Disposition": content_disposition(attachment.filename),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    file = attachment_service.build_download_file(attachment)
+    return StreamingResponse(file.chunks, media_type=file.media_type, headers=file.headers)
 
 
 @router.delete(

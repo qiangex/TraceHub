@@ -52,7 +52,5 @@ make web       # 启动前端
 | [docs/development.md](docs/development.md) | 本地开发、常用命令、迁移、测试和排障 |
 | [docs/standards.md](docs/standards.md) | 编码约定、分层、命名和代码评审规则 |
 | [docs/operations.md](docs/operations.md) | 生产部署、升级、备份恢复、巡检和故障处置 |
-| [docs/ops-archive-design.md](docs/ops-archive-design.md) | 运维档案模块的数据模型、锁定、审批、回收站和删除凭证设计 |
-| [docs/project-automation.md](docs/project-automation.md) | 项目测试、构建、Docker 打包和轻量 CI 规范 |
 | [backend/README.md](backend/README.md) | 后端 API 域、权限、测试和后台任务 |
 | [frontend/README.md](frontend/README.md) | 前端底座、路由、请求层、E2E 和构建 |

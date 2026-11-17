@@ -235,7 +235,7 @@ function submit() {
     style="width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
     <NForm label-placement="top">
-      <div class="grid gap-x-16px md:grid-cols-2">
+      <div class="grid grid-cols-2 gap-x-16px">
         <NFormItem label="配置名称" required>
           <NInput v-model:value="form.name" maxlength="128" placeholder="例如：本地 Ollama" />
         </NFormItem>
@@ -271,7 +271,7 @@ function submit() {
         />
       </NFormItem>
 
-      <div class="grid gap-x-16px md:grid-cols-2">
+      <div class="grid grid-cols-2 gap-x-16px">
         <NFormItem label="超时秒数">
           <NInputNumber v-model:value="form.timeout_seconds" :min="1" :max="300" class="w-full" />
         </NFormItem>
@@ -289,7 +289,7 @@ function submit() {
       </div>
 
       <NFormItem label="当前模型">
-        <div class="flex w-full items-center gap-8px max-sm:flex-col max-sm:items-stretch">
+        <div class="flex w-full items-center gap-8px">
           <NAutoComplete
             v-model:value="form.current_model"
             :options="modelOptions"

@@ -202,7 +202,7 @@ onMounted(loadLinks);
           <NButton :loading="searching" @click="searchDocuments">搜索</NButton>
         </div>
 
-        <div class="grid min-h-220px gap-12px sm:grid-cols-[minmax(0,1.15fr)_minmax(220px,0.85fr)]">
+        <div class="grid min-h-220px grid-cols-[minmax(0,1.15fr)_minmax(220px,0.85fr)] gap-12px">
           <div class="overflow-hidden rd-9px border border-line">
             <div class="border-b border-line bg-sunken px-10px py-8px text-11px text-muted">
               {{ searching ? '正在搜索' : `${documents.length} 份资料` }}

@@ -310,17 +310,4 @@ function formatDays(value?: number | null) {
   line-height: 1.5;
 }
 
-@media (max-width: 720px) {
-  .item-drawer__facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .item-drawer__facts > div:nth-last-child(-n + 3) {
-    border-bottom: 1px dashed var(--th-line);
-  }
-
-  .item-drawer__facts > div:nth-last-child(-n + 2) {
-    border-bottom: 0;
-  }
-}
 </style>

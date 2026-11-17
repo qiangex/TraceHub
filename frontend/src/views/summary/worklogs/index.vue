@@ -140,7 +140,7 @@ const overviewTitle = computed(() => {
 const totalDaysLabel = computed(() =>
   Number(summary.value?.total_days ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 );
-const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, getData } = useNaivePaginatedTable<
   WorklogListResponse,
   Api.Worklog.ListItem
 >({
@@ -417,7 +417,7 @@ onMounted(() => {
             <NRadioButton value="group">按记录</NRadioButton>
             <NRadioButton value="detail">逐笔</NRadioButton>
           </NRadioGroup>
-          <span class="hidden text-10.5px text-muted lg:inline">
+          <span class="inline text-10.5px text-muted">
             {{ viewMode === 'group' ? '单位：人天 · 展开查看逐笔' : '单位：人天 · 支持 0.5 半日' }}
           </span>
           <NButton
@@ -452,7 +452,7 @@ onMounted(() => {
         </template>
       </WorklogFilterBar>
 
-      <div class="flex min-h-0 flex-1 flex-col px-14px pb-14px pt-10px max-sm:px-12px">
+      <div class="flex min-h-0 flex-1 flex-col px-14px pb-14px pt-10px">
         <div class="min-h-240px flex-1 overflow-hidden rd-9px border border-line">
           <NDataTable
             v-if="viewMode === 'group'"
@@ -523,7 +523,7 @@ onMounted(() => {
           v-else-if="viewMode === 'detail' && pagination.itemCount"
           class="mt-10px flex flex-wrap items-center justify-end gap-10px"
         >
-          <NPagination v-bind="mobilePagination" class="ml-auto" />
+          <NPagination v-bind="pagination" class="ml-auto" />
         </footer>
       </div>
     </div>

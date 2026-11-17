@@ -1,11 +1,12 @@
 import { request } from '../request';
+import { toQueryParams } from '../request/shared';
 
 /** 项目列表；下拉默认只取进行中项目 */
 export function fetchProjects(includeArchived = false) {
   return request<Api.Project.ListItem[]>({
     url: '/ledger/projects',
     method: 'get',
-    params: includeArchived ? { include_archived: true } : undefined
+    params: toQueryParams({ include_archived: includeArchived || undefined })
   });
 }
 

@@ -364,7 +364,7 @@ def test_commit_task_failure_rolls_back_records_and_links(
     assert task["items"] == []
 
 
-def test_one_parse_failure_does_not_block_other_tasks_and_retry_recovers(
+def test_parse_failure_isolated_and_retry_recovers(
     client,
     auth_headers,
     project,
@@ -538,7 +538,7 @@ def test_worker_lease_recovery_requeues_interrupted_parse(
     assert db_session.get(LibraryJob, job.id).status == "running"
 
 
-def test_invalid_version_is_reported_without_blocking_valid_tasks(
+def test_invalid_version_does_not_block_tasks(
     client,
     auth_headers,
     project,

@@ -17,7 +17,7 @@ def test_default_storage_dir_lives_in_repository_data_directory() -> None:
     assert Settings.model_fields["storage_backend"].default == "local"
 
 
-def test_relative_storage_paths_are_resolved_from_repository_root() -> None:
+def test_relative_storage_paths_use_repo_root() -> None:
     """验证相对存储路径以仓库根目录为基准解析。"""
     project_root = Path(__file__).resolve().parents[2]
     settings = Settings(storage_dir="data/uploads", library_embedding_cache_dir=".cache/fastembed")
@@ -33,7 +33,7 @@ def test_comma_separated_cors_origins_are_supported() -> None:
     assert settings.cors_origins == ["http://localhost:9527", "http://127.0.0.1:9527"]
 
 
-def test_database_url_builder_encodes_credentials_and_round_trips() -> None:
+def test_database_url_encodes_credentials() -> None:
     """验证数据库 URL 构造会编码凭据并可回读。"""
     password = "p@ss:/?#[] word"
     url = build_database_url("trace user", password, "db.example.com", 5432, "tracehub")
@@ -45,7 +45,7 @@ def test_database_url_builder_encodes_credentials_and_round_trips() -> None:
     assert parsed.database == "tracehub"
 
 
-def test_postgres_settings_build_a_connection_url_without_masking_password() -> None:
+def test_postgres_url_keeps_password() -> None:
     """验证分项数据库配置会生成未脱敏的连接串。"""
     settings = Settings(
         _env_file=None,

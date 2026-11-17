@@ -252,7 +252,7 @@
   line-height: 1.5;
 }
 
-.ops-tab-panel > .n-data-table {
+.ops-tab-panel__table {
   padding: 0 16px 12px;
 }
 
@@ -791,10 +791,4 @@
 
 .ops-preview__placeholder svg {
   font-size: 24px;
-}
-
-@media (width <= 1180px) {
-  .ops-overview__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

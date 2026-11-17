@@ -288,7 +288,7 @@ watch(
         />
       </div>
 
-      <div class="grid gap-x-14px gap-y-12px sm:grid-cols-2">
+      <div class="grid grid-cols-2 gap-x-14px gap-y-12px">
         <div>
           <label class="field-label">关联记录</label>
           <NSelect

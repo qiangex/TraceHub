@@ -279,16 +279,18 @@ function confirmRestore(deployment: Api.Ops.Deployment) {
       </div>
     </header>
 
-    <NDataTable
-      :columns="columns"
-      :data="rows"
-      :row-key="row => row.id"
-      :row-class-name="row => (row.deleted_at ? 'ops-row-deleted' : '')"
-      :scroll-x="tableScrollX"
-      :single-line="false"
-      bordered
-      size="small"
-    />
+    <div class="ops-tab-panel__table">
+      <NDataTable
+        :columns="columns"
+        :data="rows"
+        :row-key="row => row.id"
+        :row-class-name="row => (row.deleted_at ? 'ops-row-deleted' : '')"
+        :scroll-x="tableScrollX"
+        :single-line="false"
+        bordered
+        size="small"
+      />
+    </div>
 
     <div v-if="!rows.length" class="ops-empty-inline">
       <SvgIcon icon="mdi:playlist-check" />

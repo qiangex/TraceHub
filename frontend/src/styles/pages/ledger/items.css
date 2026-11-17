@@ -269,39 +269,3 @@
   color: rgb(var(--primary-color));
   font-weight: 600;
 }
-
-@media (max-width: 760px) {
-  .ledger-filters {
-    padding: 11px 12px;
-  }
-
-  .ledger-search {
-    min-width: 100%;
-  }
-
-  .ledger-filter-field {
-    min-width: 0;
-    flex: 1;
-    width: auto !important;
-  }
-
-  .ledger-reset {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .ledger-filters__divider {
-    display: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .ledger-batch-bar__count {
-    width: 100%;
-  }
-
-  .ledger-batch-bar__changes {
-    flex-direction: column;
-    gap: 2px;
-  }
-}

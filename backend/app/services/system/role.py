@@ -15,7 +15,7 @@ from app.core.permissions import (
     collect_permissions,
     ensure_can_assign_role,
     ensure_can_configure_role,
-    ensure_can_manage_role_permissions,
+    ensure_role_permission_scope,
     is_protected_admin_user,
     menu_route_key,
 )
@@ -180,7 +180,7 @@ def assign_role_permissions(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="系统管理员角色权限由系统维护，不能修改",
         )
-    ensure_can_manage_role_permissions(db, actor, role)
+    ensure_role_permission_scope(db, actor, role)
     menus = _load_menus(db, payload.menu_ids)
     depts = _load_depts(db, payload.dept_ids)
     ensure_can_configure_role(

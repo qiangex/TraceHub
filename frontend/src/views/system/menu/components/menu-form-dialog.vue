@@ -343,8 +343,8 @@ function submit() {
       label-align="right"
       label-width="88"
     >
-      <div class="grid gap-x-14px sm:grid-cols-2">
-        <NFormItem class="sm:col-span-2" label="上级菜单" path="parent_id">
+      <div class="grid grid-cols-2 gap-x-14px">
+        <NFormItem class="col-span-2" label="上级菜单" path="parent_id">
           <NTreeSelect
             v-model:value="form.parent_id"
             :options="parentOptions"
@@ -353,7 +353,7 @@ function submit() {
             placeholder="顶级菜单"
           />
         </NFormItem>
-        <NFormItem class="sm:col-span-2" label="菜单类型" required>
+        <NFormItem class="col-span-2" label="菜单类型" required>
           <NRadioGroup v-model:value="form.menu_type">
             <NRadioButton v-for="option in typeOptions" :key="option.value" :value="option.value">
               {{ option.label }}
@@ -379,10 +379,10 @@ function submit() {
           页面菜单只能关联系统中已有页面，选择后自动带出访问路径和组件路径。
         </p>
       </div>
-      <div class="grid gap-x-14px sm:grid-cols-2">
+      <div class="grid grid-cols-2 gap-x-14px">
         <NFormItem
           v-if="form.menu_type === 'C'"
-          class="sm:col-span-2"
+          class="col-span-2"
           label="关联页面"
           path="route_name"
           required
@@ -435,8 +435,8 @@ function submit() {
       <div class="mb-10px mt-2px border-t border-line pt-14px">
         <h4 class="m-0 text-13px font-600 text-ink">显示设置</h4>
       </div>
-      <div class="grid gap-x-14px sm:grid-cols-2">
-        <NFormItem v-if="form.menu_type !== 'F'" class="sm:col-span-2" label="菜单图标" path="icon">
+      <div class="grid grid-cols-2 gap-x-14px">
+        <NFormItem v-if="form.menu_type !== 'F'" class="col-span-2" label="菜单图标" path="icon">
           <MenuIconSelect v-model="form.icon" />
         </NFormItem>
         <NFormItem v-if="form.menu_type !== 'F'" label="显示状态">

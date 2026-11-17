@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from 'vue';
-import { useAppStore } from '@/store/modules/app';
 import ProjectCompactCell from './project-compact-cell.vue';
 
 defineOptions({
@@ -27,7 +26,6 @@ const emit = defineEmits<{
 }>();
 
 const projectMap = computed(() => new Map(props.projects.map(project => [project.id, project])));
-const appStore = useAppStore();
 const page = ref(1);
 const pageSize = ref(10);
 const rows = computed<ProjectTableRow[]>(() =>
@@ -48,7 +46,7 @@ const pagination = computed(() => ({
   page: page.value,
   pageSize: pageSize.value,
   itemCount: rows.value.length,
-  pageSlot: appStore.isMobile ? 3 : 5,
+  pageSlot: 5,
   showSizePicker: true,
   pageSizes: [10, 15, 20],
   onUpdatePage: (value: number) => {
@@ -160,7 +158,7 @@ watch(
 <template>
   <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden shadow-sm">
     <div
-      class="mx-4 mt-3 flex min-h-240px min-w-0 flex-1 flex-col overflow-hidden border border-line rd-8px max-sm:mx-3 max-sm:mt-2.5"
+      class="mx-4 mt-3 flex min-h-240px min-w-0 flex-1 flex-col overflow-hidden border border-line rd-8px"
     >
       <NDataTable
         flex-height
@@ -179,7 +177,7 @@ watch(
 
     <footer
       v-if="rows.length"
-      class="flex shrink-0 flex-wrap items-center gap-2.5 px-4 pb-3.5 pt-2.5 text-muted max-sm:px-3 max-sm:pb-3"
+      class="flex shrink-0 flex-wrap items-center gap-2.5 px-4 pb-3.5 pt-2.5 text-muted"
     >
       <span class="text-12px">共 {{ rows.length }} 个项目</span>
       <NPagination v-bind="pagination" class="ml-auto" />

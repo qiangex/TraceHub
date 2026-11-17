@@ -34,9 +34,9 @@ MAX_ENTRIES = 200
 # 常见模型服务按分钟限流，单次导入控制在 5 个请求内，避免后半篇被 429 丢弃。
 MAX_CHUNKS_PER_DOCUMENT = 5
 # 只给文档解析加安全间隔，不拖慢问答、周报等其他 AI 功能。
-DOCUMENT_REQUEST_INTERVAL_SECONDS = 13.0
-DOCUMENT_SINGLE_MAX_OUTPUT_TOKENS = 8192
-DOCUMENT_CHUNK_MAX_OUTPUT_TOKENS = 4096
+DOC_REQUEST_INTERVAL_SEC = 13.0
+DOC_SINGLE_MAX_TOKENS = 8192
+DOC_CHUNK_MAX_TOKENS = 4096
 
 SYSTEM_PROMPT = """你在把「需求 / 整改问题」类文档拆成台账条目，供人工确认后入库。
 
@@ -163,7 +163,7 @@ def _expected_output_entries(expected_entries: int, text: str) -> int:
 def _output_token_budget(expected_entries: int, text: str, *, single: bool) -> int:
     """按预计条目数预留 JSON 输出空间，避免大上下文模型仍因输出上限截断。"""
     estimate = 768 + _expected_output_entries(expected_entries, text) * 220
-    ceiling = DOCUMENT_SINGLE_MAX_OUTPUT_TOKENS if single else DOCUMENT_CHUNK_MAX_OUTPUT_TOKENS
+    ceiling = DOC_SINGLE_MAX_TOKENS if single else DOC_CHUNK_MAX_TOKENS
     return max(2048, min(ceiling, estimate))
 
 
@@ -271,7 +271,7 @@ def structure_text(
             scene="document.structure",
             user_id=user_id,
             max_tokens=_output_token_budget(expected_entries, text, single=True),
-            min_interval_seconds=DOCUMENT_REQUEST_INTERVAL_SECONDS,
+            min_interval_seconds=DOC_REQUEST_INTERVAL_SEC,
             rate_limit_retries=1,
         )
         entries = _entry_dicts(parsed)
@@ -308,7 +308,7 @@ def structure_text(
                 scene="document.structure",
                 user_id=user_id,
                 max_tokens=chunk_entry_budget,
-                min_interval_seconds=DOCUMENT_REQUEST_INTERVAL_SECONDS,
+                min_interval_seconds=DOC_REQUEST_INTERVAL_SEC,
                 rate_limit_retries=1,
             )
             chunk_entries = _entry_dicts(parsed)

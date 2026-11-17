@@ -167,8 +167,8 @@ async function submit() {
     style="width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px)"
   >
     <NForm ref="formRef" :model="form" :rules="rules" label-placement="top">
-      <div class="grid gap-x-14px sm:grid-cols-2">
-        <NFormItem class="sm:col-span-2" label="上级部门" path="parent_id">
+      <div class="grid grid-cols-2 gap-x-14px">
+        <NFormItem class="col-span-2" label="上级部门" path="parent_id">
           <NTreeSelect
             v-model:value="form.parent_id"
             :options="deptSelectOptions"
@@ -203,7 +203,7 @@ async function submit() {
             <NRadioButton value="1">停用</NRadioButton>
           </NRadioGroup>
         </NFormItem>
-        <NFormItem class="sm:col-span-2" label="联系电话" path="phone_number">
+        <NFormItem class="col-span-2" label="联系电话" path="phone_number">
           <NInput
             v-model:value="form.phone_number"
             maxlength="32"

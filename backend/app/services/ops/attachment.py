@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.data_scope import DataScope, apply_ops_scope
-from app.core.storage import Storage, get_storage, ops_attachment_key
+from app.core.storage import FilePayload, Storage, content_disposition, get_storage, ops_attachment_key
 from app.db.base import utcnow
 from app.models import OpsAttachment, OpsUnit, User
 from app.services.ops.change_log import add_action_log
@@ -215,6 +215,45 @@ def get_attachment(
     if attachment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="附件不存在")
     return attachment
+
+
+def build_preview_file(attachment: OpsAttachment) -> FilePayload:
+    """构造可安全内嵌预览的附件内容与响应头。"""
+    content_type = (attachment.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type not in OPS_PREVIEW_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="该文件类型不支持在线预览，请下载查看",
+        )
+    storage = get_storage()
+    if not storage.exists(attachment.storage_key):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
+    return FilePayload(
+        chunks=storage.iter_bytes(attachment.storage_key),
+        media_type=content_type,
+        headers={
+            "Content-Disposition": content_disposition(attachment.filename, inline=True),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+        },
+    )
+
+
+def build_download_file(attachment: OpsAttachment) -> FilePayload:
+    """构造附件下载内容与响应头。"""
+    storage = get_storage()
+    if not storage.exists(attachment.storage_key):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
+    return FilePayload(
+        chunks=storage.iter_bytes(attachment.storage_key),
+        media_type=attachment.content_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": content_disposition(attachment.filename),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 def delete_attachment(

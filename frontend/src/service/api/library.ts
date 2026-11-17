@@ -44,7 +44,7 @@ export function fetchLibraryUploads(batchId: string) {
   return request<Api.Library.UploadDraft[]>({
     url: '/library/uploads',
     method: 'get',
-    params: { batch_id: batchId }
+    params: toQueryParams({ batch_id: batchId })
   });
 }
 
@@ -53,7 +53,7 @@ export function fetchPendingLibraryUploads() {
   return request<Api.Library.UploadDraft[]>({
     url: '/library/uploads',
     method: 'get',
-    params: { pending_only: true }
+    params: toQueryParams({ pending_only: true })
   });
 }
 

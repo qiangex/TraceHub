@@ -341,7 +341,7 @@ onMounted(() => {
     @close="close"
   >
     <div class="flex flex-col gap-10px">
-      <section v-if="!isVersionUpload" class="grid gap-8px sm:grid-cols-2">
+      <section v-if="!isVersionUpload" class="grid grid-cols-2 gap-8px">
         <NFormItem label="所属项目" :show-feedback="false">
           <NSelect
             v-model:value="projectId"
@@ -463,7 +463,7 @@ onMounted(() => {
               v-if="row.status === 'needs_confirmation' || row.status === 'duplicate'"
               class="mt-7px flex flex-wrap items-center gap-8px pl-36px"
             >
-              <NInput v-model:value="row.title" size="tiny" class="w-220px max-sm:w-full" placeholder="资料标题" />
+              <NInput v-model:value="row.title" size="tiny" class="w-220px" placeholder="资料标题" />
               <NButton
                 v-if="row.status === 'needs_confirmation'"
                 size="tiny"

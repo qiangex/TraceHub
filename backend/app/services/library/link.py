@@ -120,6 +120,15 @@ def list_document_links(
     )
 
 
+def get_link(db: Session, link_id: int, data_scope: DataScope | None) -> LibraryItemLink:
+    """读取资料关联并校验所属资料的数据范围。"""
+    link = db.get(LibraryItemLink, link_id)
+    if link is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料关联不存在")
+    get_document(db, link.document_id, data_scope)
+    return link
+
+
 def delete_link(db: Session, link: LibraryItemLink, actor: User) -> None:
     """解除资料关联。"""
     item = db.get(Item, link.item_id)

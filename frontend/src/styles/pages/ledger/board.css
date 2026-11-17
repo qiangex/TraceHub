@@ -4,11 +4,17 @@
   --board-lane-bg: color-mix(in srgb, var(--th-sunken) 76%, var(--th-panel));
   --board-lane-shadow: 0 1px 2px rgb(15 27 45 / 0.025), 0 18px 40px -36px rgb(15 27 45 / 0.52);
   --board-archive-shadow: 0 1px 2px rgb(15 27 45 / 0.025), 0 16px 34px -34px rgb(15 27 45 / 0.48);
+  --board-archive-panel-shadow: 0 2px 8px rgb(15 27 45 / 0.06), 0 24px 64px -28px rgb(15 27 45 / 0.42);
+  --board-card-shadow:
+    0 1px 2px color-mix(in srgb, var(--th-ink) 4%, transparent),
+    0 10px 22px -26px color-mix(in srgb, var(--th-ink) 38%, transparent);
+  --board-card-hover-shadow: 0 14px 28px -22px color-mix(in srgb, var(--th-ink) 50%, transparent);
 }
 
 .dark .th-board-page {
   --board-lane-shadow: 0 1px 2px rgb(0 0 0 / 0.32), 0 18px 40px -36px rgb(0 0 0 / 0.8);
   --board-archive-shadow: 0 1px 2px rgb(0 0 0 / 0.32), 0 16px 34px -34px rgb(0 0 0 / 0.8);
+  --board-archive-panel-shadow: 0 2px 8px rgb(0 0 0 / 0.32), 0 24px 64px -28px rgb(0 0 0 / 0.92);
 }
 
 .th-board-page__stat {
@@ -469,16 +475,8 @@
   border-bottom: 0;
   border-radius: 14px 14px 0 0;
   background: var(--th-panel);
-  box-shadow:
-    0 2px 8px rgb(15 27 45 / 0.06),
-    0 24px 64px -28px rgb(15 27 45 / 0.42);
+  box-shadow: var(--board-archive-panel-shadow);
   animation: board-archive-in 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-.dark .th-board-archive__panel {
-  box-shadow:
-    0 2px 8px rgb(0 0 0 / 0.32),
-    0 24px 64px -28px rgb(0 0 0 / 0.92);
 }
 
 .th-board-archive__groups {
@@ -619,9 +617,7 @@
   padding: 12px 13px;
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--card-type) 3%, transparent), transparent 42%), var(--th-panel);
-  box-shadow:
-    0 1px 2px rgb(15 27 45 / 0.04),
-    0 10px 22px -26px rgb(15 27 45 / 0.38);
+  box-shadow: var(--board-card-shadow);
   cursor: grab;
   user-select: none;
   transition:
@@ -634,7 +630,7 @@
 .board-card:hover {
   transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--card-type) 30%, var(--th-line));
-  box-shadow: 0 14px 28px -22px rgb(15 27 45 / 0.5);
+  box-shadow: var(--board-card-hover-shadow);
 }
 
 .board-card:active {

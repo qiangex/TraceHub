@@ -207,14 +207,3 @@
 .call-log-detail__notice {
   margin-top: 18px;
 }
-
-@media (max-width: 640px) {
-  .call-log-detail {
-    padding: 14px 14px 22px;
-  }
-
-  .call-log-detail__facts,
-  .call-log-detail__model-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
