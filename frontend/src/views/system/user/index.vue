@@ -83,7 +83,7 @@ const selectedDeptIds = computed(() =>
   deptFilter.value == null ? null : collectDeptSubtreeIds(deptOptions.value, deptFilter.value)
 );
 
-const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, getData } = useNaivePaginatedTable<
   UserPage,
   Api.User.Detail
 >({
@@ -391,11 +391,11 @@ onBeforeUnmount(stopSidebarResize);
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      <aside class="flex shrink-0 flex-col max-sm:hidden" :style="{ width: `${sidebarWidth}px` }">
-        <div class="flex shrink-0 items-center border-b border-line px-12px py-10px lg:h-42px lg:py-0">
+      <aside class="flex shrink-0 flex-col" :style="{ width: `${sidebarWidth}px` }">
+        <div class="flex h-42px shrink-0 items-center border-b border-line px-12px py-0">
           <span class="text-14px font-medium">部门结构</span>
         </div>
-        <div class="flex shrink-0 items-center border-b border-line px-12px py-8px lg:h-52px lg:py-0">
+        <div class="flex h-52px shrink-0 items-center border-b border-line px-12px py-0">
           <NInput v-model:value="deptKeyword" size="small" clearable placeholder="搜索部门">
             <template #prefix><SvgIcon icon="mdi:magnify" /></template>
           </NInput>
@@ -415,7 +415,7 @@ onBeforeUnmount(stopSidebarResize);
       </aside>
 
       <div
-        class="group relative w-8px shrink-0 touch-none cursor-col-resize outline-none max-sm:hidden"
+        class="group relative w-8px shrink-0 touch-none cursor-col-resize outline-none"
         role="separator"
         aria-label="调整部门结构宽度"
         aria-orientation="vertical"
@@ -435,28 +435,28 @@ onBeforeUnmount(stopSidebarResize);
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div class="flex shrink-0 items-center border-b border-line px-16px py-12px max-sm:px-12px">
+          <div class="flex shrink-0 items-center border-b border-line px-16px py-12px">
             <div class="w-full flex flex-wrap items-center gap-x-16px gap-y-10px">
-              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+              <div class="flex min-w-0 items-center gap-8px">
                 <NInput
                   v-model:value="keyword"
-                  class="w-260px max-sm:min-w-0 max-sm:flex-1"
+                  class="w-260px"
                   size="small"
                   clearable
                   placeholder="账号 / 姓名 / 手机号"
                   aria-label="用户信息"
                 />
               </div>
-              <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+              <div class="flex min-w-0 items-center gap-8px">
                 <NSelect
                   v-model:value="statusFilter"
-                  class="w-140px max-sm:min-w-0 max-sm:flex-1"
+                  class="w-140px"
                   size="small"
                   :options="statusOptions"
                   aria-label="状态"
                 />
               </div>
-              <NButton class="max-sm:w-full" size="small" secondary :disabled="!canReset" @click="handleReset">
+              <NButton size="small" secondary :disabled="!canReset" @click="handleReset">
                 <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
                 重置筛选
               </NButton>
@@ -480,7 +480,7 @@ onBeforeUnmount(stopSidebarResize);
             </div>
           </div>
 
-          <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
+          <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px">
             <div class="min-h-240px flex-1 overflow-hidden rd-10px border border-line">
               <NDataTable
                 v-model:checked-row-keys="checkedRowKeys"
@@ -514,7 +514,7 @@ onBeforeUnmount(stopSidebarResize);
             </div>
 
             <footer class="mt-12px flex flex-wrap items-center gap-10px">
-              <NPagination v-if="pagination.itemCount" v-bind="mobilePagination" class="ml-auto" />
+              <NPagination v-if="pagination.itemCount" v-bind="pagination" class="ml-auto" />
             </footer>
           </div>
         </div>

@@ -153,7 +153,7 @@ def _request_with_forwarded_for(peer: str, forwarded_for: str | None) -> Request
     )
 
 
-def test_client_ip_only_trusts_forwarded_headers_from_configured_proxies(monkeypatch):
+def test_client_ip_trusts_configured_proxies(monkeypatch):
     """验证只信任配置代理传来的转发头。"""
     monkeypatch.setattr(settings, "trusted_proxy_ips", ["10.0.0.0/8"])
 

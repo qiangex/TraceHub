@@ -605,16 +605,6 @@
   font-size: 10.5px;
 }
 
-@media (max-width: 980px) {
-  .worklog-summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .worklog-summary__breakdown {
-    min-height: 148px;
-  }
-}
-
 @media (max-height: 820px) {
   .worklog-summary {
     margin-bottom: 10px;
@@ -644,35 +634,6 @@
 
   .worklog-stats {
     margin-top: 8px;
-  }
-}
-
-@media (max-width: 640px) {
-  .worklog-summary {
-    gap: 10px;
-    margin-bottom: 10px;
-  }
-
-  .worklog-summary__main {
-    padding: 14px 15px;
-  }
-
-  .worklog-summary__breakdown {
-    padding: 13px 15px;
-  }
-
-  .worklog-summary__headline {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .worklog-summary__scope {
-    margin-bottom: 0;
-  }
-
-  .worklog-summary__eyebrow > span:not(.worklog-period-chip) {
-    max-width: 110px;
   }
 }
 
@@ -761,19 +722,4 @@
 
 .worklog-reset svg {
   font-size: 13px;
-}
-
-@media (max-width: 760px) {
-  .worklog-filters {
-    padding: 11px 12px;
-  }
-
-  .worklog-filter-field {
-    width: calc(50% - 4px) !important;
-    min-width: 0;
-  }
-
-  .worklog-filter-field--range {
-    width: 100% !important;
-  }
 }

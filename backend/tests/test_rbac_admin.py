@@ -436,7 +436,7 @@ def test_directory_grant_does_not_grant_child_page_or_api(client, auth_headers, 
     assert client.get("/api/v1/system/depts/tree", headers=headers).status_code == 403
 
 
-def test_disabled_menu_parent_revokes_page_and_button_permissions(client, auth_headers, db_session):
+def test_disabled_menu_parent_revokes_children(client, auth_headers, db_session):
     """验证停用父菜单会撤销页面和按钮权限。"""
     system_directory = db_session.execute(
         select(Menu).where(Menu.path == "/system", Menu.menu_type == "M")
@@ -518,7 +518,7 @@ def test_unassigned_menu_parent_revokes_child_permission(client, auth_headers, d
     ).status_code == 403
 
 
-def test_read_only_record_menus_cannot_write_worklogs_or_attachments(
+def test_read_only_menus_block_record_writes(
     client,
     auth_headers,
     db_session,
@@ -575,7 +575,7 @@ def test_page_menu_without_button_permission_cannot_write(
     assert allowed.status_code == 201, allowed.text
 
 
-def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
+def test_non_admin_cannot_manage_admin_account(
     client,
     auth_headers,
     db_session,
@@ -642,7 +642,7 @@ def test_non_admin_cannot_manage_admin_role_or_reset_admin_password(
     assert own_roles.json()["detail"] == "不能修改自己的角色"
 
 
-def test_operator_cannot_manage_users_or_roles_above_own_privileges(
+def test_operator_cannot_manage_higher_privileges(
     client,
     auth_headers,
     db_session,
@@ -927,7 +927,7 @@ def test_menu_page_must_use_registered_static_route(client, auth_headers):
     assert response.json()["detail"] == "页面菜单必须关联已注册页面"
 
 
-def test_page_menu_route_fields_come_from_registered_static_route(db_session):
+def test_page_route_fields_come_from_static_route(db_session):
     """验证页面菜单的路由字段来自已注册静态路由。"""
     menu = menu_service.create_menu(
         db_session,
@@ -1104,7 +1104,7 @@ def test_removing_assigned_roles_revokes_permissions(client, auth_headers, db_se
     assert client.get("/api/v1/system/roles", headers=headers).status_code == 403
 
 
-def test_disabling_role_revokes_permissions_until_it_is_enabled_again(
+def test_role_disable_revokes_permissions(
     client,
     auth_headers,
     db_session,
@@ -1346,7 +1346,7 @@ def test_admin_role_menu_options_include_full_tree(client, auth_headers, db_sess
     assert _menu_option_ids(response.json()) == expected_ids
 
 
-def test_limited_assigner_cannot_edit_higher_role_menu_permissions(
+def test_limited_assigner_cannot_edit_higher_role(
     client,
     auth_headers,
     db_session,
@@ -1405,7 +1405,7 @@ def test_limited_assigner_cannot_edit_higher_role_menu_permissions(
     assert item_add_button.id in unchanged.json()["menu_ids"]
 
 
-def test_user_editor_cannot_assign_roles_without_member_permission(
+def test_user_editor_cannot_assign_roles(
     client,
     auth_headers,
     db_session,
@@ -1466,7 +1466,7 @@ def test_user_editor_cannot_assign_roles_without_member_permission(
     assert cleared.json()["detail"] == "没有分配角色的权限"
 
 
-def test_role_member_can_assign_roles_without_user_edit_permission(
+def test_role_member_can_assign_roles(
     client,
     auth_headers,
     db_session,

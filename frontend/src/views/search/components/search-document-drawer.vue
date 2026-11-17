@@ -88,7 +88,12 @@ watch([visible, documentId, versionId], load);
 
 <template>
   <NDrawer v-model:show="visible" placement="right" width="min(960px, 100vw)">
-    <NDrawerContent :native-scrollbar="false" :body-content-style="{ padding: 0 }" closable>
+    <NDrawerContent
+      class="search-document-drawer-theme"
+      :native-scrollbar="false"
+      :body-content-style="{ padding: 0 }"
+      closable
+    >
       <template #header>
         <div class="search-document-drawer__title">
           <span class="search-document-drawer__title-text">资料命中</span>

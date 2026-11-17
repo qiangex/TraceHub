@@ -194,6 +194,12 @@ def delete_user(db: Session, user: User, actor: User) -> None:
     db.commit()
 
 
+def logout(db: Session, user: User) -> None:
+    """递增令牌版本，使当前账号已签发的全部令牌立即失效。"""
+    user.token_version += 1
+    db.commit()
+
+
 def _ensure_can_deactivate(db: Session, user: User, actor: User) -> None:
     """禁止当前账号停用自己，避免一次操作立即丢失登录态。"""
     if actor.id == user.id:

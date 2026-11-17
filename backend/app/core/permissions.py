@@ -234,7 +234,7 @@ def ensure_can_assign_role(db: Session, actor: User, role: Role) -> None:
     )
 
 
-def ensure_can_manage_role_permissions(db: Session, actor: User, role: Role) -> None:
+def ensure_role_permission_scope(db: Session, actor: User, role: Role) -> None:
     """校验操作者能支配角色现有的菜单权限，避免编辑时静默缩小或扩大授权。"""
     if is_protected_admin_user(actor):
         return

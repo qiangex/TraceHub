@@ -129,7 +129,7 @@ def test_local_provider_requires_allowlisted_host(client, auth_headers):
     assert response.json()["detail"] == "本地模型地址不在允许的主机白名单内"
 
 
-def test_model_requests_use_the_pinned_ip_with_original_host_and_sni(monkeypatch):
+def test_model_request_keeps_host_and_sni(monkeypatch):
     """验证模型请求使用固定 IP，同时保留原始 Host 和 SNI。"""
     calls = []
 

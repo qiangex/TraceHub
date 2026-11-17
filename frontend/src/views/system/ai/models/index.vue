@@ -8,7 +8,6 @@ import {
   PERM_AI_PROVIDER_REMOVE,
   PERM_AI_PROVIDER_TEST
 } from '@/constants/permissions';
-import { useAppStore } from '@/store/modules/app';
 import { useAuth } from '@/hooks/business/use-auth';
 import { useNaiveTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/common/svg-icon.vue';
@@ -22,7 +21,6 @@ import { createProviderColumns } from './modules/provider-columns';
  * 全局只维护一个默认和一个备用模型；业务调用由后端按"默认 → 备用"降级。
  */
 const { hasAuth } = useAuth();
-const appStore = useAppStore();
 const refreshing = ref(false);
 const formVisible = ref(false);
 const settingsVisible = ref(false);
@@ -44,7 +42,7 @@ const { columns, data, loading, getData } = useNaiveTable<
       rowNumberOf: index => index + 1,
       canEdit: canEdit.value,
       canRemove: canRemove.value,
-      fixedActions: !appStore.isMobile,
+      fixedActions: true,
       onEdit: openEdit,
       onRemove: remove
     })
@@ -106,8 +104,8 @@ onMounted(refresh);
 <template>
   <div class="flex min-w-0 flex-1 flex-col">
     <section class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="grid shrink-0 grid-cols-2 gap-px border-b border-line bg-line lg:grid-cols-4">
-        <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+      <div class="grid shrink-0 grid-cols-4 gap-px border-b border-line bg-line">
+        <div class="flex items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-primary-soft text-18px text-primary">
             <SvgIcon icon="mdi:head-cog-outline" />
           </span>
@@ -116,7 +114,7 @@ onMounted(refresh);
             <span class="block text-11px text-muted">配置总数</span>
           </div>
         </div>
-        <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+        <div class="flex items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-ok-soft text-18px text-ok">
             <SvgIcon icon="mdi:check-decagram-outline" />
           </span>
@@ -125,7 +123,7 @@ onMounted(refresh);
             <span class="block text-11px text-muted">启用中</span>
           </div>
         </div>
-        <div class="flex min-w-0 items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+        <div class="flex min-w-0 items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-primary-soft text-18px text-primary">
             <SvgIcon icon="mdi:star-outline" />
           </span>
@@ -134,7 +132,7 @@ onMounted(refresh);
             <span class="block truncate text-11px text-muted">{{ defaultHint }}</span>
           </div>
         </div>
-        <div class="flex min-w-0 items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+        <div class="flex min-w-0 items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-warn-soft text-18px text-warn">
             <SvgIcon icon="mdi:shield-sync-outline" />
           </span>
@@ -147,7 +145,7 @@ onMounted(refresh);
 
       <div class="flex shrink-0 flex-wrap items-center gap-x-10px gap-y-8px border-b border-line px-16px py-12px">
         <span class="text-12px text-muted">共 {{ data.length }} 个模型服务</span>
-        <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
+        <div class="ml-auto flex flex-wrap items-center gap-8px">
           <NButton v-if="canEdit" size="small" @click="settingsVisible = true">
             <template #icon><SvgIcon icon="mdi:tune-variant" /></template>
             调用设置
@@ -159,7 +157,7 @@ onMounted(refresh);
         </div>
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
+      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px">
         <div class="min-h-240px flex-1 overflow-hidden rd-10px border border-line">
           <NDataTable
             size="small"

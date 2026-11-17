@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.storage import attachment_key, attachment_prefix, get_storage
+from app.core.storage import FilePayload, attachment_key, attachment_prefix, content_disposition, get_storage
 from app.models import Attachment, Item, User
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,34 @@ def create_attachment_from_upload(
         raise
     db.refresh(attachment)
     return attachment
+
+
+def get_attachment(db: Session, attachment_id: int) -> Attachment:
+    """按 ID 读取附件。"""
+    attachment = db.get(Attachment, attachment_id)
+    if attachment is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="附件不存在")
+    return attachment
+
+
+def build_download_file(attachment: Attachment) -> FilePayload:
+    """构造附件下载内容与响应头。"""
+    storage = get_storage()
+    if not storage.exists(attachment.storage_key):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
+    return FilePayload(
+        chunks=storage.iter_bytes(attachment.storage_key),
+        media_type=attachment.content_type or "application/octet-stream",
+        headers={"Content-Disposition": content_disposition(attachment.filename)},
+    )
+
+
+def delete_attachment(db: Session, attachment: Attachment) -> None:
+    """删除附件记录并清理文件。"""
+    storage_key = attachment.storage_key
+    db.delete(attachment)
+    db.commit()
+    delete_attachment_file(storage_key)
 
 
 def delete_attachment_file(storage_key: str) -> None:

@@ -47,7 +47,7 @@ class RoleDataScope(StrEnum):
     DEPARTMENT = "3"
     DEPARTMENT_AND_CHILDREN = "4"
     SELF = "5"
-    DEPARTMENT_AND_CHILDREN_OR_SELF = "6"
+    DEPT_AND_CHILDREN_OR_SELF = "6"
 
 
 class UpdateLogKind(StrEnum):

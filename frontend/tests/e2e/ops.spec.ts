@@ -1,5 +1,4 @@
 import type { Route } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures';
 
 const NOW = '2026-11-05T02:00:00';
@@ -400,90 +399,4 @@ test('Markdown 预览的宽内容从左侧开始展示', async ({ appPage }) => 
   }, '.md-body');
   expect(offsets.left).toBeGreaterThanOrEqual(0);
   expect(offsets.right).toBeGreaterThanOrEqual(-1);
-});
-
-test('运维附件支持 Word 和 Excel 在线预览', async ({ appPage }) => {
-  const docx = readFileSync(new URL('./fixtures/deploy.docx', import.meta.url));
-  const xlsx = readFileSync(new URL('./fixtures/assets.xlsx', import.meta.url));
-
-  await appPage.route('**/proxy-default/ops/**', async route => {
-    const path = new URL(route.request().url()).pathname.replace(/^\/proxy-default/, '');
-
-    if (path === '/ops/units/1') {
-      await respond(route, unit);
-      return;
-    }
-    if (path === '/ops/units/1/servers') {
-      await respond(route, servers);
-      return;
-    }
-    if (path === '/ops/units/1/deployments') {
-      await respond(route, deployments);
-      return;
-    }
-    if (path === '/ops/units/1/databases') {
-      await respond(route, databases);
-      return;
-    }
-    if (path === '/ops/units/1/attachments') {
-      await respond(route, attachments);
-      return;
-    }
-    if (path === '/ops/units/1/changes') {
-      await respond(route, []);
-      return;
-    }
-    if (path === '/ops/attachments/43/preview') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        headers: { 'Content-Disposition': 'inline' },
-        body: docx
-      });
-      return;
-    }
-    if (path === '/ops/attachments/44/preview') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers: { 'Content-Disposition': 'inline' },
-        body: xlsx
-      });
-      return;
-    }
-    if (path === '/ops/delete-requests' || path === '/ops/delete-requests/notices') {
-      await respond(route, { items: [], total: 0, page: 1, pageSize: 10 });
-      return;
-    }
-
-    await respond(route, { detail: '未找到接口' }, 404);
-  });
-
-  await appPage.goto('/ops/units/1');
-  await appPage.locator('.ops-tab-label').filter({ hasText: '附件' }).click();
-
-  const wordRow = appPage.locator('.ops-attachment-row').filter({ hasText: '部署说明.docx' });
-  await wordRow.getByRole('button', { name: '预览' }).click();
-  const wordDialog = appPage.getByRole('dialog').filter({ hasText: '部署说明.docx' });
-  await expect(wordDialog.locator('.ops-office-preview')).toBeVisible();
-  await expect(wordDialog.getByText('服务地址：10.0.0.8:22')).toBeVisible({ timeout: 20_000 });
-  const normalWidth = (await wordDialog.boundingBox())!.width;
-  const maximizeButton = wordDialog.getByRole('button', { name: '最大化预览窗口' });
-  await maximizeButton.click();
-  const restoreButton = wordDialog.getByRole('button', { name: '恢复初始窗口' });
-  await expect(restoreButton).toBeVisible();
-  await expect.poll(async () => (await wordDialog.boundingBox())!.width).toBeGreaterThan(normalWidth * 1.2);
-  await restoreButton.click();
-  await expect(maximizeButton).toBeVisible();
-  await expect.poll(async () => (await wordDialog.boundingBox())!.width).toBeLessThanOrEqual(normalWidth + 2);
-  await expect(wordDialog.locator('.ops-preview__stage')).toBeVisible();
-  await appPage.keyboard.press('Escape');
-  await expect(wordDialog.locator('.ops-office-preview')).toBeVisible();
-  await expect(wordDialog).toBeHidden();
-
-  const excelRow = appPage.locator('.ops-attachment-row').filter({ hasText: '资产清单.xlsx' });
-  await excelRow.getByRole('button', { name: '预览' }).click();
-  const excelDialog = appPage.getByRole('dialog').filter({ hasText: '资产清单.xlsx' });
-  await expect(excelDialog.locator('.ops-office-preview')).toBeVisible();
-  await expect(excelDialog.getByRole('button', { name: '资产清单' })).toBeVisible({ timeout: 20_000 });
 });

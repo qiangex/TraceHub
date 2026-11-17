@@ -129,9 +129,7 @@ async function ask(text?: string) {
     await nextTick();
     scheduleSearchStuckUpdate();
 
-    if (window.matchMedia('(max-width: 900px)').matches) {
-      answerPanel.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    answerPanel.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } finally {
     endLoading();
   }
@@ -179,9 +177,7 @@ function backToHome() {
   question.value = '';
 
   nextTick(() => {
-    if (window.matchMedia('(max-width: 900px)').matches) {
-      scrollToSearch();
-    }
+    scrollToSearch();
     questionInput.value?.focus();
   });
 }

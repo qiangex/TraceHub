@@ -38,11 +38,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """应用启动与关闭时的生命周期钩子。"""
     get_storage()
     if settings.environment == "production":
-        _ensure_default_admin_password_changed()
+        _reject_default_admin_password()
     yield
 
 
-def _ensure_default_admin_password_changed() -> None:
+def _reject_default_admin_password() -> None:
     """生产环境拒绝仍使用内置默认密码的管理员账号。"""
     with SessionLocal() as db:
         admin = db.execute(select(User).where(User.username == "admin")).scalar_one_or_none()

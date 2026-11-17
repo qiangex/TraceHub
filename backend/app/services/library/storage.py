@@ -6,15 +6,15 @@ from pathlib import Path, PurePosixPath
 from fastapi import HTTPException, status
 
 from app.core.storage import (
-    derived_key as build_derived_key,
-)
-from app.core.storage import (
+    FilePayload,
+    content_disposition,
     document_derived_key,
     document_original_key,
     document_prefix,
     get_storage,
     staging_original_key,
 )
+from app.core.storage import derived_key as build_derived_key
 from app.models import LibraryDocument, LibraryDraft, LibraryVersion
 
 logger = logging.getLogger(__name__)
@@ -133,6 +133,34 @@ def preview_file_key(version: LibraryVersion) -> str | None:
     if key and get_storage().exists(key):
         return key
     return None
+
+
+def build_preview_file(version: LibraryVersion) -> FilePayload:
+    """构造资料预览文件内容与响应头。"""
+    storage = get_storage()
+    storage_key = preview_file_key(version)
+    if storage_key is None and version.extension == ".pdf":
+        storage_key = version.storage_key if storage.exists(version.storage_key) else None
+    if storage_key is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="预览文件尚未生成")
+    filename = f"{Path(version.original_filename).stem}.pdf"
+    return FilePayload(
+        chunks=storage.iter_bytes(storage_key),
+        media_type="application/pdf",
+        headers={"Content-Disposition": content_disposition(filename, inline=True)},
+    )
+
+
+def build_original_file(version: LibraryVersion) -> FilePayload:
+    """构造资料原文件下载内容与响应头。"""
+    storage = get_storage()
+    if not storage.exists(version.storage_key):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料文件已丢失")
+    return FilePayload(
+        chunks=storage.iter_bytes(version.storage_key),
+        media_type=version.content_type or "application/octet-stream",
+        headers={"Content-Disposition": content_disposition(version.original_filename)},
+    )
 
 
 def _copy_once(source_key: str, target_key: str) -> None:

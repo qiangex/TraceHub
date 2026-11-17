@@ -106,7 +106,7 @@ const viewFilterOptions: Array<{ label: string; value: Api.LibraryImportTask.Vie
   value: item.value
 }));
 
-const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, getData, getDataByPage } = useNaivePaginatedTable<
   ImportListResponse,
   Api.LibraryImportTask.Task
 >({
@@ -390,7 +390,7 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-12px">
-    <section class="grid grid-cols-2 gap-8px xl:grid-cols-5" aria-label="导入任务统计">
+    <section class="grid grid-cols-5 gap-8px" aria-label="导入任务统计">
       <div v-for="item in viewOptions" :key="item.value" class="card-pad flex items-center gap-10px">
         <span
           class="grid h-32px w-32px shrink-0 place-items-center rd-9px"
@@ -518,7 +518,7 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
           </div>
 
           <div v-if="pagination.itemCount" class="mt-12px flex shrink-0 justify-end">
-            <NPagination v-bind="mobilePagination" />
+            <NPagination v-bind="pagination" />
           </div>
         </template>
       </div>

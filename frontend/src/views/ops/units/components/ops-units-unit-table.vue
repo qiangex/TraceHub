@@ -3,7 +3,6 @@ import { computed, h, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { FlatResponseData } from '@sa/axios';
 import { NPagination, NTag } from 'naive-ui';
-import type { PaginationProps } from 'naive-ui';
 import { deleteOpsUnit, fetchOpsUnits, lockOpsUnit, purgeOpsUnits, restoreOpsUnit, unlockOpsUnit } from '@/service/api';
 import { useAuth } from '@/hooks/business/use-auth';
 import { useAuthStore } from '@/store/modules/auth';
@@ -67,7 +66,6 @@ const canApproveDelete = computed(
 );
 const density = ref<'small' | 'medium' | 'large'>('small');
 const checkedRowKeys = ref<Array<string | number>>([]);
-let tablePagination: PaginationProps = { page: 1, pageSize: 10 };
 
 function sortOrderOf(field: string): 'ascend' | 'descend' | false {
   const current = props.filters.sort ?? '-updated_at';
@@ -87,19 +85,18 @@ const {
   data,
   loading,
   pagination,
-  mobilePagination,
   getData,
   getDataByPage,
   reloadColumns
 } =
   useNaivePaginatedTable<UnitListResponse, Api.Ops.UnitBrief>({
-  api: (): Promise<UnitListResponse> =>
+  api: ({ page, pageSize }): Promise<UnitListResponse> =>
     fetchOpsUnits({
       ...props.filters,
       deleted: props.view === 'trash' || undefined,
       pending_delete: undefined,
-      page: tablePagination.page,
-      pageSize: tablePagination.pageSize
+      page,
+      pageSize
     }),
   transform: pageResultTransform,
   immediate: false,
@@ -223,7 +220,6 @@ const {
   paginationProps: { pageSizes: [10, 20, 50, 100] },
   showTotal: false
 });
-tablePagination = pagination;
 
 const selectedUnits = computed(() =>
   data.value.filter(unit => checkedRowKeys.value.includes(unit.id))
@@ -268,8 +264,8 @@ watch(
   total => emit('totalChange', total ?? 0)
 );
 
-function rowNumberOf(rowIndex: number) {
-  const { page = 1, pageSize = 10 } = tablePagination;
+function rowNumberOf(rowIndex: number): number {
+  const { page = 1, pageSize = 10 } = pagination;
   return (page - 1) * pageSize + rowIndex + 1;
 }
 
@@ -557,7 +553,7 @@ onMounted(getData);
     </div>
 
     <footer v-if="pagination.itemCount" class="mt-12px flex shrink-0 justify-end">
-      <NPagination v-bind="mobilePagination" />
+      <NPagination v-bind="pagination" />
     </footer>
   </div>
 </template>

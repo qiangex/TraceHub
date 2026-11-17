@@ -12,7 +12,7 @@ SCOPE_CUSTOM = "2"
 SCOPE_DEPT = "3"
 SCOPE_DEPT_AND_CHILDREN = "4"
 SCOPE_SELF = "5"
-SCOPE_DEPT_AND_CHILDREN_OR_SELF = "6"
+SCOPE_DEPT_CHILDREN_OR_SELF = "6"
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ def resolve_data_scope(db: Session, user: User) -> DataScope:
             dept_ids.update(own_dept_ids)
         elif role.data_scope == SCOPE_DEPT_AND_CHILDREN:
             dept_ids.update(descendants(own_dept_ids))
-        elif role.data_scope == SCOPE_DEPT_AND_CHILDREN_OR_SELF:
+        elif role.data_scope == SCOPE_DEPT_CHILDREN_OR_SELF:
             dept_ids.update(descendants(own_dept_ids))
             include_self = True
         elif role.data_scope == SCOPE_CUSTOM:

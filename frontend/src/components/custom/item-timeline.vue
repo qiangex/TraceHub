@@ -9,11 +9,11 @@ defineOptions({
 defineProps<{ logs: Api.Item.Log[] }>();
 
 /** 时间线圆点按事件类型着色，一眼能分清"人说的"和"系统干的"。 */
-const KIND_COLOR: Record<string, string> = {
-  comment: '#2563eb',
-  status_change: '#0891b2',
-  field_change: '#b45309',
-  system: '#94a3b8'
+const KIND_CLASS: Record<string, string> = {
+  comment: 'bg-primary',
+  status_change: 'bg-info',
+  field_change: 'bg-warn',
+  system: 'bg-muted'
 };
 
 /** 字段变更的旧值/新值单独渲染，长内容换行而不是把时间线撑宽。 */
@@ -35,7 +35,7 @@ function fieldChanges(log: Api.Item.Log) {
       <span v-if="index !== logs.length - 1" class="absolute left-4px top-14px bottom-0 w-1px bg-line" />
       <span
         class="relative z-10 mt-6px size-10px shrink-0 rd-full ring-2 ring-panel"
-        :style="{ background: KIND_COLOR[log.kind] ?? '#b8bcb9' }"
+        :class="KIND_CLASS[log.kind] ?? 'bg-muted'"
       />
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-baseline gap-8px text-11px">

@@ -8,6 +8,28 @@
   --login-brand-ink: #f8fbff;
   --login-brand-muted: rgb(219 234 254 / 0.68);
   --login-accent: rgb(var(--primary-color));
+  --login-page-start: #071426;
+  --login-page-mid: #0a1e39;
+  --login-page-end: #0b2f5e;
+  --login-glow-primary: rgb(37 99 235 / 0.35);
+  --login-glow-secondary: rgb(14 165 233 / 0.13);
+  --login-brand-solid: #0a1e39;
+  --login-brand-accent: #2563eb;
+  --login-brand-soft: #dbeafe;
+  --login-brand-bright: #93c5fd;
+  --login-brand-light: #7dd3fc;
+  --login-brand-white: #ffffff;
+  --login-trace-strong: #60a5fa;
+  --login-trace-soft: #bfdbfe;
+  --login-trace-faint: #e0f2fe;
+  --login-shell-shadow-color: rgb(15 27 45 / 0.42);
+  --login-shell-highlight: rgb(255 255 255 / 0.82);
+  --login-topbar-bg: rgb(255 255 255 / 0.055);
+  --login-topbar-border: rgb(255 255 255 / 0.13);
+  --login-topbar-hover: rgb(255 255 255 / 0.08);
+  --login-topbar-pressed: rgb(255 255 255 / 0.12);
+  --login-topbar-ink: rgb(255 255 255 / 0.76);
+  --login-submit-highlight: rgb(255 255 255 / 0.18);
 
   position: relative;
   isolation: isolate;
@@ -18,19 +40,21 @@
   overflow: hidden;
   color: var(--login-brand-ink);
   background:
-    radial-gradient(900px 680px at 82% 6%, rgb(37 99 235 / 0.35), transparent 64%),
-    radial-gradient(700px 580px at -4% 100%, rgb(14 165 233 / 0.13), transparent 68%),
-    linear-gradient(142deg, #071426 0%, #0a1e39 46%, #0b2f5e 100%);
+    radial-gradient(900px 680px at 82% 6%, var(--login-glow-primary), transparent 64%),
+    radial-gradient(700px 580px at -4% 100%, var(--login-glow-secondary), transparent 68%),
+    linear-gradient(142deg, var(--login-page-start) 0%, var(--login-page-mid) 46%, var(--login-page-end) 100%);
 }
 
 .dark .login-page {
   --login-brand-ink: #f4f8ff;
   --login-brand-muted: rgb(203 213 225 / 0.62);
-
-  background:
-    radial-gradient(900px 680px at 82% 6%, rgb(37 99 235 / 0.24), transparent 64%),
-    radial-gradient(700px 580px at -4% 100%, rgb(14 165 233 / 0.09), transparent 68%),
-    linear-gradient(142deg, #070d16 0%, #0a1627 48%, #0b2549 100%);
+  --login-page-start: #070d16;
+  --login-page-mid: #0a1627;
+  --login-page-end: #0b2549;
+  --login-glow-primary: rgb(37 99 235 / 0.24);
+  --login-glow-secondary: rgb(14 165 233 / 0.09);
+  --login-shell-shadow-color: rgb(0 0 0 / 0.9);
+  --login-shell-highlight: rgb(255 255 255 / 0.04);
 }
 
 .login-page__backdrop {
@@ -201,7 +225,7 @@
 .login-brand-story__eyebrow span {
   width: 22px;
   height: 1px;
-  background: linear-gradient(90deg, #93c5fd, transparent);
+  background: linear-gradient(90deg, var(--login-brand-bright), transparent);
 }
 
 .login-brand-story h1 {
@@ -221,7 +245,12 @@
 .login-brand-story h1 strong {
   color: transparent;
   font-weight: 680;
-  background: linear-gradient(90deg, #93c5fd 0%, #dbeafe 48%, #7dd3fc 100%);
+  background: linear-gradient(
+    90deg,
+    var(--login-brand-bright) 0%,
+    var(--login-brand-soft) 48%,
+    var(--login-brand-light) 100%
+  );
   background-clip: text;
   -webkit-background-clip: text;
 }
@@ -283,21 +312,21 @@
   height: 13px;
   border: 1px solid rgb(147 197 253 / 0.6);
   border-radius: 50%;
-  background: #0a1e39;
+  background: var(--login-brand-solid);
   box-shadow: 0 0 0 4px rgb(96 165 250 / 0.08);
   content: '';
 }
 
 .login-trace__step:nth-child(2)::before {
-  background: #2563eb;
+  background: var(--login-brand-accent);
   box-shadow:
     0 0 0 4px rgb(96 165 250 / 0.12),
     0 0 18px rgb(96 165 250 / 0.32);
 }
 
 .login-trace__step:nth-child(3)::before {
-  background: #dbeafe;
-  border-color: #dbeafe;
+  background: var(--login-brand-soft);
+  border-color: var(--login-brand-soft);
 }
 
 .login-trace__step strong {
@@ -346,7 +375,7 @@
 }
 
 .login-brand-features svg {
-  color: #93c5fd;
+  color: var(--login-brand-bright);
   font-size: 14px;
 }
 
@@ -412,20 +441,20 @@
   align-items: center;
   gap: 4px;
   padding: 2px;
-  border: 1px solid rgb(255 255 255 / 0.13);
+  border: 1px solid var(--login-topbar-border);
   border-radius: 11px;
-  background: rgb(255 255 255 / 0.055);
+  background: var(--login-topbar-bg);
   backdrop-filter: blur(10px);
 }
 
 .login-form-topbar__actions .n-button {
-  --n-color-hover: rgb(255 255 255 / 0.08);
-  --n-color-pressed: rgb(255 255 255 / 0.12);
-  --n-color-focus: rgb(255 255 255 / 0.08);
-  --n-text-color: rgb(255 255 255 / 0.76);
-  --n-text-color-hover: #ffffff;
-  --n-text-color-pressed: #ffffff;
-  --n-text-color-focus: #ffffff;
+  --n-color-hover: var(--login-topbar-hover);
+  --n-color-pressed: var(--login-topbar-pressed);
+  --n-color-focus: var(--login-topbar-hover);
+  --n-text-color: var(--login-topbar-ink);
+  --n-text-color-hover: var(--login-brand-white);
+  --n-text-color-pressed: var(--login-brand-white);
+  --n-text-color-focus: var(--login-brand-white);
 
   height: 34px;
   border-radius: 8px;
@@ -451,8 +480,8 @@
   border-radius: 20px;
   background: color-mix(in srgb, var(--login-accent) 1.8%, var(--th-panel));
   box-shadow:
-    0 34px 90px -58px color-mix(in srgb, var(--th-ink) 42%, transparent),
-    0 1px 0 rgb(255 255 255 / 0.82) inset;
+    0 34px 90px -58px var(--login-shell-shadow-color),
+    0 1px 0 var(--login-shell-highlight) inset;
   color: var(--th-ink);
   animation: login-form-enter 0.5s 0.08s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
@@ -467,14 +496,6 @@
   background: linear-gradient(90deg, transparent, var(--login-accent), transparent);
   content: '';
   opacity: 0.65;
-}
-
-.dark .login-form-shell {
-  border-color: rgb(255 255 255 / 0.08);
-  background: color-mix(in srgb, var(--login-accent) 2.5%, #1b1c1e);
-  box-shadow:
-    0 34px 90px -50px rgb(0 0 0 / 0.9),
-    0 1px 0 rgb(255 255 255 / 0.04) inset;
 }
 
 .login-form-intro {
@@ -565,18 +586,6 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--login-accent) 14%, transparent);
 }
 
-.dark .login-input.n-input {
-  background: #242529;
-}
-
-.dark .login-input.n-input:hover {
-  background: #292a2e;
-}
-
-.dark .login-input.n-input.n-input--focus {
-  background: #26272b;
-}
-
 .login-input .n-input__prefix {
   margin-right: 9px;
   color: var(--th-muted);
@@ -606,7 +615,7 @@
 }
 
 .login-submit.n-button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--login-accent) 70%, #ffffff);
+  outline: 2px solid color-mix(in srgb, var(--login-accent) 70%, var(--login-brand-white));
   outline-offset: 2px;
 }
 

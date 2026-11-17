@@ -91,7 +91,7 @@ function requestReset() {
 <template>
   <div class="flex min-w-0 flex-col gap-14px">
     <section class="card min-w-0 overflow-hidden">
-      <div class="flex flex-wrap items-start gap-x-16px gap-y-12px px-20px py-16px max-sm:px-14px">
+      <div class="flex flex-wrap items-start gap-x-16px gap-y-12px px-20px py-16px">
         <span class="grid h-38px w-38px shrink-0 place-items-center rd-11px bg-primary-soft text-20px text-primary">
           <SvgIcon icon="mdi:file-document-check-outline" />
         </span>
@@ -116,7 +116,7 @@ function requestReset() {
             </span>
           </div>
         </div>
-        <div class="ml-auto flex shrink-0 flex-wrap items-center gap-8px max-sm:ml-0 max-sm:w-full max-sm:justify-end">
+        <div class="ml-auto flex shrink-0 flex-wrap items-center gap-8px">
           <NButton v-if="showReset" :disabled="submitting" @click="requestReset">
             <template #icon><SvgIcon icon="mdi:restart" /></template>
             {{ resetLabel }}
@@ -151,7 +151,7 @@ function requestReset() {
           v-model:value="keyword"
           clearable
           size="small"
-          class="w-240px max-sm:w-full"
+          class="w-240px"
           placeholder="搜索标题、记录内容、来源或提示"
         >
           <template #prefix><SvgIcon icon="mdi:magnify" class="text-15px text-muted" /></template>
@@ -160,14 +160,14 @@ function requestReset() {
           {{ keyword ? `显示 ${visibleEntries.length} / ${entries.length} 条` : `共 ${entries.length} 条` }}
         </span>
 
-        <div class="ml-auto flex flex-wrap items-center gap-6px max-sm:ml-0 max-sm:w-full">
+        <div class="ml-auto flex flex-wrap items-center gap-6px">
           <NButton size="small" quaternary :disabled="allSelected || !entries.length" @click="selectAll">全选</NButton>
           <NButton size="small" quaternary :disabled="!warningCount" @click="selectWarnings">只选需确认</NButton>
           <NButton size="small" quaternary :disabled="!checkedKeys.length" @click="clearSelection">清空</NButton>
         </div>
       </div>
 
-      <div class="min-w-0 px-16px py-14px max-sm:px-10px">
+      <div class="min-w-0 px-16px py-14px">
         <div class="min-w-0 overflow-hidden rd-8px border border-line">
           <NDataTable
             size="small"

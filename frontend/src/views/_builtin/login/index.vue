@@ -26,10 +26,10 @@ const loginModuleLabel = computed(() => loginModuleRecord[props.module ?? 'pwd-l
       <svg class="login-page__network" viewBox="0 0 1440 1000" fill="none">
         <defs>
           <linearGradient id="login-trace-line" x1="140" y1="860" x2="1240" y2="110" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#60A5FA" stop-opacity="0" />
-            <stop offset="0.32" stop-color="#93C5FD" stop-opacity="0.38" />
-            <stop offset="0.78" stop-color="#BFDBFE" stop-opacity="0.13" />
-            <stop offset="1" stop-color="#E0F2FE" stop-opacity="0" />
+            <stop style="stop-color: var(--login-trace-strong)" stop-opacity="0" />
+            <stop offset="0.32" style="stop-color: var(--login-brand-bright)" stop-opacity="0.38" />
+            <stop offset="0.78" style="stop-color: var(--login-trace-soft)" stop-opacity="0.13" />
+            <stop offset="1" style="stop-color: var(--login-trace-faint)" stop-opacity="0" />
           </linearGradient>
           <radialGradient
             id="login-trace-glow"
@@ -39,8 +39,8 @@ const loginModuleLabel = computed(() => loginModuleRecord[props.module ?? 'pwd-l
             gradientTransform="translate(1100 250) rotate(90) scale(230)"
             gradientUnits="userSpaceOnUse"
           >
-            <stop stop-color="#60A5FA" stop-opacity="0.12" />
-            <stop offset="1" stop-color="#60A5FA" stop-opacity="0" />
+            <stop style="stop-color: var(--login-trace-strong)" stop-opacity="0.12" />
+            <stop offset="1" style="stop-color: var(--login-trace-strong)" stop-opacity="0" />
           </radialGradient>
         </defs>
         <circle cx="1100" cy="250" r="360" fill="url(#login-trace-glow)" />
@@ -59,12 +59,18 @@ const loginModuleLabel = computed(() => loginModuleRecord[props.module ?? 'pwd-l
           stroke="url(#login-trace-line)"
           stroke-width="0.8"
         />
-        <circle cx="560" cy="606" r="3.5" fill="#BFDBFE" />
-        <circle cx="1078" cy="324" r="4" fill="#DBEAFE" />
-        <circle cx="588" cy="250" r="2.5" fill="#93C5FD" />
-        <circle cx="1164" cy="456" r="2.5" fill="#93C5FD" />
-        <circle cx="1078" cy="324" r="19" stroke="#93C5FD" stroke-opacity="0.17" />
-        <circle cx="560" cy="606" r="14" stroke="#60A5FA" stroke-opacity="0.13" />
+        <circle cx="560" cy="606" r="3.5" style="fill: var(--login-trace-soft)" />
+        <circle cx="1078" cy="324" r="4" style="fill: var(--login-brand-soft)" />
+        <circle cx="588" cy="250" r="2.5" style="fill: var(--login-brand-bright)" />
+        <circle cx="1164" cy="456" r="2.5" style="fill: var(--login-brand-bright)" />
+        <circle
+          cx="1078"
+          cy="324"
+          r="19"
+          style="stroke: var(--login-brand-bright)"
+          stroke-opacity="0.17"
+        />
+        <circle cx="560" cy="606" r="14" style="stroke: var(--login-trace-strong)" stroke-opacity="0.13" />
       </svg>
     </div>
 

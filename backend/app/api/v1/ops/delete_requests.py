@@ -100,14 +100,14 @@ def list_delete_request_notices(
     response_model=OpsDeleteRequestOut,
     summary="标记删除申请结果已读",
 )
-def mark_delete_request_notice_read(
+def mark_delete_notice_read(
     request_id: int,
     db: DbSession,
     user: Annotated[User, Depends(require_menu_access(*OPS_READ_MENUS))],
 ):
     """申请人查看审批结果后标记已读。"""
     return OpsDeleteRequestOut.model_validate(
-        unit_service.mark_delete_request_notice_read(db, request_id, user.id)
+        unit_service.mark_delete_notice_read(db, request_id, user.id)
     )
 
 

@@ -138,7 +138,7 @@ function applyCustomIcon() {
     <div class="flex flex-col gap-10px">
       <NInput v-model:value="keyword" size="small" clearable placeholder="搜索业务图标" />
       <div class="max-h-300px overflow-auto">
-        <div class="grid grid-cols-5 gap-6px sm:grid-cols-8">
+        <div class="grid grid-cols-8 gap-6px">
           <button
             v-for="icon in filteredIcons"
             :key="icon.value"

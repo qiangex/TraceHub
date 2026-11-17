@@ -35,6 +35,15 @@ class StoredObject:
     modified_at: datetime
 
 
+@dataclass(frozen=True)
+class FilePayload:
+    """待返回的文件内容及其响应元数据。"""
+
+    chunks: Iterable[bytes]
+    media_type: str
+    headers: dict[str, str]
+
+
 class Storage(Protocol):
     """业务层依赖的最小对象存储接口。"""
 

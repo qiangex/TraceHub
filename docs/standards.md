@@ -4,7 +4,8 @@
 碰到不合规的旧代码，改到哪就修到哪。
 
 本地开发、命令和排障见 [development.md](development.md)，部署和运维见
-[operations.md](operations.md)。本文只维护编码规则，不重复操作命令和部署步骤。
+[operations.md](operations.md)。本文维护编码、评审和口径规则，不重复完整命令、
+环境步骤和部署流程。
 
 ## 1. 通用原则
 
@@ -66,7 +67,9 @@ backend/app/
 
 调用方向为 `api → services → models`，`schemas` 双向使用：
 
-- 路由不写业务逻辑，不返回 `Response`，不拼文件路径。
+- 路由不写业务逻辑，不拼存储路径。普通业务/JSON 接口直接返回 schema，不返回 `Response`。
+- 文件下载、预览和导出是 HTTP 传输例外：文件校验、存储读取和响应头构造放 service；
+  路由可以用 service 的结果返回 `Response` / `StreamingResponse`。
 - 业务判断放 service；需要拒绝时抛 `HTTPException`。
 - 同一实体在 model、schema、service、route 和前端类型中使用同一词根。
 
@@ -133,6 +136,12 @@ backend/app/
 表名域前缀固定为 `sys_` / `ledger_` / `library_` / `ai_` / `ops_`。
 系统表沿用单数 `sys_user`，其他域用复数 `ledger_items`、`library_versions`。
 
+索引与约束名保持完整业务语义，使用 `ix_<表名>_<索引目的>`、
+`uq_<表名>_<唯一约束语义>`、`fk_<表名>_<关联含义>`。名称建议不超过 40 字符；
+63 字节是 PostgreSQL 的硬上限，不是命名目标。真实表名不使用缩写；只有索引名超过
+40 字符且无法通过调整索引设计解决时，才考虑缩写索引名中的表名段，不要为了缩短而
+引入难懂的列名缩写。
+
 schema 后缀使用：
 
 ```text
@@ -152,6 +161,43 @@ Delete / Stats / Summary / Page / Message
 - 删除统一用 `delete_*`，移入回收站也写在 summary 和 service 里。
 - 实体自己的 service 内可以省略资源名；跨实体调用时写完整名。
 
+### 3.3 标识符长度与缩写
+
+生产代码中的类、函数、方法和变量名以 30 字符为评审上限。超过时按以下顺序处理：
+
+1. 先删除重复上下文和填充词，例如实体所在模块已经表达 `library`，函数名内不再重复。
+2. 再使用下表登记的固定缩写。
+3. 仍然超长时重新拆分职责或调整名称，不机械截断，不造只靠记忆才能看懂的缩写。
+
+| 全称 | 缩写 | 示例 |
+| --- | --- | --- |
+| `library` | `lib` | `LIB_IMPORT_STATUS_LABELS` |
+| `document` | `doc` | `DOC_CHUNK_MAX_TOKENS` |
+| `production` | `prod` | `MIN_PROD_SECRET_KEY_LENGTH` |
+| `department` | `dept` | `SCOPE_DEPT_CHILDREN_OR_SELF` |
+| `seconds` | `sec` | `DOC_REQUEST_INTERVAL_SEC` |
+| `database` | `db` | `MIN_PROD_DB_PASSWORD_LENGTH` |
+
+缩写只用于确实超长的标识符，不为了追求统一而改短所有名称。核心业务词不能省略到
+难以辨认，也不新增表外缩写；确需新增时先补入本表。改名时同步修改定义、调用、导出、
+测试、文档和前端类型，**不保留兼容别名或旧名称包装**。
+
+测试用例名使用独立上限 60 字符，结构为 `test_<场景>_<条件>_<结果>`。超过上限时
+优先删除填充词和重复上下文，保留被测行为、边界条件和预期结果。测试名称不套用
+生产代码的 30 字符限制；同一测试模块内不得重名。
+
+示例：
+
+```text
+LibraryImportTaskBatchCreateResult → LibraryImportBatchResult
+_ensure_default_admin_password_changed → _reject_default_admin_password
+DOCUMENT_REQUEST_INTERVAL_SECONDS → DOC_REQUEST_INTERVAL_SEC
+test_self_data_scope_filters_records_worklogs_project_summary_and_reminders
+→ test_self_scope_filters_all_read_views
+```
+
+底座代码和生成代码不适用上述长度阈值；修改底座文件仍按 4.7 的边界处理。
+
 ## 4. 前端规范
 
 ### 4.1 底座与路由
@@ -159,11 +205,15 @@ Delete / Stats / Summary / Page / Message
 - 使用 SoybeanAdmin v2.3.0，只增加 TraceHub 业务页面。
 - `src/router/elegant/**` 是生成物，不手改。菜单图标、排序和可见性补到
   `build/plugins/router.ts` 的 `businessRouteMeta`。
+- elegant-router 只补生成文件中缺失的 meta。已有路由的 `order` 变更以后端菜单
+  `order_num` 为运行态来源；不要为同步静态兜底手改生成物，生成器限制另行处理。
 - 新增页面至少补：`views` 页面、`businessRouteMeta`、`locales` 的
   `route.<路由名>`；详情页再加 `hideInMenu` 和 `activeMenu`。
-- 纯分组目录不放 `index.vue`，但分组本身也要有 `icon` / `order`。
+- 纯分组目录不放 `index.vue`；分组本身要有 `icon` / `order`，不可见父路由加
+  `hideInMenu`，避免菜单出现点不动的分组。
 - 免登录、异常页和外部页改 `router/routes/builtin.ts`，不要删除生成路由后重建。
 - 必须修改底座文件时在明面上改，并写一句修改原因，方便同步上游。
+  底座页面与核心壳层的边界见 4.7。
 - 多标签页、主题、水印、菜单搜索和 i18n 等底座能力不能裁剪。
 - 内置登录页 `views/_builtin/login/modules/` 是唯一目录结构例外。
 
@@ -214,8 +264,11 @@ Delete / Stats / Summary / Page / Message
 - 消息和确认统一用 `window.$message` / `window.$dialog`，不使用 `useMessage()` / `useDialog()`。
   确认按钮文案统一为「确认」。
 - 加载态用 `useLoading()`，布尔开关用 `useBoolean()`。
-- 表格用 `useNaivePaginatedTable()`，分页状态只有一份；每页条数通过
-  `paginationProps.pageSizes` 配置。
+- 表格用 `useNaivePaginatedTable()`；`api` 接收 `({ page, pageSize })`，
+  分页状态只有一份，每页条数通过 `paginationProps.pageSizes` 配置。
+- 业务页和系统管理页统一 `v-bind="pagination"`；分页边界按 4.7。
+- 打开编辑弹窗前补拉详情，不能用列表摘要填表单。
+- Naive UI 组件宽度用 `class` 或 inline style 设置，不依赖内部结构样式。
 - 表格外观只使用 `NDataTable` 官方属性和列属性，不写内部结构 CSS，
   不在页面里重复定义 `tableThemeOverrides`。
 - `scroll-x` 按列宽求和计算，不写魔法数字。
@@ -224,12 +277,19 @@ Delete / Stats / Summary / Page / Message
 
 - 全局令牌只在 `theme/settings.ts`、`theme/vars.ts`、`global.css` 和 `uno.config.ts` 维护。
 - 页面样式放 `styles/pages/<域>/<页面>.css`，由页面用 `<style src>` 引入。
-- 页面不写死十六进制色值，使用语义类或 CSS 变量；单页配色挂在页面根节点。
+- 页面级颜色和阴影先定义为页面根节点变量，再在规则里使用 `var()`；
+  不在选择器中重复散落十六进制、`rgb()` 或 `hsl()` 色值。
 - 卡片统一用 `card` / `card-pad`，不重复拼圆角、边框和背景。
 - UnoCSS 单位写全：`mb-16px`、`text-13px`、`rd-8px`，不使用 Tailwind 的 `mb-4` 语义。
-- 深色模式用 `dark:` 或语义变量，不在页面写 `.dark .xxx` 选择器。
-- 只做桌面 Web。保留页面不横向溢出的兜底，宽表格只在表格内部滚动；
-  不新增窄屏断点、移动分页或小屏弹窗布局。
+- 深色模式优先使用全局语义变量。页面级深色变量成组时，与浅色变量放在同一页面
+  CSS：浅色挂页面根类，深色用 `.dark .<页面根类>` 只覆盖根节点变量，不把成组变量
+  写成模板里的 `dark:([...])`；单个零散变量才用 `dark:[--变量]`。不写
+  `.dark .<页面根类> .组件` 的深层颜色覆盖。
+- 阴影也视为颜色令牌：单页阴影放页面根节点变量，组件阴影放组件根变量，
+  不直接写固定色值。
+- PDF 画布白色、文件缩略图底色等功能性固定色可以作为例外，但必须在代码中
+  说明为什么不能跟随主题。
+- 只做桌面 Web，布局、断点和分页边界按 4.7。
 
 ### 4.6 Vue、模板与自动导入
 
@@ -246,6 +306,21 @@ Delete / Stats / Summary / Page / Message
 - 页面必须只有一个根元素。模板注释和 teleport 节点都放在根节点内部，
   避免根节点变成 Fragment。
 - 格式交给 `pnpm fmt` 和 `pnpm lint`，不提交只改格式的整文件改动。
+
+### 4.7 底座边界与桌面例外
+
+- 业务页面和系统管理页面只做桌面布局：不新增或保留 `sm:`、`md:`、`lg:`、
+  `xl:`、`max-sm:`、`lt-sm:` 等窄屏类名，不接 `isMobile`，不使用
+  `mobilePagination`，不新增小屏专属弹窗布局。
+- 系统管理页面属于可清理的底座页面；页面内的筛选条、表格、弹窗和分页统一按
+  桌面单布局维护。
+- 核心壳层例外仅包括：登录页、全局搜索、侧栏/头部布局、主题抽屉和分页 hook。
+  这些位置保留底座的既有响应式实现，只做 TraceHub 接口适配，不把例外扩散到
+  业务页面或系统管理页面。
+- 修改核心壳层文件必须写清修改原因、影响范围和上游同步点；不得顺手重写、
+  裁剪或扩大底座能力。
+- 主题或桌面样式变化按 [development.md](development.md#浏览器检查) 执行浏览器
+  检查；不新增移动端 E2E、平板断点或小屏专属交互。
 
 ## 5. 后端规范
 
@@ -282,6 +357,9 @@ def list_items(
 - SQLAlchemy 用 2.0 风格 `Mapped[...] / mapped_column(...)`，多对多关联表除外。
 - 时间戳继承 `TimestampMixin`，JSON 字段用 PostgreSQL `JSONB`。
 - 外键删除行为显式声明 `ondelete="SET NULL"` / `"CASCADE"`。
+- PATCH 字段必须同步模型、Update schema 和 service 的跟踪字段（例如
+  `services/ledger/item/command.py` 的 `TRACKED_FIELDS`），避免返回 200 但字段
+  没有变化。
 
 ### 5.3 迁移、时间与存储
 
@@ -304,7 +382,7 @@ def list_items(
 - 注释只写“为什么”，不写代码已经说明的“做了什么”。
 - 反直觉取舍、绕坑和口径定义必须留一句注释。
 - 改行为要补或改测试；列表新增关系字段时检查加载策略，并更新查询预算测试。
-- ruff 配置为 `line-length = 120`、`target-version = py312`、规则 `E/F/I/UP/B`。
+- Python lint 以 `backend/pyproject.toml` 为准，不通过改配置或绕过规则来消除告警。
 
 ## 6. 新增模块
 
@@ -312,21 +390,24 @@ def list_items(
 
 ### 6.1 后端
 
-1. 确认实体单数名、所属域、表名和权限码。
+1. 确认实体单数名、所属域、表名和权限码；命名按 3.2。
 2. 新增 `models/<域>/<实体单数>.py`，定义 ORM 类并导出。
-3. 新增 `schemas/<域>/<实体单数>.py`，按角色后缀命名并导出。
+3. 新增 `schemas/<域>/<实体单数>.py`，按角色后缀命名并导出；角色后缀按 3.2。
 4. 新增 `services/<域>/<实体单数>.py`，业务规则只写在这里。
 5. 新增 `api/v1/<域>/<资源复数>.py`，在域 `router.py` 聚合。
-6. 同步权限、菜单种子、迁移和测试；可重建阶段直接改 `0001`。
+6. 同步权限、菜单种子、迁移和测试；可重建阶段直接改
+   `0001_initial_schema.py`，否则追加新迁移。
 
 ### 6.2 前端
 
 1. 在 `typings/api/<域>.d.ts` 补类型。
 2. 在 `service/api/<域>.ts` 加接口函数，并从 `service/api/index.ts` 导出。
 3. 新建 `views/<页面>/index.vue`，按需添加 `components/` 和 `modules/`。
-4. 页面私有组件使用登记前缀；页面样式放 `styles/pages/<域>/`。
+4. 页面私有组件前缀按 3.1 登记；页面样式放 `styles/pages/<域>/`。
 5. 补 `businessRouteMeta` 和 `route.<路由名>` 中英文文案。
 6. 配置详情页的 `hideInMenu` / `activeMenu`，检查菜单高亮和跳转。
+
+交付前按第 7 节和 [development.md](development.md#验证门禁) 自检。
 
 ## 7. 交付评审
 
@@ -349,25 +430,7 @@ scope 使用实际模块名，例如 `views` / `components` / `hooks` / `service
 `locales` / `deps`；类型与 scope 的权威列表在 `frontend/packages/scripts/src/locales/index.ts`。
 使用 `pnpm commit` 交互式生成提交信息，`pnpm sa git-commit-verify` 校验。
 
-## 8. 常见错误
-
-| 现象 | 正确做法 |
-| --- | --- |
-| 依赖装错、类型解析异常 | 使用 `npx -y pnpm@12.10.1 install` |
-| 菜单出现点不动的分组 | 分组目录不放 `index.vue`；不可见父路由加 `hideInMenu` |
-| 控制台提示缺少 `route.xxx` | 补 `locales` 的 `route.<路由名>` |
-| 详情页菜单高亮丢失 | meta 配 `activeMenu` |
-| 切页后内容区空白 | 页面保持单根节点，注释放进根节点内部 |
-| 看板拖拽无效 | 写 `draggable="true"`，不能裸写 `draggable` |
-| 列表打开编辑弹窗字段缺失 | 打开时补拉详情，不能用列表摘要填表单 |
-| 一次操作请求两次 | 条件合成 `queryKey`，只保留一个 watcher 和一份分页状态 |
-| Naive UI 宽度无效 | 用 `class` 或 inline style 设宽度 |
-| UnoCSS 间距 / 字号无效 | 写全单位，如 `mb-16px`、`text-13px` |
-| 东八区凌晨记录归属错误 | 使用 `core/time.py`，不用 `date.today()` |
-| JSON 字段查询异常 | 使用 PostgreSQL `JSONB` |
-| PATCH 返回 200 但字段没变 | 同步模型、Update schema 和 `services/ledger/item/command.py` 的 `TRACKED_FIELDS` |
-
-## 9. 口径定义
+## 8. 口径定义
 
 | 词 | 定义 | 出处 |
 | --- | --- | --- |

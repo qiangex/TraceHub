@@ -4,7 +4,6 @@ import dayjs from 'dayjs';
 import type { FlatResponseData } from '@sa/axios';
 import { formatLatencySeconds } from '@/utils/common';
 import { fetchAiCallLogOptions, fetchAiCallLogs, fetchAiCallLogSummary } from '@/service/api';
-import { useAppStore } from '@/store/modules/app';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
 import SvgIcon from '@/components/common/svg-icon.vue';
 import { createCallLogColumns } from './modules/call-log-columns';
@@ -29,7 +28,6 @@ const options = ref<Api.Ai.CallLogOptions>({ providers: [], models: [], scenes: 
 const detailVisible = ref(false);
 const activeLog = ref<Api.Ai.CallLog | null>(null);
 const showCostColumn = ref(false);
-const appStore = useAppStore();
 let summaryRequestSequence = 0;
 let tableRequestSequence = 0;
 
@@ -71,7 +69,7 @@ const queryKey = computed(() =>
   })
 );
 
-const { columns, data, loading, pagination, mobilePagination, getDataByPage, reloadColumns } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, getDataByPage, reloadColumns } = useNaivePaginatedTable<
   CallLogResponse,
   Api.Ai.CallLog
 >({
@@ -81,7 +79,7 @@ const { columns, data, loading, pagination, mobilePagination, getDataByPage, rel
   columns: () =>
     createCallLogColumns({
       rowNumberOf,
-      fixedActions: !appStore.isMobile,
+      fixedActions: true,
       showCost: showCostColumn.value,
       onView: openDetail
     }),
@@ -179,8 +177,8 @@ onMounted(async () => {
 <template>
   <div class="flex min-w-0 flex-1 flex-col">
     <section class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="grid shrink-0 grid-cols-2 gap-px border-b border-line bg-line lg:grid-cols-5">
-        <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+      <div class="grid shrink-0 grid-cols-5 gap-px border-b border-line bg-line">
+        <div class="flex items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-primary-soft text-18px text-primary">
             <SvgIcon icon="mdi:counter" />
           </span>
@@ -189,7 +187,7 @@ onMounted(async () => {
             <span class="block text-11px text-muted">业务调用次数</span>
           </div>
         </div>
-        <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+        <div class="flex items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-ok-soft text-18px text-ok">
             <SvgIcon icon="mdi:check-decagram-outline" />
           </span>
@@ -198,7 +196,7 @@ onMounted(async () => {
             <span class="block text-11px text-muted">成功率</span>
           </div>
         </div>
-        <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+        <div class="flex items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-primary-soft text-18px text-primary">
             <SvgIcon icon="mdi:chart-donut" />
           </span>
@@ -209,7 +207,7 @@ onMounted(async () => {
             <span class="block text-11px text-muted">Token 总量</span>
           </div>
         </div>
-        <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+        <div class="flex items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-warn-soft text-18px text-warn">
             <SvgIcon icon="mdi:timer-outline" />
           </span>
@@ -218,7 +216,7 @@ onMounted(async () => {
             <span class="block text-11px text-muted">平均耗时</span>
           </div>
         </div>
-        <div class="flex items-center gap-10px bg-panel px-16px py-14px max-sm:px-12px">
+        <div class="flex items-center gap-10px bg-panel px-16px py-14px">
           <span class="grid h-34px w-34px shrink-0 place-items-center rd-10px bg-danger-soft text-18px text-danger">
             <SvgIcon icon="mdi:alert-circle-outline" />
           </span>
@@ -229,7 +227,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div class="shrink-0 border-b border-line px-16px py-12px max-sm:px-12px">
+      <div class="shrink-0 border-b border-line px-16px py-12px">
         <div class="flex flex-wrap items-center gap-10px">
           <div class="min-w-210px flex-[1.4]">
             <NDatePicker
@@ -266,14 +264,14 @@ onMounted(async () => {
           <div class="min-w-110px flex-1">
             <NSelect v-model:value="filters.success" :options="successOptions" size="small" aria-label="结果" />
           </div>
-          <NButton class="sm:ml-auto" size="small" secondary :disabled="!canReset" @click="resetFilters">
+          <NButton class="ml-auto" size="small" secondary :disabled="!canReset" @click="resetFilters">
             <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
             重置筛选
           </NButton>
         </div>
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
+      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px">
         <div class="min-h-240px flex-1 overflow-hidden rd-10px border border-line">
           <NDataTable
             remote
@@ -299,7 +297,7 @@ onMounted(async () => {
 
         <footer class="mt-12px flex flex-wrap items-center gap-10px">
           <span class="text-12px text-muted">共 {{ pagination.itemCount }} 条调用</span>
-          <NPagination v-if="pagination.itemCount" v-bind="mobilePagination" class="ml-auto" />
+          <NPagination v-if="pagination.itemCount" v-bind="pagination" class="ml-auto" />
         </footer>
       </div>
     </section>

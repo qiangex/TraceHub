@@ -21,8 +21,8 @@ from app.schemas.library.import_parse import (
 )
 from app.schemas.library.import_task import (
     LibraryDocumentCommitRequest,
+    LibraryImportBatchResult,
     LibraryImportItemOut,
-    LibraryImportTaskBatchCreateResult,
     LibraryImportTaskCommitRequest,
     LibraryImportTaskCreate,
     LibraryImportTaskDetail,
@@ -62,7 +62,7 @@ __all__ = [
     "LibraryImportOptions",
     "LibraryImportParseResult",
     "LibraryImportStatus",
-    "LibraryImportTaskBatchCreateResult",
+    "LibraryImportBatchResult",
     "LibraryImportTaskCommitRequest",
     "LibraryImportTaskCreate",
     "LibraryImportTaskDetail",

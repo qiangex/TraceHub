@@ -80,7 +80,7 @@ function submit() {
       <NFormItem label="资料标题" :show-feedback="false">
         <NInput v-model:value="form.title" maxlength="255" />
       </NFormItem>
-      <div class="grid gap-12px sm:grid-cols-2">
+      <div class="grid grid-cols-2 gap-12px">
         <NFormItem label="所属项目" :show-feedback="false">
           <NSelect
             v-model:value="form.project_id"

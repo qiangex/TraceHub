@@ -159,7 +159,7 @@ async function save() {
     <div class="mb-10px flex flex-wrap items-center justify-between gap-8px">
       <NInput
         v-model:value="keyword"
-        class="w-260px max-sm:w-full"
+        class="w-260px"
         size="small"
         clearable
         placeholder="搜索用户名称、昵称、部门或手机"

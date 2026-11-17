@@ -28,7 +28,7 @@ async function downloadFile(file: Api.Attachment.ListItem) {
 <template>
   <section
     id="item-drawer-pane-library"
-    class="item-drawer__pane"
+    class="item-drawer__pane [--library-link-accent:#0e9384] dark:[--library-link-accent:#4fd1c5]"
     role="tabpanel"
     aria-labelledby="item-drawer-tab-library"
   >
@@ -125,19 +125,14 @@ async function downloadFile(file: Api.Attachment.ListItem) {
   flex: 0 0 30px;
   place-items: center;
   border-radius: 8px;
-  background: color-mix(in srgb, #0e9384 9%, var(--th-panel));
-  color: #0e9384;
+  background: color-mix(in srgb, var(--library-link-accent) 9%, var(--th-panel));
+  color: var(--library-link-accent);
   font-size: 15px;
 }
 
 .item-drawer__attachment-icon {
   background: color-mix(in srgb, var(--th-muted) 8%, var(--th-panel));
   color: var(--th-muted);
-}
-
-.dark .item-drawer__link-icon {
-  background: rgb(79 209 197 / 0.1);
-  color: #4fd1c5;
 }
 
 .item-drawer__link-body,
@@ -170,7 +165,7 @@ async function downloadFile(file: Api.Attachment.ListItem) {
 
 .item-drawer__link-quote {
   margin: 6px 0 0;
-  border-left: 2px solid color-mix(in srgb, #0e9384 40%, var(--th-line));
+  border-left: 2px solid color-mix(in srgb, var(--library-link-accent) 40%, var(--th-line));
   border-radius: 0 6px 6px 0;
   padding: 6px 9px;
   background: var(--th-sunken);

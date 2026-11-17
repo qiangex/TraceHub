@@ -43,8 +43,7 @@ def get_current_user(user: CurrentUser, db: DbSession) -> CurrentUserOut:
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="退出登录")
 def logout(user: CurrentUser, db: DbSession) -> None:
     """递增用户令牌版本，使当前账号已签发的全部令牌立即失效。"""
-    user.token_version += 1
-    db.commit()
+    user_service.logout(db, user)
     return None
 
 

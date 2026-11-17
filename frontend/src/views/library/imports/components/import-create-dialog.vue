@@ -278,7 +278,7 @@ async function submitImportTasks(versionIds: number[]) {
         从资料库选择具体版本。每份资料会生成一条独立任务，解析草稿保存到任务记录，刷新页面后仍可继续核对。
       </NAlert>
 
-      <section class="grid gap-x-10px gap-y-8px rd-10px border border-line bg-sunken px-12px py-9px lg:grid-cols-4">
+      <section class="grid grid-cols-4 gap-x-10px gap-y-8px rd-10px border border-line bg-sunken px-12px py-9px">
         <div>
           <div class="mb-6px flex items-center justify-between gap-6px text-12px text-muted">
             <span>解析方式</span>
@@ -330,7 +330,7 @@ async function submitImportTasks(versionIds: number[]) {
           <NSwitch v-model:value="createWorklogs" size="small" />
           按人天同时记工时
         </label>
-        <div v-if="capabilityState === 'error'" class="lg:col-span-4">
+        <div v-if="capabilityState === 'error'" class="col-span-4">
           <div
             class="flex flex-wrap items-center gap-8px rd-8px border border-danger/25 bg-danger-soft px-10px py-7px text-11px text-danger"
           >
@@ -342,7 +342,7 @@ async function submitImportTasks(versionIds: number[]) {
       </section>
 
       <div class="flex flex-wrap items-center gap-8px">
-        <div class="w-280px shrink-0 max-sm:w-full">
+        <div class="w-280px shrink-0">
           <NInput
             v-model:value="keyword"
             clearable
@@ -358,7 +358,7 @@ async function submitImportTasks(versionIds: number[]) {
           clearable
           filterable
           size="small"
-          class="w-180px max-sm:w-full"
+          class="w-180px"
           :options="metaStore.projectOptions"
           placeholder="全部项目"
           aria-label="筛选项目"

@@ -74,7 +74,7 @@ const filteredRoles = computed(() => {
     .sort((left, right) => left.role_sort - right.role_sort);
 });
 
-const { columns, data, loading, pagination, mobilePagination, getData } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, getData } = useNaivePaginatedTable<
   RolePage,
   Api.Role.ListItem
 >({
@@ -290,28 +290,28 @@ onMounted(loadAll);
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
+      <div class="shrink-0 px-16px py-12px">
         <div class="flex flex-wrap items-center gap-x-16px gap-y-10px">
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+          <div class="flex min-w-0 items-center gap-8px">
             <NInput
               v-model:value="keyword"
-              class="w-200px max-sm:min-w-0 max-sm:flex-1"
+              class="w-200px"
               size="small"
               clearable
               placeholder="请输入角色名称"
               aria-label="角色名称"
             />
           </div>
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+          <div class="flex min-w-0 items-center gap-8px">
             <NSelect
               v-model:value="statusFilter"
-              class="w-120px max-sm:min-w-0 max-sm:flex-1"
+              class="w-120px"
               size="small"
               :options="statusOptions"
               aria-label="状态"
             />
           </div>
-          <NButton class="max-sm:w-full" size="small" secondary :disabled="!canReset" @click="handleReset">
+          <NButton size="small" secondary :disabled="!canReset" @click="handleReset">
             <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
             重置筛选
           </NButton>
@@ -339,7 +339,7 @@ onMounted(loadAll);
         </div>
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
+      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px">
         <div class="min-h-240px flex-1 overflow-hidden rd-10px border border-line">
           <NDataTable
             v-model:checked-row-keys="checkedRowKeys"
@@ -363,7 +363,7 @@ onMounted(loadAll);
         </div>
 
         <footer class="mt-12px flex flex-wrap items-center gap-10px">
-          <NPagination v-if="pagination.itemCount" v-bind="mobilePagination" class="ml-auto" />
+          <NPagination v-if="pagination.itemCount" v-bind="pagination" class="ml-auto" />
         </footer>
       </div>
     </div>

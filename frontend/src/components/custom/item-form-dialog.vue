@@ -208,7 +208,7 @@ function submit() {
 
         <NDivider title-placement="left" class="!my-4px">归属与计划</NDivider>
 
-        <div class="grid gap-x-16px gap-y-12px sm:grid-cols-2">
+        <div class="grid grid-cols-2 gap-x-16px gap-y-12px">
           <NFormItem label="类型">
             <NRadioGroup v-model:value="form.type">
               <NRadioButton v-for="entry in ITEM_TYPES" :key="entry.value" :value="entry.value">
@@ -287,7 +287,7 @@ function submit() {
             <NSelect v-model:value="form.status" :options="statusOptions" />
           </NFormItem>
 
-          <NFormItem label="来源" :class="{ 'sm:col-span-2': !isEdit }">
+          <NFormItem label="来源" :class="{ 'col-span-2': !isEdit }">
             <NInput v-model:value="form.source" maxlength="120" placeholder="谁提的、哪个群、哪次会议" />
           </NFormItem>
         </div>
@@ -296,7 +296,7 @@ function submit() {
 
     <template #footer>
       <div class="flex flex-wrap items-center justify-end gap-8px">
-        <span class="mr-auto hidden text-12px text-muted sm:inline">
+        <span class="mr-auto inline text-12px text-muted">
           {{ isEdit ? '保存后会写入记录时间线。' : '创建后可以继续补充跟进和工时。' }}
         </span>
         <NButton :disabled="submitting" @click="visible = false">取消</NButton>

@@ -24,7 +24,7 @@ LibraryImportTaskStatus = Literal[
 ]
 LibraryImportTaskView = Literal["active", "awaiting", "completed", "failed", "all"]
 
-LIBRARY_IMPORT_TASK_STATUS_LABELS = {
+LIB_IMPORT_STATUS_LABELS = {
     "queued": "排队中",
     "parsing": "解析中",
     "awaiting_confirmation": "待核对",
@@ -108,7 +108,7 @@ class LibraryImportTaskOut(BaseModel):
     @property
     def display_status(self) -> str:
         """对外展示的处理状态。"""
-        return LIBRARY_IMPORT_TASK_STATUS_LABELS.get(self.status, self.status)
+        return LIB_IMPORT_STATUS_LABELS.get(self.status, self.status)
 
 
 class LibraryImportTaskDetail(LibraryImportTaskOut):
@@ -126,7 +126,7 @@ class LibraryImportTaskStats(BaseModel):
     failed: int = 0
 
 
-class LibraryImportTaskBatchCreateResult(BaseModel):
+class LibraryImportBatchResult(BaseModel):
     """资料导入任务批量创建结果。"""
     batch_id: str
     tasks: list[LibraryImportTaskOut] = Field(default_factory=list)

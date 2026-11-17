@@ -273,9 +273,3 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-
-@media (width <= 1200px) {
-  .ops-filter-search {
-    width: 240px;
-  }
-}

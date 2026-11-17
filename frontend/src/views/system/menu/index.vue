@@ -208,28 +208,28 @@ onMounted(refreshAll);
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-12px">
     <div class="card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div class="shrink-0 px-16px py-12px max-sm:px-12px">
+      <div class="shrink-0 px-16px py-12px">
         <div class="flex flex-wrap items-center gap-x-16px gap-y-10px">
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+          <div class="flex min-w-0 items-center gap-8px">
             <NInput
               v-model:value="keyword"
-              class="w-260px max-sm:min-w-0 max-sm:flex-1"
+              class="w-260px"
               size="small"
               clearable
               placeholder="请输入菜单名称"
               aria-label="菜单名称"
             />
           </div>
-          <div class="flex min-w-0 items-center gap-8px max-sm:w-full">
+          <div class="flex min-w-0 items-center gap-8px">
             <NSelect
               v-model:value="statusFilter"
-              class="w-140px max-sm:min-w-0 max-sm:flex-1"
+              class="w-140px"
               size="small"
               :options="statusOptions"
               aria-label="状态"
             />
           </div>
-          <NButton class="max-sm:w-full" size="small" secondary :disabled="!canReset" @click="handleReset">
+          <NButton size="small" secondary :disabled="!canReset" @click="handleReset">
             <template #icon><SvgIcon icon="mdi:backup-restore" /></template>
             重置筛选
           </NButton>
@@ -252,7 +252,7 @@ onMounted(refreshAll);
         </div>
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px max-sm:px-12px">
+      <div class="flex min-h-0 flex-1 flex-col px-16px pb-16px pt-14px">
         <div class="min-h-240px flex-1 overflow-hidden rd-10px border border-line">
           <NDataTable
             v-model:expanded-row-keys="expandedRowKeys"

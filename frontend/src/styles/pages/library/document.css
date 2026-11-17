@@ -422,38 +422,6 @@
   line-height: 1.65;
 }
 
-@media (max-width: 1023px) {
-  .library-detail-page .library-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .library-detail-page .library-rail {
-    position: static;
-    max-height: none;
-    overflow: visible;
-  }
-}
-
-@media (max-width: 640px) {
-  .library-detail-page .library-hero {
-    padding: 15px 16px;
-  }
-
-  .library-detail-page .library-hero__actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .library-detail-page .version-row {
-    grid-template-columns: 44px minmax(0, 1fr);
-  }
-
-  .library-detail-page .version-actions {
-    grid-column: 2;
-    min-width: 0;
-    justify-content: flex-start;
-  }
-}
 /* 合并资料弹窗 */
 .merge-dialog {
   display: flex;

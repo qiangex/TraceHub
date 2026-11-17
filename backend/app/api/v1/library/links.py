@@ -2,14 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi import status as http_status
 
 from app.api.v1.library.shared import LIBRARY_READ_MENUS, LIBRARY_WRITE_MENUS
 from app.core.data_scope import resolve_data_scope
 from app.core.deps import DbSession, require_menu_access, require_menu_permission
 from app.core.permissions import PERM_LIBRARY_LINK_ADD, PERM_LIBRARY_LINK_REMOVE
-from app.models import LibraryItemLink, User
+from app.models import User
 from app.schemas.common import Message
 from app.schemas.library import LibraryLinkCreate, LibraryLinkOut
 from app.services.library import document as document_service
@@ -81,9 +81,6 @@ def delete_library_link(
     actor: Annotated[User, Depends(require_menu_permission(PERM_LIBRARY_LINK_REMOVE, *LIBRARY_WRITE_MENUS))],
 ) -> Message:
     """解除资料关联。"""
-    link = db.get(LibraryItemLink, link_id)
-    if link is None:
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="资料关联不存在")
-    document_service.get_document(db, link.document_id, resolve_data_scope(db, actor))
+    link = link_service.get_link(db, link_id, resolve_data_scope(db, actor))
     link_service.delete_link(db, link, actor)
     return Message(detail="已解除关联")

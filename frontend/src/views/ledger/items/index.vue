@@ -117,7 +117,7 @@ const emptyState = computed(() => {
     action: 'create' as const
   };
 });
-const { columns, data, loading, pagination, mobilePagination, getData, getDataByPage } = useNaivePaginatedTable<
+const { columns, data, loading, pagination, getData, getDataByPage } = useNaivePaginatedTable<
   ItemListResponse,
   Api.Item.ListItem
 >({
@@ -297,7 +297,7 @@ itemChangedBus.on(reload);
             {{ view.label }}
           </NRadioButton>
         </NRadioGroup>
-        <span class="hidden text-12px text-muted lg:inline">{{ currentView.hint }}</span>
+        <span class="inline text-12px text-muted">{{ currentView.hint }}</span>
         <NTag class="ml-auto tabular-nums" size="tiny" round :bordered="false">{{ pagination.itemCount }} 条</NTag>
       </div>
 
@@ -396,7 +396,7 @@ itemChangedBus.on(reload);
         </div>
 
         <div class="mt-12px flex shrink-0 justify-end">
-          <NPagination v-bind="mobilePagination" />
+          <NPagination v-bind="pagination" />
         </div>
       </div>
     </div>

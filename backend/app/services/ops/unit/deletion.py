@@ -127,7 +127,7 @@ def list_delete_request_notices(
     return rows, total
 
 
-def mark_delete_request_notice_read(
+def mark_delete_notice_read(
     db: Session,
     request_id: int,
     requester_id: int,

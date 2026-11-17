@@ -134,7 +134,7 @@ function submit() {
         />
       </template>
 
-      <div class="ml-auto flex flex-wrap items-center gap-8px max-sm:w-full max-sm:justify-end">
+      <div class="ml-auto flex flex-wrap items-center gap-8px">
         <NButton
           v-if="canEdit"
           size="small"

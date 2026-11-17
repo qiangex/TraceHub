@@ -17,7 +17,7 @@ const darkColor = computed(() => getPaletteColorByNumber(props.themeColor, 500))
 
 <template>
   <div class="absolute-lt z-1 size-full overflow-hidden">
-    <div class="absolute -right-300px -top-900px lt-sm:(-right-100px -top-1170px)">
+    <div class="absolute -right-300px -top-900px">
       <svg height="1337" width="1337">
         <defs>
           <path
@@ -36,7 +36,7 @@ const darkColor = computed(() => getPaletteColorByNumber(props.themeColor, 500))
         </g>
       </svg>
     </div>
-    <div class="absolute -bottom-400px -left-200px lt-sm:(-bottom-760px -left-100px)">
+    <div class="absolute -bottom-400px -left-200px">
       <svg height="896" width="967.8852157128662">
         <defs>
           <path
