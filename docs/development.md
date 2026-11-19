@@ -66,7 +66,8 @@ make db-stop
 | 变量 | 用途 |
 | --- | --- |
 | `POSTGRES_*` / `TRACEHUB_DB_PORT` | 数据库账号、库名和宿主机端口 |
-| `STORAGE_DIR` | 上传目录；本地相对仓库根目录，容器内为 `/app/data/uploads` |
+| `STORAGE_DIR` | 本地直接运行后端时的上传目录，相对仓库根目录 |
+| `TRACEHUB_UPLOAD_DIR` | Docker 部署时挂载到容器的宿主机附件目录，默认 `./data/uploads` |
 | `LIBRARY_INLINE_PROCESSING` | `true` 由 API 内联处理，`false` 交给 Worker |
 | `MAX_UPLOAD_MB` | 单文件上传上限 |
 | `OPS_RECYCLE_RETENTION_DAYS` | 运维档案回收站保留天数 |

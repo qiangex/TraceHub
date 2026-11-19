@@ -4,6 +4,7 @@ import { defineConfig, loadEnv } from 'vite-plus';
 import { fmt, lint } from '@soybeanjs/oxc-config';
 import { createViteProxy, getBuildTime } from './build/config';
 import { setupVitePlugins } from './build/plugins';
+import { getWebPort } from './build/config/server';
 
 export default defineConfig(configEnv => {
   const viteEnv = loadEnv(configEnv.mode, process.cwd()) as unknown as Env.ImportMeta;
@@ -59,7 +60,8 @@ export default defineConfig(configEnv => {
     },
     server: {
       host: '0.0.0.0',
-      port: 9527,
+      port: getWebPort(),
+      strictPort: true,
       open: false,
       proxy: createViteProxy(viteEnv, enableProxy)
     },

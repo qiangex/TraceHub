@@ -5,7 +5,9 @@
  */
 .library-detail-page {
   display: flex;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: 10px;
   --library-soft: color-mix(in srgb, var(--library-accent) 9%, var(--th-panel));
@@ -15,9 +17,19 @@
     0 14px 34px -30px color-mix(in srgb, var(--th-ink) 38%, transparent);
 }
 
+.library-detail-spin {
+  min-height: 0;
+}
+
+.library-detail-spin > .n-spin-content {
+  height: 100%;
+  min-height: 0;
+}
+
 .library-detail-page .library-hero {
   position: relative;
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
@@ -113,22 +125,37 @@
 
 .library-detail-page .library-layout {
   display: grid;
+  min-height: 0;
   min-width: 0;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) 296px;
   gap: 10px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .library-detail-page .library-main,
 .library-detail-page .library-rail {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: 10px;
 }
 
+.library-detail-page .library-main {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--th-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.library-detail-page .library-rail {
+  overflow: hidden;
+}
+
 .library-detail-page .library-section {
   min-width: 0;
+  flex: 0 0 auto;
   overflow: hidden;
   box-shadow: var(--library-shadow);
 }
@@ -240,15 +267,6 @@
   gap: 4px;
 }
 
-.library-detail-page .library-rail {
-  position: sticky;
-  top: 58px;
-  max-height: calc(100vh - 78px);
-  overflow-y: auto;
-  scrollbar-color: var(--th-line-strong) transparent;
-  scrollbar-width: thin;
-}
-
 .library-detail-page .current-card {
   background:
     linear-gradient(145deg, var(--library-soft), transparent 70%),
@@ -324,13 +342,34 @@
   grid-column: 1 / -1;
 }
 
+.library-detail-page #library-links {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+}
+
+.library-detail-page #library-links > .library-section__head {
+  flex: 0 0 auto;
+}
+
 .library-detail-page .link-list {
   display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--th-line-strong) transparent;
+  scrollbar-width: thin;
   margin: 0;
   padding: 8px 10px 10px;
   list-style: none;
+}
+
+.library-detail-page .link-list li {
+  flex-shrink: 0;
 }
 
 .library-detail-page .link-list button {
@@ -420,6 +459,12 @@
   color: var(--th-muted);
   font-size: 12px;
   line-height: 1.65;
+}
+
+.library-detail-page #library-links > .library-empty {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
 
 /* 合并资料弹窗 */

@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { getE2EPort } from './build/config/server';
+
+const webPort = getE2EPort();
+const baseURL = `http://127.0.0.1:${webPort}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -11,7 +15,7 @@ export default defineConfig({
   reporter: 'list',
   outputDir: './test-results',
   use: {
-    baseURL: 'http://127.0.0.1:9527',
+    baseURL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
@@ -28,12 +32,13 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: 'pnpm dev',
-    url: 'http://127.0.0.1:9527',
+    command: `pnpm icons:offline && pnpm exec vp dev --mode test --port ${webPort} --strictPort`,
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
-      PLAYWRIGHT_TEST: '1'
+      PLAYWRIGHT_TEST: '1',
+      VITE_PORT: String(webPort)
     }
   }
 });

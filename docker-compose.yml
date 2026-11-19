@@ -2,14 +2,14 @@
 #
 #   docker compose up -d postgres        # 只起数据库（开发期连它）
 #   docker compose --profile backend up -d   # 数据库 + 后端 API + Worker
-#   docker compose down                  # 停掉；数据在具名卷里，不会丢
+#   docker compose down                  # 停掉；数据库卷和宿主机附件目录不会丢
 #
 # 变量取自同目录的 .env（先 cp .env.example .env）。
 #
 # 命名约定：
 #   项目名    tracehub
 #   容器      tracehub-postgres / tracehub-api
-#   具名卷    tracehub-postgres-data（库）/ tracehub-uploads（附件）
+#   数据      tracehub-postgres-data（数据库卷）/ 宿主机附件目录（默认 ./data/uploads）
 #   网络      tracehub-net，服务之间用服务名互访（postgres:5432）
 #   镜像标签  显式写 PostgreSQL 主版本，不追 latest
 #
@@ -82,7 +82,7 @@ services:
     ports:
       - "${TRACEHUB_API_PORT:-18080}:8000"
     volumes:
-      - tracehub-uploads:/app/data/uploads
+      - ${TRACEHUB_UPLOAD_DIR:-./data/uploads}:/app/data/uploads
     networks:
       - tracehub-net
     healthcheck:
@@ -133,7 +133,7 @@ services:
       AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
       LOCAL_AI_ALLOWED_HOSTS: ${LOCAL_AI_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
     volumes:
-      - tracehub-uploads:/app/data/uploads
+      - ${TRACEHUB_UPLOAD_DIR:-./data/uploads}:/app/data/uploads
     networks:
       - tracehub-net
     security_opt:
@@ -150,8 +150,6 @@ services:
 volumes:
   tracehub-postgres-data:
     name: tracehub-postgres-data
-  tracehub-uploads:
-    name: tracehub-uploads
 
 networks:
   tracehub-net:

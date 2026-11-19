@@ -6,7 +6,7 @@
 ## 部署结构
 
 ```text
-浏览器 → Nginx（静态站点 + /api/ 反向代理）→ API → PostgreSQL / 上传卷
+浏览器 → Nginx（静态站点 + /api/ 反向代理）→ API → PostgreSQL / 宿主机附件目录
 ```
 
 | 组件 | 说明 |
@@ -14,9 +14,9 @@
 | Nginx | 托管前端 `dist/`，把 `/api/` 转发到 API |
 | API | 默认发布到宿主机 `18080`，只允许反向代理访问 |
 | PostgreSQL | 默认绑定 `127.0.0.1:55432`，数据在 `tracehub-postgres-data` |
-| library-worker | 不对外，与 API 共享 `tracehub-uploads` |
+| library-worker | 不对外，与 API 共享同一宿主机附件目录 |
 
-单机单实例，不包含 Kubernetes、Redis、Celery 或独立文件服务。数据库和上传卷必须
+单机单实例，不包含 Kubernetes、Redis、Celery 或独立文件服务。数据库和附件目录必须
 一起备份。
 
 ## 首次部署
@@ -46,6 +46,7 @@ chmod 600 .env
 | `AI_CONFIG_ENCRYPTION_KEY` / `OPS_CONFIG_ENCRYPTION_KEY` | 建议显式设置并长期保存 |
 | `TZ` / `TIMEZONE` | 与业务使用的时区一致 |
 | `TRACEHUB_API_PORT` / `TRACEHUB_DB_PORT` | 默认 `18080` / 仅本机 `55432` |
+| `TRACEHUB_UPLOAD_DIR` | 宿主机附件目录，默认 `./data/uploads` |
 
 ```bash
 openssl rand -hex 32   # SECRET_KEY
@@ -59,6 +60,34 @@ openssl rand -hex 32   # OPS_CONFIG_ENCRYPTION_KEY
 
 Compose 固定 `ENVIRONMENT=production`，启动时拒绝默认密钥、弱数据库口令和默认
 管理员密码。API 端口只允许反向代理访问；同机部署可把端口绑定到 `127.0.0.1`。
+
+附件目录需要能被容器用户 `UID 10001` 写入。首次部署或修改目录后执行：
+
+```bash
+mkdir -p data/uploads
+sudo chown -R 10001:10001 data/uploads
+```
+
+如果设置了 `TRACEHUB_UPLOAD_DIR`，把上面的 `data/uploads` 换成实际目录。
+
+### 从旧版具名卷迁移附件
+
+旧版把附件放在 `tracehub-uploads` 具名卷。切换到宿主机目录前，先停 API 和 Worker，
+把卷内容复制到新目录：
+
+```bash
+docker compose stop api library-worker
+UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
+mkdir -p "$UPLOAD_DIR"
+docker run --rm \
+  -v tracehub-uploads:/from:ro \
+  -v "$(realpath "$UPLOAD_DIR"):/to" \
+  alpine:3.20 \
+  sh -c 'cp -a /from/. /to/'
+sudo chown -R 10001:10001 "$UPLOAD_DIR"
+```
+
+确认附件数量和预览正常后再删除旧卷；不要在新目录验证前直接删除 `tracehub-uploads`。
 
 ### 初始化数据库和管理员
 
@@ -145,7 +174,7 @@ Nginx 终止。按实际网络把反向代理直连地址写入 `TRUSTED_PROXY_I
 
 ## 发布与回滚
 
-发布前先按[备份与恢复](#备份与恢复)备份数据库和上传卷。
+发布前先按[备份与恢复](#备份与恢复)备份数据库和附件目录。
 
 ```bash
 git pull
@@ -167,7 +196,7 @@ curl -fsS http://127.0.0.1:18080/health
 
 1. 代码回滚到上一个版本，重新构建并启动。
 2. 只有确认迁移可逆且数据风险已评估时，才执行 Alembic 降级。
-3. 涉及表结构或数据变更时，优先恢复升级前的数据库和上传卷。
+3. 涉及表结构或数据变更时，优先恢复升级前的数据库和附件目录。
 
 不要执行 `docker compose down -v` 来“重置”生产环境。
 
@@ -187,7 +216,7 @@ docker compose logs --tail=200 library-worker
 - 每日：容器 Up、健康检查 200、Worker 无持续重试、磁盘和备份正常。
 - 每周：检查 API/Worker 错误日志和模型调用。
 - 每月：审查账号权限和备份保留周期，做一次恢复演练。
-- 升级前：先备份数据库和上传卷。
+- 升级前：先备份数据库和附件目录。
 
 Docker 日志由宿主机管理，需配置轮转避免占满磁盘。项目没有内置 Prometheus
 或告警平台，使用外部监控检查 `/health`、容器状态和磁盘空间。
@@ -205,7 +234,7 @@ docker compose restart library-worker
 Worker 使用 PostgreSQL 租约和心跳，正常重启后未完成任务会重试。不要手工删除
 `library_jobs` 或上传临时文件；先看日志和任务状态。
 
-失败时检查：Worker 是否运行、LibreOffice/OCR/磁盘错误、上传卷是否可写、卷是否
+失败时检查：Worker 是否运行、LibreOffice/OCR/磁盘错误、附件目录是否可写、目录是否
 与 API 同路径、是否超过重试上限。资源上限由 `LIBRARY_WORKER_CPUS` 和
 `LIBRARY_WORKER_MEMORY_LIMIT` 控制。
 
@@ -230,16 +259,13 @@ Worker 使用 PostgreSQL 租约和心跳，正常重启后未完成任务会重�
 ```bash
 mkdir -p backups
 STAMP=$(date +%Y%m%d-%H%M%S)
+UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
 
 docker compose exec -T postgres sh -c \
   'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
   > "backups/tracehub-db-$STAMP.dump"
 
-docker run --rm \
-  -v tracehub-uploads:/data:ro \
-  -v "$PWD/backups:/backup" \
-  alpine:3.20 \
-  tar czf "/backup/tracehub-uploads-$STAMP.tar.gz" -C /data .
+tar czf "backups/tracehub-uploads-$STAMP.tar.gz" -C "$UPLOAD_DIR" .
 ```
 
 检查可读性：
@@ -251,7 +277,8 @@ tar tzf "backups/tracehub-uploads-$STAMP.tar.gz" | head
 ```
 
 `.env` 含口令和密钥，不能放在公开目录；用密码管理器或加密 secrets 备份。数据库和
-上传卷用同一个 `STAMP` 组成恢复点。
+附件目录用同一个 `STAMP` 组成恢复点。自定义了 `TRACEHUB_UPLOAD_DIR` 时，执行上述
+命令前先在当前 shell 中设置同名变量。
 
 ### 恢复
 
@@ -259,16 +286,16 @@ tar tzf "backups/tracehub-uploads-$STAMP.tar.gz" | head
 
 ```bash
 docker compose stop api library-worker
+UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
+test -n "$UPLOAD_DIR" && [ "$UPLOAD_DIR" != "/" ] || { echo "附件目录无效"; exit 1; }
 
 docker compose exec -T postgres sh -c \
   'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
   < "backups/tracehub-db-$STAMP.dump"
 
-docker run --rm \
-  -v tracehub-uploads:/data \
-  -v "$PWD/backups:/backup" \
-  alpine:3.20 \
-  sh -c "rm -rf /data/* && tar xzf /backup/tracehub-uploads-$STAMP.tar.gz -C /data"
+rm -rf "$UPLOAD_DIR"/*
+tar xzf "backups/tracehub-uploads-$STAMP.tar.gz" -C "$UPLOAD_DIR"
+sudo chown -R 10001:10001 "$UPLOAD_DIR"
 
 docker compose --profile backend up -d
 ```
@@ -304,18 +331,18 @@ docker compose logs --tail=100 api
 | API 启动后立即退出 | API 日志、`.env`、管理员密码 | 修正生产密钥或默认管理员密码后重启 |
 | 前端刷新路由 404 | Nginx `try_files` | 增加 SPA 回退到 `index.html` |
 | 浏览器报跨域 | `CORS_ORIGINS` | 改成实际前端来源并重启 API |
-| 资料一直处理中 | Worker 状态、日志、磁盘 | 重启 Worker，确认任务租约和上传卷 |
+| 资料一直处理中 | Worker 状态、日志、磁盘 | 重启 Worker，确认任务租约和附件目录 |
 | 上传或预览失败 | `MAX_UPLOAD_MB`、临时磁盘、文件格式、`dist/file-viewer/` | 扩容或换用受支持格式；Office 预览异常时确认静态资源完整发布 |
 | AI 调用全部失败 | 模型配置、调用记录、网络和地址白名单 | 检查 Provider、Key 和出站网络 |
 | 突然大量 401 | `SECRET_KEY` 或令牌版本变化 | 确认是否执行过密钥轮换，必要时重新登录 |
-| 磁盘空间不足 | `docker system df`、上传卷、容器日志 | 清理已确认无用的镜像/日志，扩大卷或磁盘 |
+| 磁盘空间不足 | `docker system df`、附件目录、容器日志 | 清理已确认无用的镜像/日志，扩大磁盘 |
 
 ```bash
 docker image prune
 docker builder prune
 ```
 
-不要执行 `docker compose down -v`，不要直接删除 `tracehub-postgres-data` 或
-`tracehub-uploads`，除非已备份并明确要清空环境。
+不要执行 `docker compose down -v`，不要直接删除 `tracehub-postgres-data` 或宿主机
+附件目录，除非已备份并明确要清空环境。
 
 本地开发问题见 [development.md](development.md#本地排障)。

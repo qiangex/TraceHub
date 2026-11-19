@@ -141,7 +141,7 @@ watch(() => route.hash, scrollToLinks);
 </script>
 
 <template>
-  <NSpin :show="loading">
+  <NSpin class="library-detail-spin" content-class="library-detail-spin__content" :show="loading">
     <PageError
       v-if="loadError"
       :title="loadError === 'not-found' ? '资料不存在或已删除' : '资料加载失败'"
