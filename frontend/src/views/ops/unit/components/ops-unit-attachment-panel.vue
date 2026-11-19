@@ -17,8 +17,6 @@ import {
 import { downloadBlob, formatDateTime } from '@/utils/common';
 import { formatOpsFileSize } from '@/utils/ops';
 import { isPreviewableAttachment } from '@/utils/preview';
-import OpsUnitPreviewDialog from './ops-unit-preview-dialog.vue';
-
 defineOptions({
   name: 'OpsUnitAttachmentPanel'
 });
@@ -275,6 +273,6 @@ function fileTone(attachment: Api.Ops.Attachment) {
       </article>
     </div>
 
-    <OpsUnitPreviewDialog v-model:visible="previewVisible" :attachment="previewTarget" />
+    <AttachmentPreviewDialog v-model:visible="previewVisible" :attachment="previewTarget" source="ops" />
   </section>
 </template>

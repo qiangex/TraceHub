@@ -8,7 +8,7 @@
 
 export type PreviewRenderer = 'image' | 'pdf' | 'markdown' | 'text' | 'csv' | 'office';
 
-/** 与后端 OPS_PREVIEW_TYPES 保持一致；后端上传时已按扩展名归一化 MIME。 */
+/** 与后端 PREVIEW_TYPES 保持一致；后端上传时已按扩展名归一化 MIME。 */
 const ATTACHMENT_RENDERERS: Record<string, PreviewRenderer> = {
   'image/png': 'image',
   'image/jpeg': 'image',

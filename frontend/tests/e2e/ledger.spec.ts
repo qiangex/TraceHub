@@ -45,6 +45,19 @@ test('刷新后保留记录详情右侧标签', async ({ appPage }) => {
   await expect(tabs.getByRole('button', { name: /工时/ })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('记录详情的附件点击后在线预览而不是下载', async ({ appPage }) => {
+  await appPage.goto('/ledger/items/1?tab=attachment');
+
+  const row = appPage.locator('.attachment-row').filter({ hasText: '排查记录.md' });
+  await expect(row).toBeVisible();
+  await row.locator('.attachment-row__main').click();
+
+  const dialog = appPage.getByRole('dialog').filter({ hasText: '排查记录.md' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.md-body')).toContainText('接口返回 500');
+  await expect(appPage).toHaveURL(/\/ledger\/items\/1/);
+});
+
 test('可以从台账新建记录并刷新列表', async ({ appPage, apiMock }) => {
   await appPage.goto('/ledger/items');
   await appPage.getByRole('button', { name: /新建记录/ }).click();

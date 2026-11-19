@@ -370,7 +370,11 @@ function makeItem(index: number, project: Api.Project.ListItem): Api.Item.ListIt
   };
 }
 
-function detailOf(item: Api.Item.ListItem, description: string | null = null): Api.Item.Detail {
+function detailOf(
+  item: Api.Item.ListItem,
+  description: string | null = null,
+  attachments: Api.Attachment.ListItem[] = []
+): Api.Item.Detail {
   return {
     ...item,
     description,
@@ -382,7 +386,7 @@ function detailOf(item: Api.Item.ListItem, description: string | null = null): A
     actual_days: 0,
     worklog_count: 0,
     logs: [],
-    attachments: []
+    attachments
   };
 }
 
@@ -425,6 +429,22 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
   const summaries = projects.map(makeSummary);
   const items = Array.from({ length: 12 }, (_, index) => makeItem(index + 1, projects[index] ?? projects[0]));
   const descriptions = new Map<number, string>([[1, '验收发现的问题，需要确认整改范围。']]);
+  const itemAttachments = new Map<number, Api.Attachment.ListItem[]>([
+    [
+      1,
+      [
+        {
+          id: 1,
+          filename: '排查记录.md',
+          content_type: 'text/markdown',
+          size: 18,
+          uploader: OWNER,
+          created_at: NOW
+        }
+      ]
+    ]
+  ]);
+  const itemAttachmentContent = new Map<number, string>([[1, '# 排查记录\n\n接口返回 500。']]);
   const roleMenuIds = new Map<number, number[]>([[1, [100, 101]]]);
   const currentUser = { ...CURRENT_USER, permissions: [...CURRENT_USER.permissions] };
   const firstLibraryVersion = SEARCH_DOCUMENTS[0].version;
@@ -761,7 +781,30 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       items.unshift(created);
       descriptions.set(id, payload.description ?? '');
       apiMock.createdItems.push(payload);
-      await respond(route, detailOf(created, payload.description ?? null), 201);
+      await respond(route, detailOf(created, payload.description ?? null, itemAttachments.get(created.id) ?? []), 201);
+      return;
+    }
+
+    const attachmentPreviewMatch = path.match(/^\/ledger\/attachments\/(\d+)\/preview$/);
+
+    if (attachmentPreviewMatch && method === 'GET') {
+      const attachmentId = Number(attachmentPreviewMatch[1]);
+      const content = itemAttachmentContent.get(attachmentId);
+
+      if (content === undefined) {
+        await respond(route, { detail: '附件不存在' }, 404);
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/markdown; charset=utf-8',
+        headers: {
+          'Content-Disposition': 'inline; filename="preview.md"',
+          'Cache-Control': 'no-store'
+        },
+        body: content
+      });
       return;
     }
 
@@ -783,7 +826,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       const payload = request.postDataJSON() as { to: Api.Item.Status };
       apiMock.statusChanges.push({ id: item.id, to: payload.to });
       item.status = payload.to;
-      await respond(route, detailOf(item, descriptions.get(item.id) ?? null));
+      await respond(route, detailOf(item, descriptions.get(item.id) ?? null, itemAttachments.get(item.id) ?? []));
       return;
     }
 
@@ -797,7 +840,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
         return;
       }
 
-      await respond(route, detailOf(item, descriptions.get(item.id) ?? null));
+      await respond(route, detailOf(item, descriptions.get(item.id) ?? null, itemAttachments.get(item.id) ?? []));
       return;
     }
 
@@ -829,7 +872,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       });
       if (payload.description !== undefined) descriptions.set(item.id, payload.description ?? '');
       apiMock.updatedItems.push({ id: item.id, payload });
-      await respond(route, detailOf(item, descriptions.get(item.id) ?? null));
+      await respond(route, detailOf(item, descriptions.get(item.id) ?? null, itemAttachments.get(item.id) ?? []));
       return;
     }
 
@@ -1258,6 +1301,17 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
         ocr_used: false,
         warning: null
       });
+      return;
+    }
+
+    const itemLinksMatch = path.match(/^\/library\/items\/(\d+)\/links$/);
+
+    if (itemLinksMatch && method === 'GET') {
+      const itemId = Number(itemLinksMatch[1]);
+      const links = Array.from(libraryLinks.values())
+        .flat()
+        .filter(link => link.item_id === itemId);
+      await respond(route, links);
       return;
     }
 

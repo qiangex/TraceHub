@@ -268,10 +268,6 @@ export function useDocumentActions(options: DocumentActionOptions) {
     void router.push({ name: 'library_document', params: { id } });
   }
 
-  function openItem(item?: Api.Library.LinkedItem | null) {
-    if (item) void router.push({ name: 'ledger_item', params: { id: item.id } });
-  }
-
   return {
     previewVisible,
     previewVersionId,
@@ -294,7 +290,6 @@ export function useDocumentActions(options: DocumentActionOptions) {
     requestRestore,
     importToLedger,
     handleHeroMore,
-    handleMerged,
-    openItem
+    handleMerged
   };
 }

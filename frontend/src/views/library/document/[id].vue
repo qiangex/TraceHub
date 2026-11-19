@@ -30,6 +30,8 @@ const { loading, startLoading, endLoading } = useLoading();
 const documentDetail = ref<Api.Library.Detail | null>(null);
 const loadError = ref<'not-found' | 'error' | null>(null);
 const links = ref<Api.Library.Link[]>([]);
+const itemDrawerVisible = ref(false);
+const itemDrawerItemId = ref<number | null>(null);
 let requestSequence = 0;
 
 const documentId = computed(() => Number(route.params.id));
@@ -62,8 +64,7 @@ const {
   importToLedger,
   handleHeroMore,
   handleMerged,
-  handleVersionMore,
-  openItem
+  handleVersionMore
 } = useDocumentActions({
   documentId,
   documentDetail,
@@ -114,6 +115,13 @@ async function load() {
 
 function backToList() {
   router.push({ name: 'library_documents' });
+}
+
+function openItem(item?: Api.Library.LinkedItem | null) {
+  if (!item) return;
+
+  itemDrawerItemId.value = item.id;
+  itemDrawerVisible.value = true;
 }
 
 function scrollToLinks() {
@@ -291,6 +299,7 @@ watch(() => route.hash, scrollToLinks);
         :document="documentDetail"
         @merged="handleMerged"
       />
+      <ItemDrawer v-model:visible="itemDrawerVisible" :item-id="itemDrawerItemId" />
     </div>
   </NSpin>
 </template>

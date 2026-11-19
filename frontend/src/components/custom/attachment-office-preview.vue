@@ -5,7 +5,7 @@ import type { FileViewerOptions } from '@file-viewer/vue3';
 import { configuredFileViewerRenderers } from 'virtual:file-viewer-renderers';
 import '@file-viewer/vue3/dist/file-viewer3.css';
 
-defineOptions({ name: 'OpsUnitOfficePreview' });
+defineOptions({ name: 'AttachmentOfficePreview' });
 
 const props = defineProps<{
   file: File;
@@ -30,7 +30,7 @@ const options = computed<FileViewerOptions>(() => ({
 </script>
 
 <template>
-  <div class="ops-office-preview">
+  <div class="attachment-office-preview">
     <FileViewer
       :file="props.file"
       :options="options"
@@ -41,7 +41,7 @@ const options = computed<FileViewerOptions>(() => ({
 </template>
 
 <style scoped>
-.ops-office-preview {
+.attachment-office-preview {
   width: 100%;
   height: 100%;
   min-height: 0;

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { formatLocator, libraryRelationLabel } from '@/constants/library';
 import { downloadAttachment } from '@/service/api';
 import { downloadBlob, formatDateTime } from '@/utils/common';
+import { isPreviewableAttachment } from '@/utils/preview';
 
 defineOptions({
   name: 'ItemDrawerLibraryPane'
@@ -11,6 +13,13 @@ defineProps<{
   item: Api.Item.Detail;
   libraryLinks: Api.Library.Link[];
 }>();
+
+const previewTarget = ref<Api.Attachment.ListItem | null>(null);
+const previewVisible = ref(false);
+const documentPreviewVisible = ref(false);
+const documentPreviewId = ref<number | null>(null);
+const documentPreviewVersionId = ref<number | null>(null);
+const documentPreviewLocator = ref<Record<string, unknown> | null>(null);
 
 function sizeInKb(size: number) {
   return `${Math.max(1, Math.round(size / 1024))} KB`;
@@ -22,6 +31,23 @@ async function downloadFile(file: Api.Attachment.ListItem) {
   if (blob) {
     downloadBlob(blob, filename ?? file.filename);
   }
+}
+
+function openFile(file: Api.Attachment.ListItem) {
+  if (!isPreviewableAttachment(file.content_type)) {
+    void downloadFile(file);
+    return;
+  }
+
+  previewTarget.value = file;
+  previewVisible.value = true;
+}
+
+function openDocument(link: Api.Library.Link) {
+  documentPreviewId.value = link.document_id;
+  documentPreviewVersionId.value = link.version_id;
+  documentPreviewLocator.value = link.locator ?? null;
+  documentPreviewVisible.value = true;
 }
 </script>
 
@@ -43,7 +69,14 @@ async function downloadFile(file: Api.Attachment.ListItem) {
             <SvgIcon icon="mdi:file-document-outline" />
           </span>
           <div class="item-drawer__link-body">
-            <div class="item-drawer__link-title">{{ link.document?.title ?? '未命名资料' }}</div>
+            <button
+              type="button"
+              class="item-drawer__link-title item-drawer__link-title--button"
+              :title="`预览 ${link.document?.title ?? '未命名资料'}`"
+              @click="openDocument(link)"
+            >
+              {{ link.document?.title ?? '未命名资料' }}
+            </button>
             <p class="item-drawer__link-meta">
               {{ link.document?.project?.name ?? '未归类项目' }}
               · V{{ link.version?.version_no ?? '?' }}
@@ -53,6 +86,9 @@ async function downloadFile(file: Api.Attachment.ListItem) {
             <p v-if="link.note" class="item-drawer__link-note">{{ link.note }}</p>
             <blockquote v-if="link.quote" class="item-drawer__link-quote">{{ link.quote }}</blockquote>
           </div>
+          <NButton size="tiny" quaternary :title="`预览 ${link.document?.title ?? '资料'}`" @click="openDocument(link)">
+            <template #icon><SvgIcon icon="mdi:eye-outline" /></template>
+          </NButton>
         </li>
       </ul>
     </section>
@@ -68,7 +104,7 @@ async function downloadFile(file: Api.Attachment.ListItem) {
             <SvgIcon icon="mdi:paperclip" />
           </span>
           <div class="item-drawer__attachment-body">
-            <button type="button" class="item-drawer__attachment-download" @click="downloadFile(file)">
+            <button type="button" class="item-drawer__attachment-download" @click="openFile(file)">
               {{ file.filename }}
             </button>
             <p>
@@ -77,6 +113,15 @@ async function downloadFile(file: Api.Attachment.ListItem) {
               · {{ formatDateTime(file.created_at) }}
             </p>
           </div>
+          <NButton
+            v-if="isPreviewableAttachment(file.content_type)"
+            size="tiny"
+            quaternary
+            :title="`下载 ${file.filename}`"
+            @click="downloadFile(file)"
+          >
+            <template #icon><SvgIcon icon="mdi:download-outline" /></template>
+          </NButton>
         </li>
       </ul>
     </section>
@@ -85,6 +130,14 @@ async function downloadFile(file: Api.Attachment.ListItem) {
       <SvgIcon icon="mdi:bookshelf" />
       <span>暂无关联资料或附件</span>
     </div>
+
+    <AttachmentPreviewDialog v-model:visible="previewVisible" :attachment="previewTarget" />
+    <LibraryPreviewDialog
+      v-model:visible="documentPreviewVisible"
+      :document-id="documentPreviewId"
+      :version-id="documentPreviewVersionId"
+      :locator="documentPreviewLocator"
+    />
   </section>
 </template>
 
@@ -142,11 +195,26 @@ async function downloadFile(file: Api.Attachment.ListItem) {
 }
 
 .item-drawer__link-title {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
   color: var(--th-ink);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.item-drawer__link-title--button {
+  cursor: pointer;
+}
+
+.item-drawer__link-title--button:hover {
+  color: rgb(var(--primary-color));
+  text-decoration: underline;
 }
 
 .item-drawer__link-meta,

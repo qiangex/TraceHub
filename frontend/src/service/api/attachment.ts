@@ -19,6 +19,15 @@ export function deleteAttachment(id: number) {
   return request<void>({ url: `/ledger/attachments/${id}`, method: 'delete' });
 }
 
+/** 读取已鉴权的附件预览 */
+export function fetchAttachmentPreview(id: number) {
+  return request<Blob, 'blob'>({
+    url: `/ledger/attachments/${id}/preview`,
+    method: 'get',
+    responseType: 'blob'
+  });
+}
+
 /** 下载附件；走统一请求实例以携带登录态。 */
 export async function downloadAttachment(id: number) {
   const { data, error, response } = await request<Blob, 'blob'>({

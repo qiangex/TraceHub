@@ -1,19 +1,35 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onErrorCaptured, ref, watch } from 'vue';
 import { useThemeStore } from '@/store/modules/theme';
-import { downloadOpsAttachment, fetchOpsAttachmentPreview } from '@/service/api';
+import {
+  downloadAttachment,
+  downloadOpsAttachment,
+  fetchAttachmentPreview,
+  fetchOpsAttachmentPreview
+} from '@/service/api';
 import { downloadBlob } from '@/utils/common';
 import { formatOpsFileSize } from '@/utils/ops';
 import { attachmentRenderer } from '@/utils/preview';
 
 defineOptions({
-  name: 'OpsUnitPreviewDialog'
+  name: 'AttachmentPreviewDialog'
 });
 
-const OpsOfficePreview = defineAsyncComponent(() => import('./ops-unit-office-preview.vue'));
+const AttachmentOfficePreview = defineAsyncComponent(() => import('./attachment-office-preview.vue'));
+
+type AttachmentSource = 'ledger' | 'ops';
+type PreviewTarget = Api.Attachment.ListItem | Api.Ops.Attachment;
 
 /** 附件预览只处理后端允许的安全类型，其他格式一律引导下载。 */
-const props = defineProps<{ attachment: Api.Ops.Attachment | null }>();
+const props = withDefaults(
+  defineProps<{
+    attachment: PreviewTarget | null;
+    source?: AttachmentSource;
+  }>(),
+  {
+    source: 'ledger'
+  }
+);
 const visible = defineModel<boolean>('visible', { required: true });
 const themeStore = useThemeStore();
 
@@ -40,6 +56,14 @@ watch(
   { immediate: true }
 );
 
+function loadPreview(id: number) {
+  return props.source === 'ops' ? fetchOpsAttachmentPreview(id) : fetchAttachmentPreview(id);
+}
+
+function loadDownload(id: number) {
+  return props.source === 'ops' ? downloadOpsAttachment(id) : downloadAttachment(id);
+}
+
 async function load() {
   const version = ++loadVersion;
   const target = props.attachment;
@@ -53,13 +77,13 @@ async function load() {
 
   kind.value = nextKind;
   if (nextKind === 'office') {
-    void import('./ops-unit-office-preview.vue').catch(() => {
+    void import('./attachment-office-preview.vue').catch(() => {
       // 预加载失败时由异步组件的错误处理兜底。
     });
   }
   loading.value = true;
   try {
-    const { data, error } = await fetchOpsAttachmentPreview(target.id);
+    const { data, error } = await loadPreview(target.id);
     if (version !== loadVersion || !visible.value) return;
     if (error || !data) {
       errorMessage.value = '附件预览加载失败，请稍后重试或下载查看。';
@@ -166,7 +190,7 @@ function clearPreview() {
 
 async function download() {
   if (!props.attachment) return;
-  const { blob, filename } = await downloadOpsAttachment(props.attachment.id);
+  const { blob, filename } = await loadDownload(props.attachment.id);
   if (blob) downloadBlob(blob, filename ?? props.attachment.filename);
 }
 
@@ -181,7 +205,7 @@ onBeforeUnmount(clearPreview);
     :tall="tallPreview"
     @closed="handleAfterLeave"
   >
-    <div class="ops-preview__stage" :class="{ 'is-tall': tallPreview }">
+    <div class="attachment-preview__stage" :class="{ 'is-tall': tallPreview }">
       <NEmpty v-if="errorMessage" :description="errorMessage">
         <template #extra>
           <NButton size="small" :disabled="!props.attachment" @click="download">下载附件</NButton>
@@ -189,28 +213,28 @@ onBeforeUnmount(clearPreview);
       </NEmpty>
       <img
         v-else-if="kind === 'image' && objectUrl"
-        class="ops-preview__image"
+        class="attachment-preview__image"
         :src="objectUrl"
         :alt="props.attachment?.filename ?? '附件图片'"
       />
       <PdfDocumentPreview v-else-if="kind === 'pdf' && pdfBlob" :blob="pdfBlob" />
       <MarkdownBlock
         v-else-if="kind === 'markdown'"
-        class="ops-preview__markdown"
+        class="attachment-preview__markdown"
         :source="textContent"
       />
-      <pre v-else-if="kind === 'text' || kind === 'csv'" class="ops-preview__text">{{ textContent }}</pre>
-      <div v-else-if="kind === 'office' && officeFile" class="ops-preview__office">
-        <OpsOfficePreview
+      <pre v-else-if="kind === 'text' || kind === 'csv'" class="attachment-preview__text">{{ textContent }}</pre>
+      <div v-else-if="kind === 'office' && officeFile" class="attachment-preview__office">
+        <AttachmentOfficePreview
           :file="officeFile"
           :dark="themeStore.darkMode"
           @loaded="handleOfficeLoaded"
           @failed="handleOfficeFailed"
         />
-        <Transition name="ops-preview-fade">
+        <Transition name="attachment-preview-fade">
           <div
             v-if="!officeReady && !errorMessage"
-            class="ops-preview__office-loading"
+            class="attachment-preview__office-loading"
             role="status"
             aria-live="polite"
           >
@@ -219,7 +243,7 @@ onBeforeUnmount(clearPreview);
           </div>
         </Transition>
       </div>
-      <div v-else-if="!loading && !errorMessage" class="ops-preview__placeholder">
+      <div v-else-if="!loading && !errorMessage" class="attachment-preview__placeholder">
         <SvgIcon icon="mdi:file-eye-outline" />
         <span>正在准备预览</span>
       </div>
@@ -228,7 +252,27 @@ onBeforeUnmount(clearPreview);
 </template>
 
 <style scoped>
-.ops-preview__markdown {
+.attachment-preview__stage {
+  display: flex;
+  min-height: 180px;
+  max-height: calc(100vh - 250px);
+  flex-direction: column;
+  align-items: stretch;
+  overflow: auto;
+  border: 1px solid var(--th-line);
+  border-radius: 9px;
+  padding: 12px;
+  background: var(--th-sunken);
+}
+
+.attachment-preview__stage.is-tall {
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  flex: 1 1 auto;
+}
+
+.attachment-preview__markdown {
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -236,7 +280,54 @@ onBeforeUnmount(clearPreview);
   overflow-x: auto;
 }
 
-.ops-preview__office-loading {
+.attachment-preview__image {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  max-height: calc(100vh - 280px);
+  object-fit: contain;
+}
+
+.attachment-preview__stage.is-tall .attachment-preview__image {
+  max-height: 100%;
+}
+
+.attachment-preview__office {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 280px);
+  min-height: 360px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--th-panel);
+}
+
+.attachment-preview__stage.is-tall .attachment-preview__office {
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  flex: 1 1 auto;
+}
+
+.attachment-preview__text {
+  width: 100%;
+  max-height: calc(100vh - 280px);
+  margin: 0;
+  overflow: auto;
+  color: var(--th-ink-soft);
+  font-family: var(--font-family-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.attachment-preview__stage.is-tall .attachment-preview__text {
+  height: auto;
+  max-height: none;
+  flex: 1 1 auto;
+}
+
+.attachment-preview__office-loading {
   position: absolute;
   z-index: 2;
   inset: 0;
@@ -251,13 +342,28 @@ onBeforeUnmount(clearPreview);
   font-size: 11px;
 }
 
-.ops-preview-fade-enter-active,
-.ops-preview-fade-leave-active {
+.attachment-preview__placeholder {
+  display: flex;
+  min-height: 156px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--th-muted);
+  font-size: 11px;
+}
+
+.attachment-preview__placeholder svg {
+  font-size: 24px;
+}
+
+.attachment-preview-fade-enter-active,
+.attachment-preview-fade-leave-active {
   transition: opacity 0.15s ease;
 }
 
-.ops-preview-fade-enter-from,
-.ops-preview-fade-leave-to {
+.attachment-preview-fade-enter-from,
+.attachment-preview-fade-leave-to {
   opacity: 0;
 }
 </style>

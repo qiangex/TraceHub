@@ -378,7 +378,7 @@ test('Markdown 预览的宽内容从左侧开始展示', async ({ appPage }) => 
   await markdownRow.getByRole('button', { name: '预览' }).click();
 
   const dialog = appPage.getByRole('dialog').filter({ hasText: '部署手册.md' });
-  const stage = dialog.locator('.ops-preview__stage');
+  const stage = dialog.locator('.attachment-preview__stage');
   const markdownBody = dialog.locator('.md-body');
   await expect(markdownBody).toContainText('左侧内容必须完整显示');
 

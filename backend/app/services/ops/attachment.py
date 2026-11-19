@@ -14,7 +14,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.data_scope import DataScope, apply_ops_scope
-from app.core.storage import FilePayload, Storage, content_disposition, get_storage, ops_attachment_key
+from app.core.preview import PREVIEW_TYPES, build_preview_payload
+from app.core.storage import (
+    FilePayload,
+    Storage,
+    content_disposition,
+    get_storage,
+    ops_attachment_key,
+)
 from app.db.base import utcnow
 from app.models import OpsAttachment, OpsUnit, User
 from app.services.ops.change_log import add_action_log
@@ -23,27 +30,8 @@ from app.services.ops.unit.query import get_unit
 
 logger = logging.getLogger(__name__)
 
-OPS_PREVIEW_TYPES = frozenset(
-    {
-        "image/png",
-        "image/jpeg",
-        "image/gif",
-        "image/webp",
-        "application/pdf",
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.ms-excel",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.ms-powerpoint",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "text/csv",
-        "text/plain",
-        "text/markdown",
-    }
-)
-
 # 预览白名单之外，只额外放开压缩包和文本类高风险格式（仅允许下载）。
-OPS_UPLOAD_TYPES = OPS_PREVIEW_TYPES | frozenset(
+OPS_UPLOAD_TYPES = PREVIEW_TYPES | frozenset(
     {
         "application/zip",
         "application/x-7z-compressed",
@@ -219,24 +207,10 @@ def get_attachment(
 
 def build_preview_file(attachment: OpsAttachment) -> FilePayload:
     """构造可安全内嵌预览的附件内容与响应头。"""
-    content_type = (attachment.content_type or "").split(";", 1)[0].strip().lower()
-    if content_type not in OPS_PREVIEW_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="该文件类型不支持在线预览，请下载查看",
-        )
-    storage = get_storage()
-    if not storage.exists(attachment.storage_key):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="附件文件已丢失")
-    return FilePayload(
-        chunks=storage.iter_bytes(attachment.storage_key),
-        media_type=content_type,
-        headers={
-            "Content-Disposition": content_disposition(attachment.filename, inline=True),
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox",
-        },
+    return build_preview_payload(
+        storage_key=attachment.storage_key,
+        filename=attachment.filename,
+        content_type=attachment.content_type,
     )
 
 

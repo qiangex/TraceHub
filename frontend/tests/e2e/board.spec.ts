@@ -85,3 +85,19 @@ test('无编辑权限时看板只读，不能拖拽或打开状态菜单', async
   );
   await expect(appPage.getByTitle('更改状态')).toHaveCount(0);
 });
+
+test('点击看板卡片在抽屉中查看记录详情，不跳转页面', async ({ appPage }) => {
+  await appPage.goto('/ledger/board');
+
+  const firstCard = appPage.locator('.th-board-lane').filter({ hasText: '待处理' }).locator('.board-card').first();
+  await firstCard.locator('.board-card__title').click();
+
+  const drawer = appPage.locator('.n-drawer').filter({ hasText: '记录详情' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toContainText('TH-1');
+  await expect(appPage).toHaveURL(/\/ledger\/board/);
+
+  await appPage.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(appPage.locator('.th-board-lane')).toHaveCount(3);
+});

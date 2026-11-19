@@ -1,5 +1,7 @@
 """记录增删改查与状态流转。"""
 
+import io
+
 
 def create_item(client, headers, **overrides):
     """创建测试用台账记录。"""
@@ -285,3 +287,46 @@ def test_sort_by_title(client, auth_headers):
     response = client.get("/api/v1/ledger/items?sort=title", headers=auth_headers)
     assert response.status_code == 200
     assert [item["title"] for item in response.json()["items"]] == ["A 任务", "B 任务", "C 任务"]
+
+
+def test_item_attachment_preview_inline_and_type_guard(client, auth_headers):
+    """记录附件预览必须内嵌返回，且 SVG 等高危类型只能下载。"""
+    item = create_item(client, auth_headers)
+    uploaded = client.post(
+        f"/api/v1/ledger/items/{item['id']}/attachments",
+        files={"file": ("排查记录.md", io.BytesIO(b"# notes"), "text/markdown")},
+        headers=auth_headers,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    attachment = uploaded.json()
+
+    preview = client.get(
+        f"/api/v1/ledger/attachments/{attachment['id']}/preview",
+        headers=auth_headers,
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.content == b"# notes"
+    assert preview.headers["content-type"].startswith("text/markdown")
+    assert preview.headers["content-disposition"].startswith("inline")
+    assert preview.headers["cache-control"] == "no-store"
+    assert preview.headers["x-content-type-options"] == "nosniff"
+    assert preview.headers["content-security-policy"] == "sandbox"
+
+    svg_upload = client.post(
+        f"/api/v1/ledger/items/{item['id']}/attachments",
+        files={"file": ("payload.svg", io.BytesIO(b"<svg/>"), "image/svg+xml")},
+        headers=auth_headers,
+    )
+    assert svg_upload.status_code == 201, svg_upload.text
+    svg_preview = client.get(
+        f"/api/v1/ledger/attachments/{svg_upload.json()['id']}/preview",
+        headers=auth_headers,
+    )
+    assert svg_preview.status_code == 415
+
+    svg_download = client.get(
+        f"/api/v1/ledger/attachments/{svg_upload.json()['id']}/download",
+        headers=auth_headers,
+    )
+    assert svg_download.status_code == 200
+    assert svg_download.headers["content-disposition"].startswith("attachment")

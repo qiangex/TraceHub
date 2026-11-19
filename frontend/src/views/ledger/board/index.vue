@@ -9,6 +9,7 @@ import { changeItemStatus, fetchItemBoard } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import { useAuth } from '@/hooks/business/use-auth';
 import { PERM_ITEM_EDIT } from '@/constants/permissions';
+import ItemDrawer from '@/components/custom/item-drawer.vue';
 import BoardCard from './components/board-card.vue';
 import { BOARD_STATUS_ORDER, boardStatusMeta } from './modules/board-meta';
 
@@ -35,6 +36,8 @@ const draggingId = ref<number | null>(null);
 const dragOverColumn = ref<string | null>(null);
 const columnPages = ref<Record<string, number>>({});
 const loadingColumns = ref<Record<string, boolean>>({});
+const drawerVisible = ref(false);
+const drawerItemId = ref<number | null>(null);
 let requestSequence = 0;
 
 const orderedColumns = computed(() => {
@@ -225,6 +228,13 @@ function toggleArchive() {
   showClosed.value = !showClosed.value;
 }
 
+function openItem(item: Api.Item.ListItem) {
+  if (draggingId.value) return;
+
+  drawerItemId.value = item.id;
+  drawerVisible.value = true;
+}
+
 watch(projectId, () => {
   syncQuery();
   void load();
@@ -318,6 +328,7 @@ onUnmounted(() => itemChangedBus.off(load));
                       :dragging="draggingId === item.id"
                       :can-edit="canEdit"
                       @change-status="changeStatus(item, $event)"
+                      @open="openItem(item)"
                     />
                   </div>
 
@@ -432,6 +443,7 @@ onUnmounted(() => itemChangedBus.off(load));
                         :dragging="draggingId === item.id"
                         :can-edit="canEdit"
                         @change-status="changeStatus(item, $event)"
+                        @open="openItem(item)"
                       />
                     </div>
 
@@ -456,6 +468,8 @@ onUnmounted(() => itemChangedBus.off(load));
         </div>
       </div>
     </NSpin>
+
+    <ItemDrawer v-model:visible="drawerVisible" :item-id="drawerItemId" />
   </div>
 </template>
 

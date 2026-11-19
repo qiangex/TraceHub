@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.preview import build_preview_payload
 from app.core.storage import FilePayload, attachment_key, attachment_prefix, content_disposition, get_storage
 from app.models import Attachment, Item, User
 
@@ -124,6 +125,15 @@ def build_download_file(attachment: Attachment) -> FilePayload:
         chunks=storage.iter_bytes(attachment.storage_key),
         media_type=attachment.content_type or "application/octet-stream",
         headers={"Content-Disposition": content_disposition(attachment.filename)},
+    )
+
+
+def build_preview_file(attachment: Attachment) -> FilePayload:
+    """构造可安全内嵌预览的附件内容与响应头。"""
+    return build_preview_payload(
+        storage_key=attachment.storage_key,
+        filename=attachment.filename,
+        content_type=attachment.content_type,
     )
 
 

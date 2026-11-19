@@ -639,7 +639,7 @@
 
 .board-card.is-readonly,
 .board-card.is-readonly:active {
-  cursor: default;
+  cursor: pointer;
 }
 
 .board-card.is-readonly:hover {
@@ -713,14 +713,21 @@
 .board-card__title {
   display: -webkit-box;
   overflow: hidden;
+  width: 100%;
+  border: 0;
+  padding: 0;
   color: var(--th-ink);
+  background: transparent;
+  font: inherit;
   font-size: 14px;
   font-weight: 640;
   line-height: 1.42;
   letter-spacing: -0.012em;
+  text-align: left;
   text-decoration: none;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  cursor: pointer;
   transition: color 0.16s ease;
 }
 

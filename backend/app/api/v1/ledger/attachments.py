@@ -67,6 +67,20 @@ def download_item_attachment(
     return StreamingResponse(file.chunks, media_type=file.media_type, headers=file.headers)
 
 
+@router.get("/attachments/{attachment_id}/preview", summary="预览附件")
+def preview_item_attachment(
+    attachment_id: int,
+    db: DbSession,
+    user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
+) -> StreamingResponse:
+    """返回可安全内嵌预览的附件内容。"""
+    attachment = attachment_service.get_attachment(db, attachment_id)
+    get_readable_item(db, user, attachment.item_id)
+
+    file = attachment_service.build_preview_file(attachment)
+    return StreamingResponse(file.chunks, media_type=file.media_type, headers=file.headers)
+
+
 @router.delete("/attachments/{attachment_id}", response_model=Message, summary="删除附件")
 def delete_item_attachment(
     attachment_id: int,

@@ -13,6 +13,8 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AppProvider: typeof import('./../components/common/app-provider.vue')['default']
+    AttachmentOfficePreview: typeof import('./../components/custom/attachment-office-preview.vue')['default']
+    AttachmentPreviewDialog: typeof import('./../components/custom/attachment-preview-dialog.vue')['default']
     BetterScroll: typeof import('./../components/common/better-scroll.vue')['default']
     ButtonIcon: typeof import('./../components/common/button-icon.vue')['default']
     DarkModeContainer: typeof import('./../components/common/dark-mode-container.vue')['default']
@@ -123,6 +125,8 @@ declare module 'vue' {
 // For TSX support
 declare global {
   const AppProvider: typeof import('./../components/common/app-provider.vue')['default']
+  const AttachmentOfficePreview: typeof import('./../components/custom/attachment-office-preview.vue')['default']
+  const AttachmentPreviewDialog: typeof import('./../components/custom/attachment-preview-dialog.vue')['default']
   const BetterScroll: typeof import('./../components/common/better-scroll.vue')['default']
   const ButtonIcon: typeof import('./../components/common/button-icon.vue')['default']
   const DarkModeContainer: typeof import('./../components/common/dark-mode-container.vue')['default']

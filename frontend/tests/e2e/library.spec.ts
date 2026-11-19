@@ -88,6 +88,41 @@ test('资料移入回收站后可以恢复', async ({ appPage, apiMock }) => {
   expect(apiMock.libraryActions).toContain('restore:1');
 });
 
+test('资料详情的关联台账在抽屉中打开且不离开当前资料', async ({ appPage }) => {
+  await appPage.goto('/library/documents/1');
+
+  const linkItem = appPage.locator('.link-list li').first();
+  await expect(linkItem).toBeVisible();
+  await linkItem.getByRole('button').click();
+
+  const drawer = appPage.locator('.n-drawer').filter({ hasText: '记录详情' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toContainText('快速核对');
+  await expect(appPage).toHaveURL(/\/library\/documents\/1$/);
+
+  await appPage.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(appPage.getByRole('heading', { name: '接口规范', level: 1 })).toBeVisible();
+});
+
+test('抽屉里的记录详情可以直接预览关联资料', async ({ appPage }) => {
+  await appPage.goto('/library/documents/1');
+
+  await appPage.locator('.link-list li').first().getByRole('button').click();
+  const drawer = appPage.locator('.n-drawer').filter({ hasText: '记录详情' });
+  await expect(drawer).toBeVisible();
+
+  await drawer.getByRole('tab', { name: /资料/ }).click();
+  const linkTitle = drawer.locator('.item-drawer__link-title--button').first();
+  await expect(linkTitle).toBeVisible();
+  await linkTitle.click();
+
+  const preview = appPage.getByRole('dialog').filter({ hasText: '资料预览' });
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText('权限校验');
+  await expect(appPage).toHaveURL(/\/library\/documents\/1$/);
+});
+
 test('资料当前版本可以创建台账导入任务', async ({ appPage, apiMock }) => {
   await appPage.goto('/library/documents/1');
 

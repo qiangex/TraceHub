@@ -19,6 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   changeStatus: [status: Api.Item.Status];
+  open: [];
 }>();
 
 const typeLabel = computed(() => labelOf(ITEM_TYPES, props.item.type));
@@ -45,6 +46,21 @@ const statusOptions = computed<DropdownOption[]>(() =>
   }))
 );
 
+let pointerOrigin: { x: number; y: number } | null = null;
+
+function onPointerDown(event: PointerEvent) {
+  pointerOrigin = { x: event.clientX, y: event.clientY };
+}
+
+function onCardClick(event: MouseEvent) {
+  const origin = pointerOrigin;
+  pointerOrigin = null;
+
+  if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 4) return;
+
+  emit('open');
+}
+
 function handleStatusSelect(key: string | number) {
   emit('changeStatus', key as Api.Item.Status);
 }
@@ -56,6 +72,8 @@ function handleStatusSelect(key: string | number) {
     :class="{ 'is-dragging': dragging, 'is-overdue': overdue, 'is-readonly': !canEdit }"
     :style="{ '--card-type': typeColor, '--card-priority': priorityColor }"
     :title="`最后更新 ${formatDate(item.last_activity_at)}`"
+    @pointerdown="onPointerDown"
+    @click="onCardClick"
   >
     <header class="board-card__top">
       <span class="board-card__type">{{ typeLabel }}</span>
@@ -65,15 +83,23 @@ function handleStatusSelect(key: string | number) {
         {{ priorityLabel }}
       </span>
       <NDropdown v-if="canEdit" :options="statusOptions" trigger="click" @select="handleStatusSelect">
-        <NButton class="board-card__menu" size="tiny" quaternary circle title="更改状态" @mousedown.stop>
+        <NButton
+          class="board-card__menu"
+          size="tiny"
+          quaternary
+          circle
+          title="更改状态"
+          @mousedown.stop
+          @click.stop
+        >
           <template #icon><SvgIcon icon="mdi:dots-horizontal" /></template>
         </NButton>
       </NDropdown>
     </header>
 
-    <RouterLink class="board-card__title" :to="{ name: 'ledger_item', params: { id: item.id } }" draggable="false">
+    <button class="board-card__title" type="button" draggable="false" @click.stop="onCardClick">
       {{ item.title }}
-    </RouterLink>
+    </button>
 
     <div v-if="item.project || item.tags.length" class="board-card__context">
       <span v-if="item.project" class="board-card__project">

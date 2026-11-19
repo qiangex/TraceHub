@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { UploadCustomRequestOptions } from 'naive-ui';
 import { ITEM_WRITE_MENU_KEYS } from '@/constants/menu-access';
 import { PERM_ATTACHMENT_ADD, PERM_ATTACHMENT_REMOVE } from '@/constants/permissions';
 import { useAuth } from '@/hooks/business/use-auth';
 import { deleteAttachment, downloadAttachment, uploadAttachment } from '@/service/api';
 import { downloadBlob } from '@/utils/common';
+import { isPreviewableAttachment } from '@/utils/preview';
 
 defineOptions({
   name: 'ItemAttachmentPanel'
@@ -16,6 +17,8 @@ const props = defineProps<{ itemId: number; attachments: Api.Attachment.ListItem
 
 const emit = defineEmits<{ changed: [] }>();
 const { hasAuth, hasMenuAccess } = useAuth();
+const previewTarget = ref<Api.Attachment.ListItem | null>(null);
+const previewVisible = ref(false);
 const canUploadAttachments = computed(
   () => hasMenuAccess(ITEM_WRITE_MENU_KEYS) && hasAuth(PERM_ATTACHMENT_ADD)
 );
@@ -42,6 +45,16 @@ async function downloadFile(file: Api.Attachment.ListItem) {
   if (blob) {
     downloadBlob(blob, filename ?? file.filename);
   }
+}
+
+function openFile(file: Api.Attachment.ListItem) {
+  if (!isPreviewableAttachment(file.content_type)) {
+    void downloadFile(file);
+    return;
+  }
+
+  previewTarget.value = file;
+  previewVisible.value = true;
 }
 
 function removeAttachment(id: number) {
@@ -113,11 +126,21 @@ function sizeInKb(size: number) {
               type="button"
               class="attachment-row__main"
               :title="file.filename"
-              @click="downloadFile(file)"
+              @click="openFile(file)"
             >
               <span>{{ file.filename }}</span>
               <small>{{ sizeInKb(file.size) }}</small>
             </button>
+            <NButton
+              v-if="isPreviewableAttachment(file.content_type)"
+              size="tiny"
+              quaternary
+              :title="`下载 ${file.filename}`"
+              @click="downloadFile(file)"
+            >
+              <template #icon><SvgIcon icon="mdi:download-outline" /></template>
+              下载
+            </NButton>
             <NButton
               v-if="canRemoveAttachments"
               size="tiny"
@@ -132,6 +155,8 @@ function sizeInKb(size: number) {
         </ul>
       </div>
     </div>
+
+    <AttachmentPreviewDialog v-model:visible="previewVisible" :attachment="previewTarget" />
   </section>
 </template>
 
