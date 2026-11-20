@@ -75,6 +75,7 @@ def commit_import(
     data_scope: DataScope | None,
     *,
     import_task_id: int | None = None,
+    batch_owner_id: int | None = None,
     commit: bool = True,
 ):
     """把导入草稿写入资料库或台账。"""
@@ -90,7 +91,14 @@ def commit_import(
     )
     result: dict | None = None
     try:
-        result = commit_entries(db, base_payload, actor, data_scope=data_scope, commit=False)
+        result = commit_entries(
+            db,
+            base_payload,
+            actor,
+            data_scope=data_scope,
+            batch_owner_id=batch_owner_id,
+            commit=False,
+        )
         for item_brief in result["items"]:
             existing = db.execute(
                 select(LibraryItemLink).where(

@@ -18,12 +18,11 @@ from urllib.parse import quote
 
 from app.core.config import settings
 
-SHARD_COUNT = 256
-ATTACHMENTS_ROOT = "ledger/attachments"
-OPS_ATTACHMENTS_ROOT = "ops/attachments"
-DOCUMENTS_ROOT = "library/documents"
-STAGING_ROOT = "library/staging"
-IMPORTS_ROOT = "tmp/document-imports"
+ATTACHMENTS_ROOT = "ledger"
+OPS_ATTACHMENTS_ROOT = "ops"
+DOCUMENTS_ROOT = "docs"
+STAGING_ROOT = "stage"
+IMPORTS_ROOT = "imports"
 
 
 @dataclass(frozen=True)
@@ -68,7 +67,11 @@ class Storage(Protocol):
         ...
 
     def delete_prefix(self, prefix: str) -> None:
-        """删除指定前缀下的全部对象。"""
+        """删除指定前缀下的全部对象。
+
+        必须按路径边界匹配：删 `ledger/1` 不能连带 `ledger/10`。接对象存储时
+        不要直接拿字符串前缀过滤，要先补一个 `/` 或按路径分量判断。
+        """
         ...
 
     def move(self, source_key: str, target_key: str) -> None:
@@ -84,7 +87,7 @@ class Storage(Protocol):
         ...
 
     def iter_objects(self, prefix: str) -> Iterator[StoredObject]:
-        """遍历指定前缀下的对象。"""
+        """遍历指定前缀下的对象；匹配规则与 `delete_prefix` 一致，按路径边界。"""
         ...
 
 
@@ -220,36 +223,31 @@ def content_disposition(filename: str, *, inline: bool = False) -> str:
     return f"{disposition}; filename=\"{safe_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
-def shard_for(identifier: int) -> str:
-    """用稳定 ID 做两级散列，避免单个目录随生产数据增长无限膨胀。"""
-    return f"{identifier % SHARD_COUNT:02x}"
-
-
 def attachment_key(item_id: int, suffix: str) -> str:
     """生成附件对象键。"""
     suffix = normalized_suffix(suffix)
-    return f"{ATTACHMENTS_ROOT}/{shard_for(item_id)}/{item_id}/{uuid.uuid4().hex}{suffix}"
+    return f"{ATTACHMENTS_ROOT}/{item_id}/{uuid.uuid4().hex}{suffix}"
 
 
 def attachment_prefix(item_id: int) -> str:
     """返回附件对象键前缀。"""
-    return f"{ATTACHMENTS_ROOT}/{shard_for(item_id)}/{item_id}"
+    return f"{ATTACHMENTS_ROOT}/{item_id}"
 
 
 def ops_attachment_key(unit_id: int, suffix: str) -> str:
     """生成运维档案附件对象键。"""
     suffix = normalized_suffix(suffix)
-    return f"{OPS_ATTACHMENTS_ROOT}/{shard_for(unit_id)}/{unit_id}/{uuid.uuid4().hex}{suffix}"
+    return f"{OPS_ATTACHMENTS_ROOT}/{unit_id}/{uuid.uuid4().hex}{suffix}"
 
 
 def ops_attachment_prefix(unit_id: int) -> str:
     """返回运维档案附件对象键前缀。"""
-    return f"{OPS_ATTACHMENTS_ROOT}/{shard_for(unit_id)}/{unit_id}"
+    return f"{OPS_ATTACHMENTS_ROOT}/{unit_id}"
 
 
 def document_prefix(document_id: int) -> str:
     """返回资料对象键前缀。"""
-    return f"{DOCUMENTS_ROOT}/{shard_for(document_id)}/{document_id}"
+    return f"{DOCUMENTS_ROOT}/{document_id}"
 
 
 def document_version_prefix(document_id: int, version_no: int) -> str:
@@ -271,12 +269,10 @@ def staging_upload_prefix(
     batch_id: str,
     *,
     upload_token: str | None = None,
-    created_at: datetime | None = None,
 ) -> str:
     """返回上传暂存区前缀。"""
-    stamp = created_at or datetime.now(UTC)
     token = upload_token or uuid.uuid4().hex
-    return f"{STAGING_ROOT}/{stamp:%Y/%m}/{batch_token(batch_id)}/{token}"
+    return f"{STAGING_ROOT}/{batch_token(batch_id)}/{token}"
 
 
 def staging_original_key(
@@ -284,10 +280,9 @@ def staging_original_key(
     suffix: str,
     *,
     upload_token: str | None = None,
-    created_at: datetime | None = None,
 ) -> str:
     """生成暂存原文件对象键。"""
-    prefix = staging_upload_prefix(batch_id, upload_token=upload_token, created_at=created_at)
+    prefix = staging_upload_prefix(batch_id, upload_token=upload_token)
     return f"{prefix}/original{normalized_suffix(suffix)}"
 
 
@@ -301,10 +296,10 @@ def derived_key(original_key: str, filename: str) -> str:
 
 
 def import_batch_prefix(import_id: str) -> str:
-    """导入批次 ID 自带时间戳，读取时无需扫描整棵临时目录。"""
+    """导入批次 ID 自带时间戳，按批次直接定位，不再额外分层。"""
     if not re.fullmatch(r"\d{14}[0-9a-f]{32}", import_id):
         raise ValueError("导入批次标识无效")
-    return f"{IMPORTS_ROOT}/{import_id[:4]}/{import_id[4:6]}/{import_id}"
+    return f"{IMPORTS_ROOT}/{import_id}"
 
 
 def new_import_id(now: datetime | None = None) -> str:

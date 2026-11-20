@@ -2,14 +2,36 @@
 
 import re
 
+import pytest
 from factories import create_dept as _create_dept
 from factories import create_user as _create_user
 from factories import login as _login
 from sqlalchemy import select
 
-from app.models import Dept, Menu, Role, User
+from app.db.base import utcnow
+from app.models import Dept, Menu, OpsUnit, Role, User
 from app.schemas.system.menu import MenuCreate
 from app.services.system import menu as menu_service
+
+
+@pytest.mark.parametrize("is_recycled", [False, True])
+def test_dept_with_ops_unit_cannot_be_deleted(
+    client,
+    auth_headers,
+    db_session,
+    is_recycled,
+):
+    """部门仍被活动或回收站单位引用时返回业务错误并保留数据。"""
+    dept = _create_dept(client, auth_headers, "仅有关联单位的部门")
+    unit = OpsUnit(name="关联单位", dept_id=dept["id"], deleted_at=utcnow() if is_recycled else None)
+    db_session.add(unit)
+    db_session.commit()
+    response = client.delete(f"/api/v1/system/depts/{dept['id']}", headers=auth_headers)
+    assert response.status_code == 400, response.text
+    assert "运维单位" in response.json()["detail"]
+    assert db_session.get(Dept, dept["id"]) is not None
+    empty = _create_dept(client, auth_headers, "无引用的部门")
+    assert client.delete(f"/api/v1/system/depts/{empty['id']}", headers=auth_headers).is_success
 
 
 def _create_role(client, headers, role_name: str, menu_ids: list[int] | None = None) -> dict:
@@ -929,6 +951,8 @@ def test_menu_page_must_use_registered_static_route(client, auth_headers):
 
 def test_page_route_fields_come_from_static_route(db_session):
     """验证页面菜单的路由字段来自已注册静态路由。"""
+    # 该用例只验证静态路由覆盖；内置管理员账号按规则跳过授权上限校验。
+    actor = User(username="admin", display_name="管理员", hashed_password="unused")
     menu = menu_service.create_menu(
         db_session,
         MenuCreate(
@@ -939,10 +963,67 @@ def test_page_route_fields_come_from_static_route(db_session):
             component="fake/component.vue",
             status="0",
         ),
+        actor,
     )
 
     assert menu.path == "/system/dept"
     assert menu.component == "views/system/dept/index.vue"
+
+
+def test_menu_editor_cannot_grant_permissions_beyond_self(client, db_session, admin_user):
+    """菜单维护者不能写入通配权限，也不能把按钮挂到未授权页面。"""
+    from app.core.permissions import collect_permissions
+    from app.core.security import create_access_token
+
+    menu = db_session.execute(select(Menu).where(Menu.route_name == "sys_menu")).scalar_one()
+    edit = db_session.execute(select(Menu).where(Menu.perms == "system:menu:edit")).scalar_one()
+    role = Role(role_name="仅编辑菜单", role_key="menuedit", status="0", data_scope="5", menus=[menu, edit])
+    actor = User(
+        username="menu-editor",
+        display_name="菜单维护员",
+        hashed_password="unused",
+        dept_id=admin_user.dept_id,
+        roles=[role],
+    )
+    disposable = Menu(menu_name="不应允许删除", menu_type="M", status="0")
+    db_session.add_all([actor, disposable])
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+
+    assert client.delete(f"/api/v1/system/menus/{disposable.id}", headers=headers).status_code == 403
+
+    wildcard = client.patch(
+        f"/api/v1/system/menus/{menu.id}",
+        json={"perms": "*"},
+        headers=headers,
+    )
+    assert wildcard.status_code == 403, wildcard.text
+    assert "*" not in collect_permissions(db_session, actor)
+    assert client.delete(f"/api/v1/system/menus/{disposable.id}", headers=headers).status_code == 403
+
+    foreign_button = client.post(
+        "/api/v1/system/menus",
+        json={
+            "menu_name": "伪造按钮",
+            "menu_type": "F",
+            "parent_id": menu.id,
+            "perms": "system:user:remove",
+            "status": "0",
+        },
+        headers=headers,
+    )
+    assert foreign_button.status_code == 403, foreign_button.text
+
+
+@pytest.mark.parametrize("password", ["a" * 73, "密" * 25])
+def test_password_longer_than_bcrypt_limit_is_rejected(client, auth_headers, password):
+    """按 UTF-8 字节数拒绝 bcrypt 无法处理的密码，而不是返回 500。"""
+    response = client.post(
+        "/api/v1/system/users",
+        json={"username": "long-password", "display_name": "超长密码", "password": password},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422, response.text
 
 
 def test_menu_page_cannot_bind_a_directory_route(client, auth_headers):

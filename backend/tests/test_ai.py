@@ -1,12 +1,42 @@
 """自然语言解析与 AI 接口。"""
 
-from datetime import date
+from datetime import date, timedelta
 
+import pytest
 from sqlalchemy import select
 
+from app.core.data_scope import DataScope
 from app.core.security import hash_password
 from app.models import Dept, LibraryDocument, LibraryItemLink, LibraryVersion, Menu, Role, User
+from app.services.ai import ingest
 from app.services.ai.parser import parse_due_date, parse_text
+
+
+def test_duplicate_names_require_manual_assignee(
+    client,
+    auth_headers,
+    admin_user,
+    db_session,
+):
+    """重名成员不导致解析失败，也不会被任意指派。"""
+    users = [
+        User(username=name, display_name="张三", hashed_password="unused", dept_id=admin_user.dept_id)
+        for name in ("worker-a", "worker-b")
+    ]
+    db_session.add_all(users)
+    db_session.commit()
+    response = client.post(
+        "/api/v1/ai/parse", json={"text": "请张三修复登录错误", "use_llm": False}, headers=auth_headers
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["assignee_id"] is None
+    assert any("唯一在职成员" in warning for warning in response.json()["warnings"])
+    assert ingest._resolve_user(db_session, "worker-a", None).id == users[0].id
+    scope = DataScope(user_id=users[0].id, include_self=True)
+    assert ingest._resolve_user(db_session, "张三", scope).id == users[0].id
+    users[1].is_active = False
+    db_session.commit()
+    assert ingest._resolve_user(db_session, "张三", None).id == users[0].id
 
 
 def test_detect_issue_type_and_priority():
@@ -21,6 +51,23 @@ def test_detect_requirement_type():
     """验证新增功能描述会识别为需求。"""
     result = parse_text("希望新增一个按项目筛选的导出功能")
     assert result.type == "requirement"
+
+
+@pytest.mark.parametrize("query", ["最近100000000000000天的问题", "999999999999天后修复登录错误"])
+def test_huge_relative_dates_do_not_crash(client, auth_headers, query):
+    """超大相对日期数字按无法识别处理，接口不能返回 500。"""
+    api = "/api/v1/ai/ask" if query.startswith("最近") else "/api/v1/ai/parse"
+    payload = {"question": query, "use_llm": False} if api.endswith("ask") else {"text": query, "use_llm": False}
+    response = client.post(api, json=payload, headers=auth_headers)
+    assert response.status_code == 200, response.text
+    if api.endswith("parse"):
+        assert response.json()["due_date"] is None
+
+
+def test_relative_dates_respect_business_limit():
+    """相对日期只接受有限范围，超出上限不参与解析。"""
+    assert parse_due_date("3650天后", date(2026, 1, 1)) == date(2026, 1, 1) + timedelta(days=3650)
+    assert parse_due_date("3651天后", date(2026, 1, 1)) is None
 
 
 def test_type_is_decided_by_keyword_count_not_first_match():

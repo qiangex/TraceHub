@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import UpdateValue
+
 
 class TagCreate(BaseModel):
     """标签创建入参。"""
@@ -11,8 +13,8 @@ class TagCreate(BaseModel):
 
 class TagUpdate(BaseModel):
     """标签更新入参。"""
-    name: str | None = Field(default=None, min_length=1, max_length=64)
-    color: str | None = None
+    name: UpdateValue[str] = Field(default=None, min_length=1, max_length=64)
+    color: UpdateValue[str] = None
 
 
 class TagOut(BaseModel):

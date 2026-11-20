@@ -1,31 +1,42 @@
 """资料库：上传、版本、预览、记录依据与检索。"""
 
 import base64
+import hashlib
 import io
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core import library_policy
 from app.core.config import settings
-from app.core.data_scope import resolve_data_scope
-from app.core.security import hash_password
+from app.core.data_scope import DataScope, resolve_data_scope
+from app.core.security import create_access_token, hash_password
 from app.core.storage import document_original_key, document_prefix, get_storage
+from app.db.base import utcnow
 from app.models import (
     Dept,
+    Item,
     LibraryChunk,
     LibraryDocument,
     LibraryDraft,
     LibraryEvent,
+    LibraryImportTask,
+    LibraryItemLink,
     LibraryJob,
     LibraryVersion,
     Menu,
     Role,
     User,
+    Worklog,
 )
+from app.schemas.ledger.item import ItemCreate
 from app.schemas.library import LibraryUploadResolveRequest
+from app.services.ledger import item as item_service
+from app.services.library import document as document_service
 from app.services.library import (
     embeddings as library_embeddings,
 )
@@ -47,6 +58,7 @@ from app.services.library import (
 from app.services.library import (
     upload as upload_service,
 )
+from app.services.library import version as version_service
 
 UPLOAD_API = "/api/v1/library/uploads"
 DOCUMENTS_API = "/api/v1/library/documents"
@@ -174,7 +186,7 @@ def test_markdown_upload_preview_search_and_recycle(
     version = db_session.get(LibraryVersion, document["current_version"]["id"])
     assert version.storage_key == document_original_key(document_id, 1, ".md")
     assert get_storage().exists(version.storage_key)
-    assert list(get_storage().iter_objects("library/staging")) == []
+    assert list(get_storage().iter_objects("stage")) == []
 
     listed = client.get(DOCUMENTS_API, headers=auth_headers)
     assert listed.status_code == 200, listed.text
@@ -1021,7 +1033,7 @@ def test_upload_merge_rejects_out_of_scope_document(
         dept_id=own_dept.id,
         uploader_id=admin_user.id,
         filename="merge.md",
-        storage_key="library/staging/merge.md",
+        storage_key="stage/merge.md",
         extension=".md",
         size=1,
         sha256="0" * 64,
@@ -1399,3 +1411,510 @@ def test_worker_heartbeat_renews_lease_only_for_owner(db_session, monkeypatch):
     assert job.lease_until is not None
     assert original_lease is None or job.lease_until > original_lease
     assert library_jobs._renew_lease(db_session, job.id, "worker-b") is False
+
+
+def _scope_user(db, admin, name="reader", dept_id=None):
+    """创建具有完整菜单权限和本人数据范围的测试成员。"""
+    role = Role(role_name=name, role_key=name, data_scope="5", status="0")
+    role.menus = list(admin.roles[0].menus)
+    actor = User(username=name, display_name=name, hashed_password="unused", dept_id=dept_id or admin.dept_id)
+    actor.roles = [role]
+    db.add(actor)
+    db.commit()
+    return actor
+
+
+@pytest.mark.parametrize("is_exact", [False, True])
+def test_upload_cannot_match_hidden_documents(
+    client,
+    auth_headers,
+    admin_user,
+    db_session,
+    is_exact,
+):
+    """同部门的范围外资料既不能被自动合并，也不能作为重复上传候选。"""
+    content = "# 接口规范\n\n## 登录\n\n用户输入账号密码后登录系统。\n\n## 查询\n\n支持按编号查询档案。\n".encode()
+    first = _upload(client, auth_headers, content, "接口规范.md")
+    hidden_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    actor = _scope_user(db_session, admin_user)
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+    assert client.get(f"{DOCUMENTS_API}/{hidden_id}", headers=headers).status_code == 404
+    changed = content if is_exact else content.replace("按编号查询".encode(), "按编号和名称查询".encode())
+    second = _upload(client, headers, changed, "接口规范-v2.md")
+    draft = _draft(client, headers, second["id"])
+    assert draft["status"] == "resolved"
+    assert draft["resolved_document_id"] != hidden_id
+    assert draft["candidate_document_id"] is None
+    assert _document(client, auth_headers, hidden_id)["version_count"] == 1
+
+
+@pytest.mark.parametrize("revocation", ["disabled", "permission", "scope"])
+def test_queued_upload_rechecks_current_access(
+    client,
+    auth_headers,
+    admin_user,
+    db_session,
+    monkeypatch,
+    revocation,
+):
+    """排队后的账号停用、菜单撤销和数据范围收紧都会阻止正式落盘。"""
+    actor = _scope_user(db_session, admin_user)
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+    monkeypatch.setattr(settings, "library_inline_processing", False)
+    draft = _upload(client, headers, b"# queued document", "queued.md")
+    if revocation == "disabled":
+        actor.is_active = False
+    elif revocation == "permission":
+        actor.roles[0].menus = []
+    else:
+        actor.roles[0].data_scope = "2"
+        actor.roles[0].depts = []
+    db_session.commit()
+    with pytest.raises(HTTPException):
+        upload_service.process_upload(db_session, draft["id"])
+    db_session.expire_all()
+    assert db_session.get(LibraryDraft, draft["id"]).status == "failed"
+    assert not list(db_session.execute(select(LibraryDocument)).scalars())
+
+
+def test_upload_reloads_scope_after_long_extraction(
+    client, admin_user, db_session, monkeypatch,
+):
+    """提取期间其他会话收紧角色部门范围，归档前必须读取新权限。"""
+    actor = _scope_user(db_session, admin_user)
+    role = actor.roles[0]
+    role.data_scope = '2'
+    role.depts = [db_session.get(Dept, admin_user.dept_id)]
+    db_session.commit()
+    monkeypatch.setattr(settings, 'library_inline_processing', False)
+    headers = {'Authorization': f'Bearer {create_access_token(actor.id, actor.token_version)}'}
+    draft = _upload(client, headers, b'# long extraction', 'long.md')
+    original_extract = library_extract.extract
+
+    def revoke_during_extract(*args):
+        """模拟转换时管理员在另一请求中撤销部门授权。"""
+        with Session(db_session.get_bind()) as other:
+            other.get(Role, role.id).depts = []
+            other.commit()
+        return original_extract(*args)
+
+    monkeypatch.setattr(library_extract, 'extract', revoke_during_extract)
+    with pytest.raises(HTTPException) as error:
+        upload_service.process_upload(db_session, draft['id'])
+    assert error.value.status_code == 404
+    assert not list(db_session.execute(select(LibraryDocument)).scalars())
+
+
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_split_files_survive_source_merge(client, auth_headers, db_session, monkeypatch, cleanup_fails):
+    """拆分迁移原件和派生文件，原资料后续归并不会破坏新资料。"""
+    first = _upload(client, auth_headers, b"# First version\n\nOriginal.", "source.md")
+    source_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    response = client.post(
+        f"{DOCUMENTS_API}/{source_id}/versions",
+        files={"file": ("source-v2.md", b"# Second version\n\nUpdated.")},
+        headers=auth_headers,
+    )
+    assert response.status_code == 202
+    before = _document(client, auth_headers, source_id)
+    moved_id = before["current_version_id"]
+    previous_id = next(version["id"] for version in before["versions"] if version["id"] != moved_id)
+    version = db_session.get(LibraryVersion, moved_id)
+    old_key = version.storage_key
+    prefix = str(Path(old_key).parent)
+    version.preview_key = f"{prefix}/derived/preview.pdf"
+    version.searchable_pdf_key = f"{prefix}/derived/searchable.pdf"
+    for key in (version.preview_key, version.searchable_pdf_key, f"{prefix}/derived/preview.xlsx"):
+        get_storage().write_bytes(key, b"derived")
+    db_session.commit()
+    cleanup = library_storage.delete_unused_version
+    if cleanup_fails:
+        monkeypatch.setattr(library_storage, "delete_unused_version", lambda *args: None)
+    result = client.post(f"{DOCUMENTS_API}/{source_id}/versions/{moved_id}/split", headers=auth_headers)
+    monkeypatch.setattr(library_storage, "delete_unused_version", cleanup)
+    assert result.status_code == 200, result.text
+    split_id = result.json()["id"]
+    db_session.expire_all()
+    moved = db_session.get(LibraryVersion, moved_id)
+    assert moved.storage_key == document_original_key(split_id, 1, ".md")
+    assert get_storage().read_bytes(moved.preview_key) == b"derived"
+    assert get_storage().read_bytes(moved.searchable_pdf_key) == b"derived"
+    assert get_storage().read_bytes(library_storage.derived_key(moved.storage_key, "preview.xlsx")) == b"derived"
+    assert _document(client, auth_headers, source_id)["current_version_id"] == previous_id
+    assert get_storage().exists(old_key) is cleanup_fails
+    replacement = client.post(
+        f"{DOCUMENTS_API}/{source_id}/versions",
+        files={"file": ("replacement.md", b"# Replacement\n\nFresh bytes.")},
+        headers=auth_headers,
+    )
+    assert replacement.status_code == 202
+    replacement_id = _document(client, auth_headers, source_id)["current_version_id"]
+    assert (
+        client.get(f"/api/v1/library/versions/{replacement_id}/download", headers=auth_headers).content
+        == b"# Replacement\n\nFresh bytes."
+    )
+    third = _upload(client, auth_headers, b"# Financial report\n\nBalance: one hundred.", "target.md")
+    target_id = _draft(client, auth_headers, third["id"])["resolved_document_id"]
+    merged = client.post(f"{DOCUMENTS_API}/{source_id}/merge-into/{target_id}", headers=auth_headers)
+    assert merged.status_code == 200, merged.text
+    assert _document(client, auth_headers, split_id)["current_version_id"] == moved_id
+    download = client.get(f"/api/v1/library/versions/{moved_id}/download", headers=auth_headers)
+    assert download.status_code == 200
+    assert download.content == b"# Second version\n\nUpdated."
+
+
+def test_image_import_failure_rolls_back_all_rows(client, auth_headers, db_session):
+    """带图片的整批导入失败时，记录、工时、附件和日志均不能部分提交。"""
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS9sAAAAASUVORK5CYII="
+    content = (
+        '# 导入核对\n\n## 2026-11-19\n\n- [ ] 修复登录问题【1天】\n  登录失败需要修复。\n'
+        f'  ![像素](data:image/png;base64,{png})\n'
+    )
+    first = _upload(client, auth_headers, content.encode(), "导入核对.md")
+    doc_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    version_id = _document(client, auth_headers, doc_id)["current_version_id"]
+    task = _create_import_task(client, auth_headers, version_id)
+    task = _import_task(client, auth_headers, task["id"])
+    image = next(image for entry in task["draft"]["entries"] for image in entry["images"])
+    result = _commit_import_task(
+        client,
+        auth_headers,
+        task["id"],
+        [
+            {"title": "整批应回滚", "days": 1, "work_date": "2026-11-19", "image_keys": [image["key"]]},
+            {"title": "无效标签", "tag_ids": [999999]},
+        ],
+    )
+    assert result.status_code == 400, result.text
+    db_session.expire_all()
+    assert not list(db_session.execute(select(Item)).unique().scalars())
+    assert not list(db_session.execute(select(Worklog)).scalars())
+    assert db_session.get(LibraryImportTask, task["id"]).status == "failed"
+    assert not list(settings.storage_dir.glob("ledger/**/*.*"))
+
+
+@pytest.mark.parametrize("kind", ["ingest", "reprocess", "import_parse"])
+def test_expired_final_attempt_fails_job_and_target(
+    client,
+    auth_headers,
+    db_session,
+    monkeypatch,
+    kind,
+):
+    """最后一次尝试租约到期后结束任务和处理中的业务对象。"""
+    first = _upload(client, auth_headers, b"# Lease test", "lease.md")
+    draft = db_session.get(LibraryDraft, first["id"])
+    version = db_session.get(LibraryVersion, draft.resolved_version_id)
+    task = _create_import_task(client, auth_headers, version.id)
+    target = (
+        draft if kind == "ingest" else version if kind == "reprocess" else db_session.get(LibraryImportTask, task["id"])
+    )
+    target.status = "parsing" if kind == "import_parse" else "processing"
+    job = LibraryJob(
+        kind=kind,
+        status="running",
+        attempts=3,
+        max_attempts=3,
+        locked_by="dead-worker",
+        lease_until=utcnow() - timedelta(hours=1),
+        draft_id=draft.id if kind == "ingest" else None,
+        version_id=version.id if kind == "reprocess" else None,
+        payload={"task_id": task["id"]} if kind == "import_parse" else None,
+    )
+    db_session.add(job)
+    db_session.commit()
+    assert library_jobs.claim_job(db_session, "replacement") is None
+    db_session.refresh(job)
+    db_session.refresh(target)
+    assert job.status == target.status == "failed"
+    assert job.finished_at and job.last_error
+    assert job.locked_by is job.lease_until is None
+
+
+def test_preface_is_searchable(client, auth_headers, db_session, admin_user):
+    """首个 Markdown 标题之前的正文也参与索引和检索。"""
+    first = _upload(client, auth_headers, "机密前言说明\n\n# 正文标题\n\n正文内容。".encode(), "preface.md")
+    doc_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    results = library_search.search_documents(
+        db_session, '机密前言', data_scope=resolve_data_scope(db_session, admin_user),
+    )
+    assert results[0].document.id == doc_id
+    assert results[0].match_type == 'keyword'
+
+
+def test_excel_blank_rows_preserve_search_locator(client, auth_headers, db_session):
+    """Excel 空行不会改变后续命中内容的实际行号。"""
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    workbook.active.append(["标题"])
+    workbook.active.append([None])
+    workbook.active.append(["空行后的唯一关键字"])
+    content = io.BytesIO()
+    workbook.save(content)
+    workbook.close()
+    first = _upload(client, auth_headers, content.getvalue(), "rows.xlsx")
+    doc_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    detail = _document(client, auth_headers, doc_id)
+    version_id = detail["current_version_id"]
+    hit = db_session.execute(select(LibraryChunk).where(LibraryChunk.version_id == version_id)).scalar_one()
+    assert hit.row_to == 3
+    assert "第 3 行：空行后的唯一关键字" in hit.content
+    assert hit.locator["row_to"] == 3
+
+
+def test_split_only_version_clears_source_pointer(db_session, admin_user):
+    """拆出唯一版本后原资料不再指向已迁走的版本。"""
+    document, version = _stored_document(db_session, admin_user)
+    source_id = document.id
+    result = version_service.split_version(db_session, document, version, admin_user)
+    db_session.expire_all()
+    source = document_service.get_document(db_session, source_id)
+    assert source.current_version_id is None
+    assert source.version_count == 0
+    assert get_storage().exists(db_session.get(LibraryVersion, version.id).storage_key)
+    assert result.current_version_id == version.id
+
+
+def test_failed_split_preserves_original_and_removes_copy(
+    db_session,
+    admin_user,
+    monkeypatch,
+):
+    """复制派生文件中途失败会回滚元数据并清理新资料目录。"""
+    document, version = _stored_document(db_session, admin_user)
+    source_id, version_id, old_key = document.id, version.id, version.storage_key
+    original_copy = library_storage.copy_version_to_document
+    allocated = []
+
+    def fail_after_copy(version, document_id, version_no):
+        """模拟复制后续步骤的失败。"""
+        allocated.append(document_id)
+        original_copy(version, document_id, version_no)
+        raise OSError("模拟复制失败")
+
+    monkeypatch.setattr(library_storage, "copy_version_to_document", fail_after_copy)
+    with pytest.raises(OSError):
+        version_service.split_version(db_session, document, version, admin_user)
+    db_session.expire_all()
+    assert db_session.get(LibraryVersion, version_id).document_id == source_id
+    assert db_session.get(LibraryDocument, source_id).current_version_id == version_id
+    assert get_storage().exists(old_key)
+    assert db_session.get(LibraryDocument, allocated[0]) is None
+    assert not get_storage().exists(document_original_key(allocated[0], 1, ".md"))
+
+
+def _stored_document(db, owner, title="接口规范", content=b"# API\n\nSome stable specification."):
+    """创建带原件和索引的测试资料。"""
+    doc = LibraryDocument(title=title, dept_id=owner.dept_id, uploader_id=owner.id, category="other")
+    db.add(doc)
+    db.flush()
+    key = document_original_key(doc.id, 1, ".md")
+    get_storage().write_bytes(key, content)
+    version = LibraryVersion(
+        document_id=doc.id,
+        version_no=1,
+        original_filename=f"{title}.md",
+        storage_key=key,
+        extension=".md",
+        sha256=hashlib.sha256(content).hexdigest(),
+        status="ready",
+        uploaded_by=owner.id,
+    )
+    db.add(version)
+    db.flush()
+    db.add(LibraryChunk(version_id=version.id, seq=0, content=content.decode()))
+    doc.current_version_id = version.id
+    db.commit()
+    db.expire_all()
+    return document_service.get_document(db, doc.id), db.get(LibraryVersion, version.id)
+
+
+def test_links_hide_inaccessible_endpoints(db_session, admin_user, client):
+    """关联列表不泄漏任一端范围外的资料或台账。"""
+    actor = _scope_user(db_session, admin_user)
+    other_dept = Dept(dept_name="范围外部门", ancestors="0")
+    db_session.add(other_dept)
+    db_session.flush()
+    outsider = _scope_user(db_session, admin_user, "outside", other_dept.id)
+    hidden_doc, hidden_ver = _stored_document(db_session, outsider, "范围外保密资料")
+    visible_item = item_service.create_item(db_session, ItemCreate(title="可见记录"), actor)
+    link = LibraryItemLink(
+        document_id=hidden_doc.id,
+        version_id=hidden_ver.id,
+        item_id=visible_item.id,
+        relation_type="evidence",
+        quote="范围外保密引用原文",
+    )
+    db_session.add(link)
+    own_doc, own_ver = _stored_document(db_session, actor, "自己的资料")
+    hidden_item = item_service.create_item(db_session, ItemCreate(title="范围外保密记录"), outsider)
+    db_session.add(
+        LibraryItemLink(document_id=own_doc.id, version_id=own_ver.id, item_id=hidden_item.id, relation_type="source")
+    )
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+    denied = client.get(f"/api/v1/library/documents/{hidden_doc.id}", headers=headers)
+    first = client.get(f"/api/v1/library/items/{visible_item.id}/links", headers=headers)
+    second = client.get(f"/api/v1/library/documents/{own_doc.id}/links", headers=headers)
+    assert denied.status_code == 404
+    assert first.status_code == second.status_code == 200
+    assert first.json() == []
+    assert second.json() == []
+    assert (
+        client.get(
+            f"/api/v1/library/items/{visible_item.id}/links",
+            headers={"Authorization": f"Bearer {create_access_token(admin_user.id, admin_user.token_version)}"},
+        ).json()[0]["quote"]
+        == "范围外保密引用原文"
+    )
+
+
+def test_uploads_union_department_and_self(db_session, admin_user):
+    """上传列表按部门和本人范围取并集。"""
+    actor = _scope_user(db_session, admin_user)
+    for owner in (actor, admin_user):
+        db_session.add(
+            LibraryDraft(
+                batch_id="batch",
+                dept_id=admin_user.dept_id,
+                uploader_id=owner.id,
+                filename="test.md",
+                storage_key="stage/test.md",
+                extension=".md",
+                sha256="a" * 64,
+                title="待确认",
+                status="needs_confirmation",
+            )
+        )
+    db_session.commit()
+    scope = DataScope(dept_ids=frozenset({admin_user.dept_id}), user_id=actor.id, include_self=True)
+    result = upload_service.list_uploads(db_session, data_scope=scope)
+    assert len(result) == 2
+
+
+def test_upload_candidate_hidden_after_scope_change(client, auth_headers, admin_user, db_session):
+    """权限收紧后，草稿仍可见但不能再暴露范围外候选资料摘要。"""
+    content = b"# Confidential alpha specification"
+    first = _upload(client, auth_headers, content, "confidential.md", title="保密资料标题")
+    hidden_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    actor = _scope_user(db_session, admin_user)
+    actor.roles[0].data_scope = "3"
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+
+    second = _upload(client, headers, content, "same.md")
+    assert _draft(client, headers, second["id"])["status"] == "duplicate"
+
+    actor.roles[0].data_scope = "5"
+    db_session.commit()
+    assert client.get(f"{DOCUMENTS_API}/{hidden_id}", headers=headers).status_code == 404
+    draft = _draft(client, headers, second["id"])
+    assert draft["candidate_document_id"] is None
+    assert draft["candidate_document"] is None
+    assert draft["match_reason"] is None
+
+
+@pytest.mark.parametrize("operation", ["merge", "split"])
+def test_import_task_source_follows_moved_version(
+    client,
+    auth_headers,
+    db_session,
+    operation,
+):
+    """资料归并或拆分后，待核对任务仍能按新归属继续确认。"""
+    first = _upload(
+        client,
+        auth_headers,
+        "## 2026-11-20\n\n- [ ] 修复登录问题【1天】\n".encode(),
+        "source.md",
+    )
+    source_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    version_id = _document(client, auth_headers, source_id)["current_version_id"]
+    task = _create_import_task(client, auth_headers, version_id)
+    assert _import_task(client, auth_headers, task["id"])["status"] == "awaiting_confirmation"
+
+    if operation == "merge":
+        second = _upload(client, auth_headers, b"# Independent financial report\n\nBalance.", "target.md")
+        target_id = _draft(client, auth_headers, second["id"])["resolved_document_id"]
+        result = client.post(f"{DOCUMENTS_API}/{source_id}/merge-into/{target_id}", headers=auth_headers)
+        expected_document_id = target_id
+    else:
+        result = client.post(
+            f"{DOCUMENTS_API}/{source_id}/versions/{version_id}/split",
+            headers=auth_headers,
+        )
+        expected_document_id = result.json()["id"]
+    assert result.status_code == 200, result.text
+
+    db_session.expire_all()
+    assert db_session.get(LibraryImportTask, task["id"]).document_id == expected_document_id
+    committed = _commit_import_task(
+        client,
+        auth_headers,
+        task["id"],
+        [{"title": "移动后仍可导入"}],
+    )
+    assert committed.status_code == 200, committed.text
+
+
+def test_split_noncurrent_version_keeps_selected_current(client, auth_headers):
+    """拆分非当前版本不能改写用户手工选择的当前版本。"""
+    first = _upload(client, auth_headers, b"# Version one", "versions.md")
+    document_id = _draft(client, auth_headers, first["id"])["resolved_document_id"]
+    version_ids = [_document(client, auth_headers, document_id)["current_version_id"]]
+    for content in (b"# Version two", b"# Version three"):
+        response = client.post(
+            f"{DOCUMENTS_API}/{document_id}/versions",
+            files={"file": ("versions.md", content)},
+            headers=auth_headers,
+        )
+        assert response.status_code == 202, response.text
+        version_ids.append(_document(client, auth_headers, document_id)["current_version_id"])
+
+    selected = client.post(
+        f"{DOCUMENTS_API}/{document_id}/versions/{version_ids[0]}/set-current",
+        headers=auth_headers,
+    )
+    assert selected.status_code == 200, selected.text
+    split = client.post(
+        f"{DOCUMENTS_API}/{document_id}/versions/{version_ids[1]}/split",
+        headers=auth_headers,
+    )
+    assert split.status_code == 200, split.text
+    assert _document(client, auth_headers, document_id)["current_version_id"] == version_ids[0]
+
+
+def test_maximum_document_title_can_split(db_session, admin_user):
+    """最长合法标题拆分后仍不超过数据库上限。"""
+    document, version = _stored_document(db_session, admin_user)
+    document.title = "资" * 255
+    db_session.commit()
+    split = version_service.split_version(db_session, document, version, admin_user)
+    assert len(split.title) <= 255
+    assert split.title.endswith("（拆分）")
+
+
+def test_shared_image_task_can_be_confirmed_by_scoped_user(client, auth_headers, admin_user, db_session):
+    """同部门协作者确认任务时，图片批次按任务原始归属校验。"""
+    actor = _scope_user(db_session, admin_user)
+    actor.roles[0].data_scope = "3"
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS9sAAAAASUVORK5CYII="
+    content = f"## 2026-11-20\n\n- [ ] 修复问题【1天】\n  ![图](data:image/png;base64,{png})\n"
+    draft = _upload(client, auth_headers, content.encode(), "image.md")
+    document_id = _draft(client, auth_headers, draft["id"])["resolved_document_id"]
+    version_id = _document(client, auth_headers, document_id)["current_version_id"]
+    task = _create_import_task(client, auth_headers, version_id)
+    shared = _import_task(client, headers, task["id"])
+    image = next(image for entry in shared["draft"]["entries"] for image in entry["images"])
+
+    committed = _commit_import_task(
+        client,
+        headers,
+        task["id"],
+        [{"title": "协作确认", "image_keys": [image["key"]]}],
+    )
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["attachments"] == 1

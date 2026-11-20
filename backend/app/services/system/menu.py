@@ -7,7 +7,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.models import Menu, MenuType
+from app.core.permissions import ensure_menu_change_authorized
+from app.models import Menu, MenuType, User
 from app.schemas.system.menu import MenuCreate, MenuNode, MenuUpdate
 
 # 静态路由是页面的唯一来源；菜单表只维护已存在路由的显示与权限信息。
@@ -107,11 +108,18 @@ def build_menu_tree_from_menus(
     return [make_node(menu) for menu in roots]
 
 
-def create_menu(db: Session, payload: MenuCreate) -> Menu:
+def create_menu(db: Session, payload: MenuCreate, actor: User) -> Menu:
     """创建菜单。"""
     _validate_parent(db, payload.parent_id)
     data = payload.model_dump()
     _validate_menu_payload(db, data)
+    ensure_menu_change_authorized(
+        db,
+        actor,
+        perms=data["perms"],
+        route_name=data["route_name"],
+        parent_id=data["parent_id"],
+    )
     if data["menu_type"] == MenuType.MENU:
         route = STATIC_ROUTES[data["route_name"]]
         # 静态路由是页面路径与组件的唯一来源，避免旧值或伪造值覆盖真实入口。
@@ -124,7 +132,7 @@ def create_menu(db: Session, payload: MenuCreate) -> Menu:
     return menu
 
 
-def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
+def update_menu(db: Session, menu: Menu, payload: MenuUpdate, actor: User) -> Menu:
     """更新菜单。"""
     data = payload.model_dump(exclude_unset=True)
     if (
@@ -147,6 +155,13 @@ def update_menu(db: Session, menu: Menu, payload: MenuUpdate) -> Menu:
     if "parent_id" in data:
         _validate_parent(db, data["parent_id"], exclude_id=menu.id)
     _validate_menu_payload(db, merged, exclude_id=menu.id)
+    ensure_menu_change_authorized(
+        db,
+        actor,
+        perms=merged["perms"],
+        route_name=merged["route_name"],
+        parent_id=data.get("parent_id", menu.parent_id),
+    )
 
     for field_name, value in data.items():
         setattr(menu, field_name, value)

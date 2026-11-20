@@ -190,7 +190,6 @@ Delete / Stats / Summary / Page / Message
 
 ```text
 LibraryImportTaskBatchCreateResult → LibraryImportBatchResult
-_ensure_default_admin_password_changed → _reject_default_admin_password
 DOCUMENT_REQUEST_INTERVAL_SECONDS → DOC_REQUEST_INTERVAL_SEC
 test_self_data_scope_filters_records_worklogs_project_summary_and_reminders
 → test_self_scope_filters_all_read_views
@@ -373,6 +372,9 @@ def list_items(
 - 数据库只存相对对象键，不存绝对路径，也不把用户文件名拼进路径。
 - 业务层只调用 `get_storage()`，不直接读写 `settings.storage_dir`。
 - 永久文件和可清理暂存、原文件和派生预览必须分开存放。
+- 对象键按业务域直接归属，不再额外包一层 `attachments` / `documents`：
+  `ledger/<记录ID>/`、`ops/<单位ID>/`、`docs/<资料ID>/v<N>/`、
+  `stage/<批次摘要>/`、`imports/<导入批次>/`。
 
 ### 5.4 异常、注释与测试
 

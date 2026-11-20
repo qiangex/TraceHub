@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import OpsDeploymentStatus
+from app.schemas.common import UpdateValue
 
 
 class OpsDeploymentCreate(BaseModel):
@@ -35,12 +36,12 @@ class OpsDeploymentUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    app_name: str | None = Field(default=None, min_length=1, max_length=128)
+    app_name: UpdateValue[str] = Field(default=None, min_length=1, max_length=128)
     app_version: str | None = Field(default=None, max_length=64)
     install_path: str | None = Field(default=None, max_length=512)
     deployer_id: int | None = None
     deployed_at: datetime | None = None
-    status: OpsDeploymentStatus | None = None
+    status: UpdateValue[OpsDeploymentStatus] = None
     remark: str | None = None
     database_ids: list[int] | None = None
 

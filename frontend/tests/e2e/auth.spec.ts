@@ -9,7 +9,7 @@ test('未登录访问台账会进入登录页，登录后可继续进入台账',
   await expect(page.getByRole('heading', { name: '登录工作台' })).toBeVisible();
   await expect(page.getByText('让每一次研发与运维动作')).toBeVisible();
   await page.getByPlaceholder('请输入用户名').fill('admin');
-  await page.getByPlaceholder('请输入密码').fill('admin123');
+  await page.getByPlaceholder('请输入密码').fill('tracehub!123');
   await page.getByRole('button', { name: '进入工作台' }).click();
 
   await expect.poll(() => new URL(page.url()).pathname).toBe('/inbox');

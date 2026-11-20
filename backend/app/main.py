@@ -6,17 +6,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
 from app.api.v1 import api_router
 from app.core.config import settings
 from app.core.deps import DbSession
-from app.core.security import verify_password
 from app.core.storage import get_storage
-from app.db.session import SessionLocal
-from app.models import User
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -37,17 +34,7 @@ TraceHub —— 研发与运维追溯平台。
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """应用启动与关闭时的生命周期钩子。"""
     get_storage()
-    if settings.environment == "production":
-        _reject_default_admin_password()
     yield
-
-
-def _reject_default_admin_password() -> None:
-    """生产环境拒绝仍使用内置默认密码的管理员账号。"""
-    with SessionLocal() as db:
-        admin = db.execute(select(User).where(User.username == "admin")).scalar_one_or_none()
-        if admin is not None and verify_password("admin123", admin.hashed_password):
-            raise RuntimeError("生产环境必须先在开发/测试环境修改内置管理员默认密码")
 
 
 app = FastAPI(

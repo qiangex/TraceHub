@@ -18,6 +18,7 @@ from app.services.ledger.item.query import (
     ItemFilters,
     apply_filters,
     apply_sort,
+    build_item_detail,
     get_item,
     list_items,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "batch_soft_delete",
     "batch_update",
     "build_board_columns",
+    "build_item_detail",
     "build_paged_board_columns",
     "change_status",
     "create_item",

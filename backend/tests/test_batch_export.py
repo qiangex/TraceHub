@@ -331,7 +331,7 @@ class TestPurge:
         attachment = db_session.execute(select(Attachment)).scalar_one()
         attachment_path = tmp_path / "uploads" / attachment.storage_key
         assert attachment_path.is_file()
-        assert attachment.storage_key.startswith("ledger/attachments/")
+        assert attachment.storage_key.startswith("ledger/")
         assert client.delete(f"/api/v1/ledger/items/{item['id']}", headers=auth_headers).status_code == 204
 
         response = client.post(

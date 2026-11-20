@@ -21,7 +21,7 @@ PNPM ?= npx -y pnpm@12.10.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup install db-start db-stop db-reset migrate api web test check-structure lint
+.PHONY: help setup install db-start db-stop db-reset migrate api web test check-structure lint embed-md
 
 ##@ 查看帮助
 help:  ## 列出全部命令
@@ -66,6 +66,11 @@ db-reset: db-start  ## 启动 PostgreSQL，清空本地 schema 后重新迁移�
 ##@ 检查与测试
 test: db-start  ## 确保 PostgreSQL 已启动，用 tracehub_test 跑后端 pytest
 	cd $(BACKEND) && uv run pytest
+
+##@ 工具
+embed-md:  ## 把 Markdown 里的本地图片内嵌为 data URI：make embed-md FILE=原稿.md [OUT=输出.md]
+	@test -n "$(FILE)" || { echo "用法：make embed-md FILE=原稿.md [OUT=输出.md]"; exit 1; }
+	cd $(BACKEND) && uv run python -m app.embed_images $(if $(OUT),-o $(OUT),) "$(FILE)"
 
 check-structure:  ## 只检查目录、命名、路由和样式位置，不启动数据库
 	python3 scripts/check_structure.py

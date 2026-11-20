@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import UpdateValue
+
 
 class DeptBase(BaseModel):
     """部门基础字段。"""
@@ -23,11 +25,11 @@ class DeptCreate(DeptBase):
 class DeptUpdate(BaseModel):
     """部门更新入参。"""
     parent_id: int | None = None
-    dept_name: str | None = Field(default=None, min_length=1, max_length=64)
-    order_num: int | None = None
+    dept_name: UpdateValue[str] = Field(default=None, min_length=1, max_length=64)
+    order_num: UpdateValue[int] = None
     leader_id: int | None = None
     phone_number: str | None = Field(default=None, max_length=32)
-    status: str | None = Field(default=None, pattern="^[01]$")
+    status: UpdateValue[str] = Field(default=None, pattern="^[01]$")
     remark: str | None = Field(default=None, max_length=500)
 
 

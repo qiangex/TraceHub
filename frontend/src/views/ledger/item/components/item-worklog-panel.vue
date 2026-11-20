@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import { fetchWorklogs } from '@/service/api';
 import { WORKLOG_WRITE_MENU_KEYS } from '@/constants/menu-access';
@@ -18,7 +18,12 @@ defineOptions({
  * 处理记录时顺手就报了，不用切到「工时统计」页 —— 报工入口贴着记录，数据才记得住。
  * 单位是人天（0.5 步进），和工时统计页共用同一套接口。
  */
-const props = defineProps<{ itemId: number; estimatedDays?: number | null }>();
+const props = defineProps<{
+  itemId: number;
+  estimatedDays?: number | null;
+  actualDays?: number;
+  worklogCount?: number;
+}>();
 
 const emit = defineEmits<{ changed: [] }>();
 
@@ -30,6 +35,9 @@ const canRemoveWorklogs = computed(() => hasMenuAccess(WORKLOG_WRITE_MENU_KEYS) 
 
 const worklogs = ref<Api.Worklog.ListItem[]>([]);
 const loading = ref(false);
+const page = ref(1);
+const total = ref(0);
+const pageSize = 20;
 const editingId = ref<number | null>(null);
 const formVisible = ref(false);
 
@@ -39,7 +47,9 @@ const form = reactive({
   note: ''
 });
 
-const totalDays = computed(() => Number(worklogs.value.reduce((sum, row) => sum + row.days, 0).toFixed(2)));
+/** 小结必须用后端按权限汇总的全量值，不能用当前分页明细求和。 */
+const totalDays = computed(() => Number((props.actualDays ?? 0).toFixed(2)));
+const worklogTotal = computed(() => props.worklogCount ?? total.value);
 
 /** 实际 - 估点：正数超出，负数还有余量 */
 const diff = computed(() => {
@@ -63,11 +73,17 @@ const effortPercent = computed(() => {
 async function load() {
   loading.value = true;
   try {
-    const { data } = await fetchWorklogs({ item_id: props.itemId, pageSize: 50 });
+    const { data } = await fetchWorklogs({ item_id: props.itemId, page: page.value, pageSize });
     worklogs.value = data?.items ?? [];
+    total.value = data?.total ?? 0;
   } finally {
     loading.value = false;
   }
+}
+
+async function changePage(nextPage: number) {
+  page.value = nextPage;
+  await load();
 }
 
 function resetForm() {
@@ -117,7 +133,6 @@ async function submit() {
   window.$message?.success(editingId.value ? '已更新报工' : '已记一笔工时');
   resetForm();
   formVisible.value = false;
-  await load();
   emit('changed');
 }
 
@@ -135,13 +150,20 @@ function remove(row: Api.Worklog.ListItem) {
       if (!removed) return;
 
       window.$message?.success('已删除');
-      await load();
+      if (worklogs.value.length === 1 && page.value > 1) page.value -= 1;
       emit('changed');
     }
   });
 }
 
 onMounted(load);
+watch(
+  () => props.itemId,
+  () => {
+    page.value = 1;
+    void load();
+  }
+);
 </script>
 
 <template>
@@ -155,7 +177,7 @@ onMounted(load);
           <div class="flex flex-wrap items-baseline gap-x-7px gap-y-2px">
             <h3 class="m-0 text-13px font-600 text-ink">工时</h3>
             <span class="text-11px tabular-nums text-muted">
-              已报 {{ totalDays }} 人天 · {{ worklogs.length }} 笔
+              已报 {{ totalDays }} 人天 · {{ worklogTotal }} 笔
             </span>
           </div>
           <p class="worklog-caption">
@@ -207,6 +229,19 @@ onMounted(load);
             </p>
           </li>
         </ul>
+        <div v-if="total > pageSize" class="mt-8px flex items-center justify-between gap-8px">
+          <span class="text-11px tabular-nums text-muted">第 {{ page }} / {{ Math.ceil(total / pageSize) }} 页</span>
+          <div class="flex items-center gap-4px">
+            <NButton size="tiny" :disabled="page <= 1 || loading" @click="changePage(page - 1)">上一页</NButton>
+            <NButton
+              size="tiny"
+              :disabled="page * pageSize >= total || loading"
+              @click="changePage(page + 1)"
+            >
+              下一页
+            </NButton>
+          </div>
+        </div>
       </div>
     </div>
 

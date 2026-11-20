@@ -16,6 +16,7 @@ from app.schemas.ai.report import AiSummarizeOut, AiWeeklyReportOut
 from app.schemas.ledger.item import ItemBrief, ItemDetail
 from app.services.ai import ask, ingest
 from app.services.ledger.access import get_readable_item
+from app.services.ledger.item import build_item_detail
 from app.services.ledger.similarity import similar_items
 
 router = APIRouter(prefix="/ai", tags=["AI"])
@@ -62,7 +63,7 @@ def quick_create_item(
     # ingest_text 在本路径下一定创建记录，只有创建失败才会返回 None
     if item is None:
         raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail="创建失败")
-    return ItemDetail.model_validate(item)
+    return build_item_detail(db, item, resolve_data_scope(db, actor))
 
 
 @router.get("/similar", response_model=list[AiSimilarHit], summary="相似记录查重")

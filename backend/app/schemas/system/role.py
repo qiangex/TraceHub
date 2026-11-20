@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import UpdateValue
+
 
 class RoleBase(BaseModel):
     """角色基础字段。"""
@@ -27,9 +29,9 @@ class RoleUpdate(BaseModel):
     """角色更新入参。"""
     model_config = ConfigDict(extra="forbid")
 
-    role_name: str | None = Field(default=None, min_length=1, max_length=64)
-    role_sort: int | None = None
-    status: str | None = Field(default=None, pattern="^[01]$")
+    role_name: UpdateValue[str] = Field(default=None, min_length=1, max_length=64)
+    role_sort: UpdateValue[int] = None
+    status: UpdateValue[str] = Field(default=None, pattern="^[01]$")
     remark: str | None = Field(default=None, max_length=500)
 
 

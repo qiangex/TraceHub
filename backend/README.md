@@ -56,7 +56,8 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，数据库为 PostgreSQL 16 + 
 - 记录、项目、工时、资料、统计和提醒查询必须经过
   `app/core/data_scope.py`，不能只做菜单鉴权。
 - 角色授权在保存和编辑时都要复核操作者自身的权限与数据范围。
-- 生产启动会校验 `SECRET_KEY`、数据库口令和默认管理员密码。
+- 生产启动会校验 `SECRET_KEY` 和数据库口令；内置管理员密码开发与生产使用同一个默认值，
+  首次登录后按内网安全要求修改。
 
 ### 运维档案安全边界
 
@@ -96,7 +97,7 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，数据库为 PostgreSQL 16 + 
 ## 7. 后台任务
 
 - 本地默认 `LIBRARY_INLINE_PROCESSING=true`，API 内联处理资料任务。
-- 生产由 `library-worker` 消费转换、OCR、向量化和导入任务。
+- 生产由 `doc-worker` 消费转换、OCR、向量化和导入任务。
 - Worker 领取、租约、重试和导入规则以实现和相关测试为准。
 - 周报命令见 [development.md](../docs/development.md#后台任务)；
   独立 Worker 通过 Docker Compose 运行，见

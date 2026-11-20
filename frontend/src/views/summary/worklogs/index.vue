@@ -49,6 +49,7 @@ const groupLoading = ref(false);
 const groupPage = ref(1);
 const groupPageSize = ref(10);
 let summaryRequestSequence = 0;
+let groupRequestSequence = 0;
 
 function monthRange(month: string): [string, string] {
   return [dayjs(month).startOf('month').format('YYYY-MM-DD'), dayjs(month).endOf('month').format('YYYY-MM-DD')];
@@ -223,10 +224,14 @@ async function loadSummary() {
 }
 
 async function loadGroups() {
+  const sequence = ++groupRequestSequence;
+  const query = JSON.stringify(filters.value);
   groupLoading.value = true;
 
   try {
     const { data: report, error } = await fetchWorklogReport(filters.value);
+
+    if (sequence !== groupRequestSequence || query !== JSON.stringify(filters.value)) return;
 
     if (error || !report) {
       groupRows.value = [];
@@ -246,7 +251,7 @@ async function loadGroups() {
     const lastPage = Math.max(1, Math.ceil(groupRows.value.length / groupPageSize.value));
     if (groupPage.value > lastPage) groupPage.value = lastPage;
   } finally {
-    groupLoading.value = false;
+    if (sequence === groupRequestSequence) groupLoading.value = false;
   }
 }
 

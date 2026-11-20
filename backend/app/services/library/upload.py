@@ -6,8 +6,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core import library_policy
 from app.core.config import settings
@@ -16,13 +17,17 @@ from app.core.data_scope import (
     apply_library_scope,
     assignable_dept_ids,
     default_business_dept_id,
+    resolve_data_scope,
 )
+from app.core.menu_access import LIBRARY_WRITE_MENUS
+from app.core.permissions import PERM_LIBRARY_UPLOAD, has_any_menu_access, has_permission
 from app.models import (
     LibraryChunk,
     LibraryDocument,
     LibraryDraft,
     LibraryJob,
     LibraryVersion,
+    Role,
     User,
 )
 from app.schemas.library.upload import LibraryUploadResolveRequest
@@ -133,6 +138,7 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="上传已处理")
 
     try:
+        _upload_scope(db, draft)
         extracted = library_extract.extract(draft.storage_key, draft.extension, draft.filename)
         draft.extracted_text = extracted.text[: library_policy.PREVIEW_TEXT_LIMIT]
         draft.preview_key = extracted.preview_key
@@ -141,14 +147,17 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
         draft.chunks = extracted.chunks
         draft.error = "\n".join(extracted.warnings) or None
 
+        # 转换可能耗时较长，归档前重新读取上传者的权限，不能沿用入队时的授权。
+        data_scope = _upload_scope(db, draft)
+
         forced_document_id = (draft.match_reason or {}).get("forced_document_id")
         if forced_document_id:
-            target = get_document(db, int(forced_document_id), None)
+            target = get_document(db, int(forced_document_id), data_scope)
             if target.project_id is not None:
                 project_service.get_project(
                     db,
                     target.project_id,
-                    data_scope=None,
+                    data_scope=data_scope,
                     require_active=True,
                 )
             document = _promote_draft(
@@ -162,7 +171,7 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
             )
             return _commit_promoted(db, draft, document)
 
-        duplicate = _find_exact_duplicate(db, draft)
+        duplicate = _find_exact_duplicate(db, draft, data_scope)
         if duplicate is not None and duplicate.document_id != draft.candidate_document_id:
             draft.status = "duplicate"
             draft.candidate_document_id = duplicate.document_id
@@ -179,7 +188,7 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
             dept_id=draft.dept_id,
             project_id=draft.project_id,
             category=draft.category,
-            data_scope=None,
+            data_scope=data_scope,
         )
         best = candidates[0] if candidates else None
         if best is not None:
@@ -248,6 +257,14 @@ def resolve_upload(
     data_scope: DataScope | None = None,
 ) -> LibraryDocument | None:
     """人工确认版本归并方式；动作只影响当前暂存，不修改历史版本。"""
+    # 确认入口先锁定草稿行并刷新，避免两个并发请求都基于旧的 needs_confirmation 状态
+    # 各生成一份资料；资料行锁仍由 _promote_draft 在草稿锁之后获取。
+    locked_id = db.execute(
+        select(LibraryDraft.id).where(LibraryDraft.id == draft.id).with_for_update()
+    ).scalar_one_or_none()
+    if locked_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="上传暂存不存在")
+    db.refresh(draft)
     if draft.status not in {"needs_confirmation", "duplicate"}:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="这份上传不需要确认")
 
@@ -319,12 +336,14 @@ def list_uploads(
             conditions.append(LibraryDraft.dept_id.in_(data_scope.dept_ids))
         if data_scope.include_self and data_scope.user_id is not None:
             conditions.append(LibraryDraft.uploader_id == data_scope.user_id)
-        stmt = stmt.where(*conditions) if conditions else stmt.where(False)
+        stmt = stmt.where(or_(*conditions)) if conditions else stmt.where(False)
     if batch_id:
         stmt = stmt.where(LibraryDraft.batch_id == batch_id)
     if pending_only:
         stmt = stmt.where(LibraryDraft.status.in_(["processing", "needs_confirmation", "duplicate"]))
-    return list(db.execute(stmt.limit(200)).scalars())
+    drafts = list(db.execute(stmt.limit(200)).scalars())
+    _hide_inaccessible_candidates(db, drafts, data_scope)
+    return drafts
 
 
 def get_upload(
@@ -341,7 +360,46 @@ def get_upload(
             data_scope.include_self and draft.uploader_id == data_scope.user_id
         ):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="上传暂存不存在")
+    _hide_inaccessible_candidates(db, [draft], data_scope)
     return draft
+
+def _hide_inaccessible_candidates(
+    db: Session,
+    drafts: list[LibraryDraft],
+    data_scope: DataScope | None,
+) -> None:
+    """隐藏当前数据范围看不到的候选资料及其匹配说明。
+
+    草稿本身按部门或上传人可见，不代表它引用的候选资料仍然可见；
+    候选关系是 ORM 直出的嵌套摘要，必须重新按当前范围校验。
+    """
+    candidate_ids = {
+        draft.candidate_document_id
+        for draft in drafts
+        if draft.candidate_document_id is not None
+    }
+    visible_ids: set[int] = set()
+    if candidate_ids:
+        visible_ids = set(
+            db.execute(
+                apply_library_scope(
+                    select(LibraryDocument.id).where(
+                        LibraryDocument.id.in_(candidate_ids),
+                        LibraryDocument.deleted_at.is_(None),
+                    ),
+                    data_scope,
+                )
+            ).scalars()
+        )
+
+    for draft in drafts:
+        if draft.candidate_document_id is None or draft.candidate_document_id in visible_ids:
+            continue
+        # 用 set_committed_value 同步原始值，避免序列化后把隐藏字段写回数据库。
+        set_committed_value(draft, "candidate_document", None)
+        set_committed_value(draft, "candidate_document_id", None)
+        set_committed_value(draft, "match_score", None)
+        set_committed_value(draft, "match_reason", None)
 
 
 def _promote_draft(
@@ -377,6 +435,7 @@ def _promote_draft(
             select(LibraryDocument)
             .where(LibraryDocument.id == document.id)
             .options(selectinload(LibraryDocument.versions))
+            .execution_options(populate_existing=True)
         ).scalar_one()
 
     next_no = max((version.version_no for version in document.versions), default=0) + 1
@@ -459,7 +518,7 @@ def _commit_promoted(
     return document
 
 
-def _find_exact_duplicate(db: Session, draft: LibraryDraft) -> LibraryVersion | None:
+def _find_exact_duplicate(db: Session, draft: LibraryDraft, data_scope: DataScope) -> LibraryVersion | None:
     """查找内容完全相同的资料。"""
     stmt = apply_library_scope(
         select(LibraryVersion)
@@ -469,7 +528,7 @@ def _find_exact_duplicate(db: Session, draft: LibraryDraft) -> LibraryVersion | 
             LibraryDocument.deleted_at.is_(None),
             LibraryDocument.dept_id == draft.dept_id,
         ),
-        None,
+        data_scope,
     )
     if draft.project_id is not None:
         stmt = stmt.where(LibraryDocument.project_id == draft.project_id)
@@ -501,6 +560,29 @@ def _resolve_dept_id(
     if dept_id is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先配置可用的资料归属部门")
     return dept_id
+
+
+def _upload_scope(db: Session, draft: LibraryDraft) -> DataScope:
+    """后台归档沿用上传者当前的菜单、按钮和数据范围。"""
+    actor = db.execute(
+        select(User)
+        .where(User.id == draft.uploader_id)
+        .options(selectinload(User.roles).selectinload(Role.depts))
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none() if draft.uploader_id else None
+    if actor is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="上传者账号不可用")
+    if (
+        not actor.is_active
+        or not has_permission(db, actor, PERM_LIBRARY_UPLOAD)
+        or not has_any_menu_access(db, actor, LIBRARY_WRITE_MENUS)
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="上传者已无资料上传权限")
+    data_scope = resolve_data_scope(db, actor)
+    get_upload(db, draft.id, data_scope)
+    if draft.project_id is not None:
+        project_service.get_project(db, draft.project_id, data_scope=data_scope, require_active=True)
+    return data_scope
 
 
 def _get_document_unscoped(db: Session, document_id: int) -> LibraryDocument:

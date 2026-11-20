@@ -268,6 +268,49 @@ def ensure_can_configure_role(
     )
 
 
+def ensure_menu_change_authorized(
+    db: Session,
+    actor: User,
+    *,
+    perms: str | None,
+    route_name: str | None,
+    parent_id: int | None,
+) -> None:
+    """校验菜单维护者只能改动自己已拥有的权限、页面和父菜单。
+
+    菜单同时承载页面授权和按钮权限，编辑菜单等于改写 RBAC 规则本身；
+    如果只校验 ``system:menu:edit``，维护者就能把 ``*`` 写进自己可访问的菜单，
+    或把新按钮挂到已授权页面下，从而取得从未被授予的权限。
+    """
+    if is_protected_admin_user(actor):
+        return
+
+    actor_permissions = set(collect_permissions(db, actor))
+    if "*" in actor_permissions:
+        return
+
+    if perms:
+        requested = {item.strip() for item in perms.split(",") if item.strip()}
+        # ``*`` 是鉴权里的全量通配符，不能通过菜单维护接口写入或继承。
+        if "*" in requested:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能配置通配权限")
+        if not requested.issubset(actor_permissions):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能配置超出自身权限的菜单")
+
+    if route_name:
+        actor_routes = {
+            access.route_key
+            for access in collect_menu_access(db, actor)
+            if access.menu_type == MenuType.MENU
+        }
+        if route_name not in actor_routes:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能配置超出自身页面权限的菜单")
+
+    if parent_id is not None:
+        actor_menu_ids = {menu.id for menu in _enabled_menus(db, actor)}
+        if parent_id not in actor_menu_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="不能把菜单挂到自身不可见的上级菜单")
+
 def _ensure_role_key_assignable(actor: User, role_key: str) -> None:
     """校验角色标识不会越权授予。"""
     if role_key == PROTECTED_ADMIN_ROLE_KEY:

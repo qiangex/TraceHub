@@ -532,7 +532,15 @@ def change_status(
     return item
 
 
-def add_log(db: Session, item: Item, body: str, actor: User | None, kind: str = UpdateLogKind.COMMENT) -> UpdateLog:
+def add_log(
+    db: Session,
+    item: Item,
+    body: str,
+    actor: User | None,
+    kind: str = UpdateLogKind.COMMENT,
+    *,
+    commit: bool = True,
+) -> UpdateLog:
     """追加一条时间线日志，并推进记录最后活动时间。"""
     log = UpdateLog(
         item_id=item.id,
@@ -543,7 +551,10 @@ def add_log(db: Session, item: Item, body: str, actor: User | None, kind: str = 
     )
     item.last_activity_at = log.occurred_at
     db.add(log)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(log)
     return log
 

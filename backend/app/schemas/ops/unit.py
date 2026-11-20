@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import OpsUnitStatus
+from app.schemas.common import UpdateValue
 from app.schemas.ops.delete_request import OpsDeleteRequestOut
 from app.schemas.system.user import UserBrief
 
@@ -42,12 +43,12 @@ class OpsUnitUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     code: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
-    name: str | None = Field(default=None, min_length=1, max_length=255)
+    name: UpdateValue[str] = Field(default=None, min_length=1, max_length=255)
     short_name: str | None = Field(default=None, max_length=128)
-    unit_type: str | None = Field(default=None, max_length=32)
+    unit_type: UpdateValue[str] = Field(default=None, max_length=32)
     industry: str | None = Field(default=None, max_length=64)
     region: str | None = Field(default=None, max_length=64)
-    status: OpsUnitStatus | None = None
+    status: UpdateValue[OpsUnitStatus] = None
     dept_id: int | None = None
     owner_id: int | None = None
     contact_name: str | None = Field(default=None, max_length=64)

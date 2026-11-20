@@ -131,14 +131,3 @@ class Item(Base, TimestampMixin):
     def dept_name(self) -> str | None:
         """所属部门名称。"""
         return self.dept.dept_name if self.dept else None
-
-    @property
-    def actual_days(self) -> float:
-        """已报工的人天合计。只在详情里用，列表不要碰这个属性，会触发懒加载。"""
-        total = sum((log.days for log in self.worklogs), Decimal("0"))
-        return float(round(total, 2))
-
-    @property
-    def worklog_count(self) -> int:
-        """报工记录数量。"""
-        return len(self.worklogs)

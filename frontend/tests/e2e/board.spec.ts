@@ -101,3 +101,35 @@ test('点击看板卡片在抽屉中查看记录详情，不跳转页面', async
   await expect(drawer).toBeHidden();
   await expect(appPage.locator('.th-board-lane')).toHaveCount(3);
 });
+
+
+test('看板响应 URL 项目变化和浏览器前进后退，每次只请求一次', async ({ appPage }) => {
+  const queries: string[] = [];
+  appPage.on('request', request => {
+    if (request.url().includes('/ledger/items/board')) queries.push(new URL(request.url()).search);
+  });
+  await appPage.goto('/ledger/board?project_id=1');
+  await expect.poll(() => queries.length).toBe(1);
+  await expect(appPage.locator('.th-board-page .n-spin')).toBeHidden();
+  await appPage.evaluate(async () => {
+    const source = '/src/router/index.ts';
+    const { router } = await import(/* @vite-ignore */ source);
+    await router.push({ name: 'ledger_board', query: { project_id: '2', closed: '1' } });
+  });
+  await expect(appPage).toHaveURL(/project_id=2/);
+  await expect.poll(() => queries.length).toBe(2);
+  expect(queries[1]).toContain('project_id=2');
+  await expect(appPage.locator('.th-board-archive__group')).toHaveCount(2);
+  await appPage.goBack();
+  await expect(appPage).toHaveURL(/project_id=1/);
+  await expect.poll(() => queries.length).toBe(3);
+  expect(queries[2]).toContain('project_id=1');
+  await expect(appPage.locator('.th-board-archive__group')).toHaveCount(0);
+  await appPage.goForward();
+  await expect.poll(() => queries.length).toBe(4);
+  expect(queries[3]).toContain('project_id=2');
+  await appPage.getByRole('button', { name: /已结束归档/ }).click();
+  await expect(appPage.locator('.th-board-archive__group')).toHaveCount(0);
+  await expect(appPage).not.toHaveURL(/closed=1/);
+  expect(queries).toHaveLength(4);
+});

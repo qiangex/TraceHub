@@ -24,6 +24,7 @@ const pdfBlob = ref<Blob | null>(null);
 const activeSheet = ref('');
 const textBody = ref<HTMLElement | null>(null);
 const textLocatorMissing = ref(false);
+let requestSequence = 0;
 
 const currentSheet = computed(
   () => preview.value?.sheets.find(sheet => sheet.name === activeSheet.value) ?? preview.value?.sheets[0] ?? null
@@ -48,7 +49,7 @@ watch(
   () => [visible.value, props.documentId, props.versionId] as const,
   () => {
     if (visible.value && props.documentId) void load();
-    if (!visible.value) clearPdf();
+    if (!visible.value) invalidate();
   },
   { immediate: true }
 );
@@ -56,26 +57,39 @@ watch(
 async function load() {
   if (!props.documentId) return;
 
+  const sequence = ++requestSequence;
+  const documentId = props.documentId;
+  const versionId = props.versionId;
   clearPdf();
   preview.value = null;
   loading.value = true;
   try {
-    const { data, error } = await fetchLibraryPreview(props.documentId, props.versionId);
-    if (error || !data) return;
+    const { data, error } = await fetchLibraryPreview(documentId, versionId);
+    if (sequence !== requestSequence || error || !data) return;
 
     preview.value = data;
     activeSheet.value =
       typeof props.locator?.sheet === 'string' ? props.locator.sheet : data.sheets[0]?.name ?? '';
     textLocatorMissing.value = false;
     await nextTick();
-    window.requestAnimationFrame(() => locateInText());
-    if (data.kind === 'pdf' && props.versionId) {
-      const file = await fetchLibraryPreviewFile(props.versionId);
-      if (file.data) pdfBlob.value = file.data;
+    if (sequence !== requestSequence) return;
+    window.requestAnimationFrame(() => {
+      if (sequence === requestSequence) locateInText();
+    });
+    if (data.kind === 'pdf' && versionId) {
+      const file = await fetchLibraryPreviewFile(versionId);
+      // PDF 请求同样可能晚于下一次打开返回，必须再次确认仍是当前选择。
+      if (sequence === requestSequence && file.data) pdfBlob.value = file.data;
     }
   } finally {
-    loading.value = false;
+    if (sequence === requestSequence) loading.value = false;
   }
+}
+
+function invalidate() {
+  requestSequence += 1;
+  loading.value = false;
+  clearPdf();
 }
 
 function clearPdf() {
@@ -131,7 +145,7 @@ function download() {
     :title="previewTitle"
     tall
     :maximizable="false"
-    @closed="clearPdf"
+    @closed="invalidate"
   >
     <!-- 工具条放头部，正文滚动时保持可见 -->
     <template #header-meta>

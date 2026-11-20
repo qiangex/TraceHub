@@ -5,6 +5,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import ItemPriority, ItemStatus, ItemType
+from app.schemas.common import UpdateValue
 from app.schemas.ledger.attachment import AttachmentOut
 from app.schemas.ledger.project import ProjectOut
 from app.schemas.ledger.tag import TagOut
@@ -35,8 +36,8 @@ class ItemCreate(BaseModel):
 
 class ItemUpdate(BaseModel):
     """记录更新入参。"""
-    title: str | None = Field(default=None, min_length=1, max_length=255)
-    type: ItemType | None = None
+    title: UpdateValue[str] = Field(default=None, min_length=1, max_length=255)
+    type: UpdateValue[ItemType] = None
     description: str | None = None
     project_id: int | None = None
     dept_id: int | None = None
@@ -44,8 +45,8 @@ class ItemUpdate(BaseModel):
     raw_text: str | None = None
     reporter_id: int | None = None
     assignee_id: int | None = None
-    status: ItemStatus | None = None
-    priority: ItemPriority | None = None
+    status: UpdateValue[ItemStatus] = None
+    priority: UpdateValue[ItemPriority] = None
     due_date: date | None = None
     estimated_days: float | None = Field(
         default=None, ge=0, le=3650, multiple_of=0.5, description="估点（计划人天）"

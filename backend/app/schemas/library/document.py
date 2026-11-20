@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import UpdateValue
 from app.schemas.ledger.project import ProjectOut
 from app.schemas.library.version import LibraryVersionOut
 from app.schemas.system.user import UserBrief
@@ -67,9 +68,9 @@ class LibraryEventOut(BaseModel):
 
 class LibraryDocumentUpdate(BaseModel):
     """资料更新入参。"""
-    title: str | None = Field(default=None, min_length=1, max_length=255)
+    title: UpdateValue[str] = Field(default=None, min_length=1, max_length=255)
     project_id: int | None = None
-    category: str | None = Field(default=None, min_length=1, max_length=32)
+    category: UpdateValue[str] = Field(default=None, min_length=1, max_length=32)
     description: str | None = None
 
 

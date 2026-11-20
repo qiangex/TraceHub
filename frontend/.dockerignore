@@ -1,0 +1,8 @@
+node_modules/
+dist/
+public/file-viewer/
+test-results/
+playwright-report/
+coverage/
+.vscode/
+*.log

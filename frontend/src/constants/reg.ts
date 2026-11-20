@@ -7,9 +7,11 @@ export const REG_PHONE =
 /**
  * Password reg
  *
- * 6-18 characters, including letters, numbers, and underscores
+ * 6-128 characters without whitespace. The bounds match `UserCreate.password`
+ * and the login schema; symbols are allowed so passwords set elsewhere (like the
+ * built-in admin default) can still log in through this rule.
  */
-export const REG_PWD = /^\w{6,18}$/;
+export const REG_PWD = /^\S{6,128}$/;
 
 /** Email reg */
 export const REG_EMAIL = /^\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*$/;

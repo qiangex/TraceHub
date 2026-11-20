@@ -177,14 +177,30 @@ def purge_expired() -> None:
     cutoff = time.time() - IMPORT_RETENTION_SECONDS
     expired: dict[str, float] = {}
     for item in get_storage().iter_objects(IMPORTS_ROOT):
-        parts = item.key.split("/")
-        if len(parts) < 6:
+        import_id = _import_id_from_key(item.key)
+        if import_id is None:
             continue
-        prefix = "/".join(parts[:5])
+        prefix = import_batch_prefix(import_id)
         expired[prefix] = max(expired.get(prefix, 0.0), item.modified_at.timestamp())
     for prefix, modified in expired.items():
         if modified < cutoff:
             _delete_prefix(get_storage(), prefix)
+
+
+def _import_id_from_key(key: str) -> str | None:
+    """从对象键中取出合法批次 ID；目录结构变化时不会误删无关文件。"""
+    prefix = f"{IMPORTS_ROOT}/"
+    if not key.startswith(prefix):
+        return None
+    remainder = key[len(prefix) :]
+    batch_id, separator, _ = remainder.partition("/")
+    if not separator:
+        return None
+    try:
+        import_batch_prefix(batch_id)
+    except ValueError:
+        return None
+    return batch_id
 
 
 def _safe_import_id(import_id: str) -> str:

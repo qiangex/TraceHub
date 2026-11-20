@@ -4,10 +4,42 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
-from app.core.security import hash_password
-from app.models import User
+from app.core.security import create_access_token, hash_password
+from app.models import Role, User
 
 API = "/api/v1/ledger/worklogs"
+
+
+def test_item_detail_worklog_totals_follow_scope(
+    client,
+    auth_headers,
+    admin_user,
+    db_session,
+):
+    """记录详情和修改响应中的工时小结只统计可见工时。"""
+    role = Role(role_name="本人", role_key="self", data_scope="5", status="0", menus=list(admin_user.roles[0].menus))
+    actor = User(
+        username="self-worker", display_name="本人", hashed_password="unused", dept_id=admin_user.dept_id, roles=[role]
+    )
+    db_session.add(actor)
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+    item = _create_item(client, headers)
+    _add_worklog(client, auth_headers, item["id"], 7.5, "2026-11-19")
+    _add_worklog(client, headers, item["id"], 0.5, "2026-11-19")
+    path = f"/api/v1/ledger/items/{item['id']}"
+    for response in (
+        client.get(path, headers=headers),
+        client.patch(path, json={"description": "修改后"}, headers=headers),
+        client.post(f"{path}/status", json={"to": "in_progress"}, headers=headers),
+    ):
+        assert response.status_code == 200, response.text
+        assert response.json()["actual_days"] == 0.5
+        assert response.json()["worklog_count"] == 1
+    all_rows = client.get(path, headers=auth_headers).json()
+    assert all_rows["actual_days"] == 8
+    assert all_rows["worklog_count"] == 2
+    assert client.get(API, params={"item_id": item["id"]}, headers=headers).json()["total"] == 1
 
 
 def _create_item(client, headers, **overrides) -> dict:

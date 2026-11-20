@@ -18,6 +18,10 @@ class OpsPurgeRecord(Base, TimestampMixin):
     unit_id_snapshot: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     unit_code_snapshot: Mapped[str | None] = mapped_column(String(64), nullable=True)
     unit_name_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
+    # 单位被物理删除后无法再关联查询，归属快照用于继续按部门/本人范围裁剪凭证。
+    unit_dept_id_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    unit_owner_id_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    unit_created_by_id_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     request_id_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True)
     requester_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     requester_name: Mapped[str | None] = mapped_column(String(128), nullable=True)

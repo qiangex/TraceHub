@@ -21,7 +21,7 @@ TraceHub 是面向研发与运维的追溯平台，当前以「需求 + 整改�
 | --- | --- |
 | 后端 | Python 3.12 + FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic |
 | 数据库 | PostgreSQL 16 + pgvector |
-| 资料处理 | 独立 `library-worker`：LibreOffice、OCRmyPDF + Tesseract、fastembed |
+| 资料处理 | 独立 `doc-worker`：LibreOffice、OCRmyPDF + Tesseract、fastembed |
 | 前端 | Vue 3 + TypeScript + Vite + Naive UI + UnoCSS，基于 SoybeanAdmin v2.3.0 |
 | 包管理 | 后端 uv，前端 pnpm 12.10.1 |
 
@@ -44,6 +44,15 @@ make web       # 启动前端
 [docs/operations.md](docs/operations.md#资料-worker)。
 
 `make db-start` 只启动数据库，不会启动 API、前端或资料 Worker。
+
+想用 Docker 跑整套服务（含前端站点）：
+
+```bash
+docker compose --profile web up -d --build   # 站点 http://127.0.0.1:18081
+```
+
+`--profile backend` 只起后端，前端交给宿主机 Nginx。部署细节见
+[docs/operations.md](docs/operations.md#部署结构)。
 
 ## 文档导航
 

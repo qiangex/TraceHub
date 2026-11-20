@@ -7,12 +7,75 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from types import SimpleNamespace
 
+import httpx
+import pytest
 from sqlalchemy import select
 
 from app.models import AiCallLog, AiProvider, AiSetting
 from app.services.ai import chat as chat_service
 from app.services.ai import gateway
 from app.services.ai.setting import AiRuntimeSettings
+
+
+@pytest.mark.parametrize("bad_tokens", ["invalid", [1], {"count": 1}, float("inf")])
+def test_bad_usage_falls_back_and_records_failure(
+    client,
+    auth_headers,
+    admin_user,
+    db_session,
+    monkeypatch,
+    bad_tokens,
+):
+    """上游用量字段畸形时记录失败并调用备用模型。"""
+    primary = _create_provider(client, auth_headers, "主模型")
+    fallback = _create_provider(client, auth_headers, "备用模型", current_model="fallback-model")
+    client.post(f"/api/v1/ai/providers/{primary['id']}/default", headers=auth_headers)
+    client.post(f"/api/v1/ai/providers/{fallback['id']}/fallback", headers=auth_headers)
+    calls = []
+
+    class FakeClient:
+        """模拟真实 HTTP 响应，保留网关用量解析与降级逻辑。"""
+
+        def __init__(self, **kwargs):
+            """接收 HTTP 客户端配置。"""
+
+        def __enter__(self):
+            """返回测试客户端。"""
+            return self
+
+        def __exit__(self, *args):
+            """结束测试请求。"""
+
+        def post(self, url, *, json, **kwargs):
+            """主模型返回畸形用量，备用模型返回正常回复。"""
+            calls.append(json["model"])
+            usage = {"prompt_tokens": bad_tokens} if len(calls) == 1 else {"prompt_tokens": 2}
+            response = (
+                httpx.Response(
+                    200,
+                    json={
+                        "choices": [{"message": {"content": "备用回复"}}],
+                        "usage": usage,
+                    },
+                )
+                if bad_tokens != float("inf") or len(calls) > 1
+                else httpx.Response(
+                    200,
+                    content=b'{"choices":[{"message":{"content":"reply"}}],"usage":{"prompt_tokens":1e999}}',
+                )
+            )
+            return response
+
+    monkeypatch.setattr(gateway.httpx, "Client", FakeClient)
+    result = gateway.gateway_chat([{"role": "user", "content": "hello"}], db=db_session, scene="ai.bad_usage")
+    assert result == "备用回复"
+    assert calls == ["qwen2.5:7b", "fallback-model"]
+    logs = list(db_session.execute(select(AiCallLog).order_by(AiCallLog.attempt)).scalars())
+    assert len(logs) == 2
+    assert logs[0].error_type == "invalid_response"
+    assert logs[0].success is False
+    assert logs[1].fallback_used is logs[1].success is True
+    assert logs[1].input_tokens == 2
 
 
 def _create_provider(client, headers, name: str = "本地 Ollama", **overrides):
@@ -81,6 +144,16 @@ def test_provider_crud_masks_key_and_keeps_it_on_blank_update(client, auth_heade
 
     deleted = client.delete(f"/api/v1/ai/providers/{created['id']}", headers=auth_headers)
     assert deleted.status_code == 204
+
+
+def test_provider_blank_name_is_rejected(client, auth_headers):
+    """必填名称全为空白时返回校验错误，而不是触发 NOT NULL。"""
+    response = client.post(
+        "/api/v1/ai/providers",
+        json={"name": "   ", "provider_type": "local", "base_url": "http://127.0.0.1:11434/v1"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422, response.text
 
 
 def test_provider_base_url_rejects_ssrf_and_credentials(client, auth_headers):

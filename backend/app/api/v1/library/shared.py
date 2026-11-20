@@ -6,6 +6,7 @@ from fastapi import HTTPException, Query, UploadFile
 from fastapi import status as http_status
 
 from app.core.config import settings
+from app.core.menu_access import LIBRARY_WRITE_MENUS as LIBRARY_WRITE_MENUS
 
 LIBRARY_READ_MENUS = (
     "library_documents",
@@ -15,13 +16,6 @@ LIBRARY_READ_MENUS = (
     "ledger_board",
     "inbox",
     "summary_worklogs",
-)
-LIBRARY_WRITE_MENUS = (
-    "library_documents",
-    "library_imports",
-    "ledger_items",
-    "ledger_board",
-    "inbox",
 )
 PageParam = Annotated[int, Query(ge=1)]
 PageSizeParam = Annotated[int, Query(ge=1, le=200, alias="pageSize")]

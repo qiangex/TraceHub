@@ -64,8 +64,9 @@ pnpm build
 ```
 
 构建使用 `.env.prod`，请求前缀为 `/api/v1`。将 `dist/` 交给静态服务器托管，
-并确保 `/api/v1` 反向代理到后端。生产部署和 Nginx 配置见
-[operations.md](../docs/operations.md#首次部署)。
+并确保 `/api/v1` 反向代理到后端；`frontend/Dockerfile` 已经把这套静态托管 +
+反向代理打包成镜像，`docker compose --profile web up -d` 可直接使用。两种托管
+方式的取舍和生产配置见 [operations.md](../docs/operations.md#前端托管)。
 
 运维附件的 Word / Excel / PowerPoint 预览由 File Viewer 在浏览器内完成。
 `@file-viewer/vite-plugin` 会在开发和构建时把 Worker/WASM 资源复制到

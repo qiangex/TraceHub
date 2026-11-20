@@ -17,9 +17,10 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.login_guard import reset_login_failures
 from app.core.security import hash_password
 from app.db.base import Base
@@ -28,10 +29,17 @@ from app.main import app as fastapi_app
 from app.models import Dept, Menu, Project, Role, User
 from app.services.system.menu import STATIC_ROUTES
 
-TEST_DATABASE_URL = os.getenv(
-    "TEST_DATABASE_URL",
-    "postgresql+psycopg://tracehub:tracehub@127.0.0.1:55432/tracehub_test",
-)
+
+def _default_test_database_url() -> str:
+    """默认复用 .env 里的库连接，只把库名换成独立的测试库。
+
+    凭据不再在夹具里另抄一份，所以改 `.env` 的库口令后 `make test` 仍然可用。
+    """
+    url = make_url(settings.database_url)
+    return url.set(database=f"{url.database}_test").render_as_string(hide_password=False)
+
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", _default_test_database_url())
 
 
 def _ensure_test_database() -> None:
@@ -125,7 +133,7 @@ def admin_user(db_session) -> User:
         username="admin",
         display_name="管理员",
         email="admin@test.local",
-        hashed_password=hash_password("admin123"),
+        hashed_password=hash_password("tracehub!123"),
         dept=dept,
     )
     user.roles.append(admin_role)
@@ -204,7 +212,7 @@ _ADMIN_BUTTON_PERMISSIONS = (
 @pytest.fixture
 def auth_headers(client, admin_user) -> dict[str, str]:
     """使用管理员账号登录并返回认证头。"""
-    response = client.post("/api/v1/system/auth/login", json={"username": "admin", "password": "admin123"})
+    response = client.post("/api/v1/system/auth/login", json={"username": "admin", "password": "tracehub!123"})
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 

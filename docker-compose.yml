@@ -1,14 +1,15 @@
 # TraceHub 的单机部署编排。
 #
 #   docker compose up -d postgres        # 只起数据库（开发期连它）
-#   docker compose --profile backend up -d   # 数据库 + 后端 API + Worker
+#   docker compose --profile backend up -d   # 数据库 + API + 文档 Worker
+#   docker compose --profile web up -d   # 数据库 + API + 文档 Worker + 前端站点
 #   docker compose down                  # 停掉；数据库卷和宿主机附件目录不会丢
 #
 # 变量取自同目录的 .env（先 cp .env.example .env）。
 #
 # 命名约定：
 #   项目名    tracehub
-#   容器      tracehub-postgres / tracehub-api
+#   容器      tracehub-postgres / tracehub-api / tracehub-doc-worker
 #   数据      tracehub-postgres-data（数据库卷）/ 宿主机附件目录（默认 ./data/uploads）
 #   网络      tracehub-net，服务之间用服务名互访（postgres:5432）
 #   镜像标签  显式写 PostgreSQL 主版本，不追 latest
@@ -41,8 +42,8 @@ services:
       - tracehub-net
 
   api:
-    # 默认不随 `up` 启动，需要时加 --profile backend
-    profiles: ["backend"]
+    # 默认不随 `up` 启动。backend 只起后端；web 额外带上前端站点。
+    profiles: ["backend", "web"]
     build:
       context: ./backend
     container_name: tracehub-api
@@ -73,14 +74,16 @@ services:
       OPS_CONFIG_ENCRYPTION_KEY: ${OPS_CONFIG_ENCRYPTION_KEY:-}
       TZ: ${TZ:-Asia/Shanghai}
       TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
-      # 生产请求只入队；转换 / OCR / 向量由 library-worker 消费。
+      # 生产请求只入队；转换 / OCR / 向量由 doc-worker 消费。
       LIBRARY_INLINE_PROCESSING: "false"
       LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:9527}
       AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
       LOCAL_AI_ALLOWED_HOSTS: ${LOCAL_AI_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
+    # 对外端口统一走 web 服务的 Nginx，API 只在内部网络暴露；保留端口映射便于
+    # 仅启动 backend profile 时直接访问 /health 和 Swagger。
     ports:
-      - "${TRACEHUB_API_PORT:-18080}:8000"
+      - "127.0.0.1:${TRACEHUB_API_PORT:-18080}:8000"
     volumes:
       - ${TRACEHUB_UPLOAD_DIR:-./data/uploads}:/app/data/uploads
     networks:
@@ -100,12 +103,32 @@ services:
       sh -c "alembic upgrade head &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
-  library-worker:
-    profiles: ["backend"]
+  web:
+    # 前端静态站点 + /api/ 反向代理；与 api、doc-worker 一起构成完整站点。
+    profiles: ["web"]
+    build:
+      context: ./frontend
+    container_name: tracehub-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_UPSTREAM: http://api:8000
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      - "${TRACEHUB_WEB_PORT:-18081}:80"
+    networks:
+      - tracehub-net
+    security_opt:
+      - no-new-privileges:true
+
+  doc-worker:
+    profiles: ["backend", "web"]
     build:
       context: ./backend
-      dockerfile: Dockerfile.worker
-    container_name: tracehub-library-worker
+      dockerfile: Dockerfile.doc-worker
+    container_name: tracehub-doc-worker
     restart: unless-stopped
     depends_on:
       postgres:

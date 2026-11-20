@@ -23,7 +23,9 @@ const meta = useMetaStore();
 
 const submitting = ref(false);
 const loadingDetail = ref(false);
+const detailError = ref(false);
 const similar = ref<Api.Item.SimilarHit[]>([]);
+let detailRequestSequence = 0;
 
 const form = reactive<Api.Item.CreatePayload>({
   title: '',
@@ -49,8 +51,40 @@ const deptOptions = computed(() => toDeptOptions(meta.depts));
  * 列表拿到的是摘要，编辑时再拉一次详情，
  * 否则保存会把描述、来源这几项清空。
  */
+function applyDetail(detail: Api.Item.Detail) {
+  Object.assign(form, {
+    title: detail.title,
+    description: detail.description ?? '',
+    source: detail.source ?? '',
+    dept_id: detail.dept_id,
+    estimated_days: detail.estimated_days ?? null,
+    tag_ids: detail.tags.map(tag => tag.id)
+  });
+}
+
+async function loadDetail(targetId: number) {
+  const sequence = ++detailRequestSequence;
+  loadingDetail.value = true;
+  detailError.value = false;
+  try {
+    const { data, error } = await fetchItemDetail(targetId);
+    // 弹窗已切换记录或重新打开时，旧响应不能覆盖当前表单。
+    if (sequence !== detailRequestSequence) return;
+    if (error || !data) {
+      detailError.value = true;
+      return;
+    }
+    applyDetail(data);
+  } finally {
+    if (sequence === detailRequestSequence) loadingDetail.value = false;
+  }
+}
+
 async function reset() {
   const target = props.item;
+  detailRequestSequence += 1;
+  loadingDetail.value = false;
+  detailError.value = false;
 
   Object.assign(form, {
     title: target?.title ?? '',
@@ -69,24 +103,7 @@ async function reset() {
   similar.value = [];
 
   if (!target || target.description !== undefined) return;
-
-  loadingDetail.value = true;
-  try {
-    const { data: detail } = await fetchItemDetail(target.id);
-
-    if (!detail) return;
-
-    Object.assign(form, {
-      title: detail.title,
-      description: detail.description ?? '',
-      source: detail.source ?? '',
-      dept_id: detail.dept_id,
-      estimated_days: detail.estimated_days ?? null,
-      tag_ids: detail.tags.map(tag => tag.id)
-    });
-  } finally {
-    loadingDetail.value = false;
-  }
+  await loadDetail(target.id);
 }
 
 function toDeptOptions(nodes: Api.Dept.Brief[]): TreeSelectOption[] {
@@ -105,6 +122,8 @@ watch(visible, open => {
   if (open) {
     meta.load();
     reset();
+  } else {
+    detailRequestSequence += 1;
   }
 });
 
@@ -120,6 +139,10 @@ async function checkSimilar() {
 }
 
 async function save() {
+  const target = props.item;
+  // 编辑态必须拿到完整详情，否则列表摘要里的空描述/来源会把已有内容清掉。
+  if (target && (detailError.value || loadingDetail.value)) return;
+
   submitting.value = true;
   try {
     const payload: Api.Item.CreatePayload = {
@@ -129,11 +152,11 @@ async function save() {
       source: form.source || null
     };
 
-    const { data: saved, error } = props.item ? await updateItem(props.item.id, payload) : await createItem(payload);
+    const { data: saved, error } = target ? await updateItem(target.id, payload) : await createItem(payload);
 
     if (error || !saved) return;
 
-    window.$message?.success(props.item ? '已保存' : `已创建 ${saved.code}`);
+    window.$message?.success(target ? '已保存' : `已创建 ${saved.code}`);
     itemChangedBus.emit({ id: saved.id, code: saved.code });
     emit('saved', saved);
     visible.value = false;
@@ -144,6 +167,11 @@ async function save() {
 
 function submit() {
   if (submitting.value) return;
+
+  if (props.item && detailError.value) {
+    window.$message?.warning('详情加载失败，请重试后再保存');
+    return;
+  }
 
   if (!form.title.trim()) {
     window.$message?.warning('请填写标题');
@@ -178,6 +206,19 @@ function submit() {
   >
     <NSpin :show="loadingDetail">
       <NForm label-placement="top" size="medium" :show-feedback="false">
+        <NAlert
+          v-if="detailError"
+          class="mb-16px"
+          type="error"
+          title="详情加载失败"
+          :bordered="false"
+        >
+          保存会覆盖已有内容，请先重试加载完整详情。
+          <div class="mt-8px">
+            <NButton size="tiny" @click="item && loadDetail(item.id)">重试</NButton>
+          </div>
+        </NAlert>
+
         <NFormItem label="标题" required class="mb-12px">
           <NInput
             v-model:value="form.title"
@@ -300,7 +341,12 @@ function submit() {
           {{ isEdit ? '保存后会写入记录时间线。' : '创建后可以继续补充跟进和工时。' }}
         </span>
         <NButton :disabled="submitting" @click="visible = false">取消</NButton>
-        <NButton type="primary" :loading="submitting" @click="submit">
+        <NButton
+          type="primary"
+          :loading="submitting"
+          :disabled="Boolean(item) && (detailError || loadingDetail)"
+          @click="submit"
+        >
           <template #icon><SvgIcon :icon="isEdit ? 'mdi:content-save-outline' : 'mdi:plus'" /></template>
           {{ isEdit ? '保存' : '创建记录' }}
         </NButton>

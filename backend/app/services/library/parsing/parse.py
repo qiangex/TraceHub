@@ -504,6 +504,7 @@ def commit_entries(
     actor: User,
     data_scope: DataScope | None = None,
     *,
+    batch_owner_id: int | None = None,
     commit: bool = True,
 ) -> dict:
     """把确认过的草稿写成记录，可选顺手报一笔工时。"""
@@ -517,7 +518,7 @@ def commit_entries(
         for key in entry.image_keys
     }
     loaded_import = (
-        assets.load_batch(payload.import_id, actor.id)
+        assets.load_batch(payload.import_id, batch_owner_id or actor.id)
         if payload.import_id
         else None
     )
@@ -603,6 +604,7 @@ def commit_entries(
                     f"从导入资料附带 {len(entry_images)} 张图片",
                     actor,
                     kind="system",
+                    commit=False,
                 )
 
             created_items.append(item)

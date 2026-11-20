@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import UpdateValue
 from app.schemas.system.user import UserBrief
 
 ProjectStatus = Literal["active", "archived"]
@@ -22,12 +23,12 @@ class ProjectCreate(BaseModel):
 
 class ProjectUpdate(BaseModel):
     """项目更新入参。"""
-    name: str | None = Field(default=None, min_length=1, max_length=128)
+    name: UpdateValue[str] = Field(default=None, min_length=1, max_length=128)
     description: str | None = None
     dept_id: int | None = None
     owner_id: int | None = None
-    status: ProjectStatus | None = None
-    sort_order: int | None = None
+    status: UpdateValue[ProjectStatus] = None
+    sort_order: UpdateValue[int] = None
 
 
 class ProjectOut(BaseModel):

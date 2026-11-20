@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import UpdateValue
+
 
 class MenuBase(BaseModel):
     """菜单基础字段。"""
@@ -35,16 +37,16 @@ class MenuUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     parent_id: int | None = None
-    menu_name: str | None = Field(default=None, min_length=1, max_length=64)
-    order_num: int | None = None
+    menu_name: UpdateValue[str] = Field(default=None, min_length=1, max_length=64)
+    order_num: UpdateValue[int] = None
     path: str | None = Field(default=None, max_length=200)
     route_name: str | None = Field(default=None, max_length=100)
     component: str | None = Field(default=None, max_length=255)
     query_param: str | None = Field(default=None, max_length=255)
-    is_cache: str | None = Field(default=None, pattern="^[YN]$")
-    menu_type: str | None = Field(default=None, pattern="^[MCF]$")
-    visible: str | None = Field(default=None, pattern="^[01]$")
-    status: str | None = Field(default=None, pattern="^[01]$")
+    is_cache: UpdateValue[str] = Field(default=None, pattern="^[YN]$")
+    menu_type: UpdateValue[str] = Field(default=None, pattern="^[MCF]$")
+    visible: UpdateValue[str] = Field(default=None, pattern="^[01]$")
+    status: UpdateValue[str] = Field(default=None, pattern="^[01]$")
     perms: str | None = Field(default=None, max_length=100)
     icon: str | None = Field(default=None, max_length=100, pattern=r"^[a-z0-9-]+:[a-z0-9-]+$")
     active_menu: str | None = Field(default=None, max_length=255)

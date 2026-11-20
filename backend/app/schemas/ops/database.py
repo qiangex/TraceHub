@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import OpsDatabaseStatus
+from app.schemas.common import UpdateValue
 
 
 class OpsDatabaseCreate(BaseModel):
@@ -43,11 +44,11 @@ class OpsDatabaseUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     server_id: int | None = None
-    name: str | None = Field(default=None, min_length=1, max_length=128)
-    db_type: str | None = Field(default=None, max_length=32)
-    host: str | None = Field(default=None, min_length=1, max_length=255)
-    port: int | None = Field(default=None, ge=1, le=65535)
-    database_name: str | None = Field(default=None, min_length=1, max_length=128)
+    name: UpdateValue[str] = Field(default=None, min_length=1, max_length=128)
+    db_type: UpdateValue[str] = Field(default=None, max_length=32)
+    host: UpdateValue[str] = Field(default=None, min_length=1, max_length=255)
+    port: UpdateValue[int] = Field(default=None, ge=1, le=65535)
+    database_name: UpdateValue[str] = Field(default=None, min_length=1, max_length=128)
     username: str | None = Field(default=None, max_length=128)
     secret: str | None = Field(default=None, max_length=512)
     clear_secret: bool = False
@@ -55,7 +56,7 @@ class OpsDatabaseUpdate(BaseModel):
     purpose: str | None = Field(default=None, max_length=255)
     backup_policy: str | None = Field(default=None, max_length=255)
     last_backup_at: datetime | None = None
-    status: OpsDatabaseStatus | None = None
+    status: UpdateValue[OpsDatabaseStatus] = None
     remark: str | None = None
     deployment_ids: list[int] | None = None
 

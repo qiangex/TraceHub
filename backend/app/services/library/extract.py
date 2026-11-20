@@ -270,19 +270,22 @@ def _read_sheets(source: bytes, *, max_rows: int = 200) -> list[dict]:
     except Exception:  # noqa: BLE001 - 损坏或加密的工作簿只返回空预览
         return []
     sheets: list[dict] = []
-    for worksheet in workbook.worksheets:
-        rows: list[list[str]] = []
-        for row in worksheet.iter_rows(max_row=max_rows, values_only=True):
-            values = ["" if value is None else str(value) for value in row]
-            if any(values):
-                rows.append(values)
-        sheets.append(
-            {
-                "name": worksheet.title,
-                "rows": rows,
-                "truncated": worksheet.max_row is not None and worksheet.max_row > len(rows),
-            }
-        )
+    try:
+        for worksheet in workbook.worksheets:
+            # 空行也占原表行号，不能压缩后再生成引用定位。
+            rows = [
+                ["" if value is None else str(value) for value in row]
+                for row in worksheet.iter_rows(max_row=min(worksheet.max_row or max_rows, max_rows), values_only=True)
+            ]
+            sheets.append(
+                {
+                    "name": worksheet.title,
+                    "rows": rows,
+                    "truncated": worksheet.max_row is not None and worksheet.max_row > len(rows),
+                }
+            )
+    finally:
+        workbook.close()
     return sheets
 
 
@@ -324,6 +327,8 @@ def _section_chunks(text: str) -> list[tuple[str, str]]:
     if not matches:
         return []
     result: list[tuple[str, str]] = []
+    if preface := text[: matches[0].start()].strip():
+        result.append(("前言", preface))
     for index, match in enumerate(matches):
         start = match.start()
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)

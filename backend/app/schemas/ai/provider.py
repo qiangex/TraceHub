@@ -6,6 +6,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.common import UpdateValue
+
 AiProviderType = Literal["external", "local"]
 AiProviderRole = Literal["default", "fallback"]
 
@@ -21,9 +23,18 @@ class AiProviderCreate(BaseModel):
     max_tokens: int = Field(default=2048, ge=1, le=32768, description="单次输出 token 上限")
     is_active: bool = Field(default=True, description="是否允许业务调用")
 
-    @field_validator("name", "current_model")
+    @field_validator("name")
     @classmethod
-    def _strip_optional_text(cls, value: str | None) -> str | None:
+    def _validate_name(cls, value: str) -> str:
+        """必填名称去掉首尾空白后不能为空。"""
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("配置名称不能为空")
+        return normalized
+
+    @field_validator("current_model")
+    @classmethod
+    def _strip_current_model(cls, value: str | None) -> str | None:
         """把空白可选文本规范为 None。"""
         return value.strip() or None if value is not None else None
 
@@ -46,19 +57,30 @@ class AiProviderCreate(BaseModel):
 
 class AiProviderUpdate(BaseModel):
     """AI 模型配置更新入参。"""
-    name: str | None = Field(default=None, min_length=1, max_length=128)
-    provider_type: AiProviderType | None = None
-    base_url: str | None = Field(default=None, min_length=1, max_length=512)
+    name: UpdateValue[str] = Field(default=None, min_length=1, max_length=128)
+    provider_type: UpdateValue[AiProviderType] = None
+    base_url: UpdateValue[str] = Field(default=None, min_length=1, max_length=512)
     api_key: str | None = Field(default=None, max_length=4096, repr=False)
     clear_api_key: bool = False
     current_model: str | None = Field(default=None, max_length=200)
-    timeout_seconds: float | None = Field(default=None, ge=1, le=300)
-    max_tokens: int | None = Field(default=None, ge=1, le=32768)
-    is_active: bool | None = None
+    timeout_seconds: UpdateValue[float] = Field(default=None, ge=1, le=300)
+    max_tokens: UpdateValue[int] = Field(default=None, ge=1, le=32768)
+    is_active: UpdateValue[bool] = None
 
-    @field_validator("name", "current_model")
+    @field_validator("name")
     @classmethod
-    def _strip_optional_text(cls, value: str | None) -> str | None:
+    def _validate_name(cls, value: str | None) -> str | None:
+        """必填名称去掉首尾空白后不能为空。"""
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("配置名称不能为空")
+        return normalized
+
+    @field_validator("current_model")
+    @classmethod
+    def _strip_current_model(cls, value: str | None) -> str | None:
         """把空白可选文本规范为 None。"""
         return value.strip() or None if value is not None else None
 

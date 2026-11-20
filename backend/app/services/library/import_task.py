@@ -265,6 +265,9 @@ def commit_import_task(
             actor,
             data_scope,
             import_task_id=task.id,
+            # 图片批次属于最初解析任务的发起人；协作者确认时仍按该归属校验，
+            # 避免为了共享任务而放开所有临时图片。
+            batch_owner_id=task.requested_by,
             commit=False,
         )
 

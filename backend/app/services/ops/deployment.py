@@ -4,9 +4,9 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.data_scope import DataScope, apply_ops_scope
+from app.core.data_scope import DataScope, apply_ops_scope, can_access_user
 from app.db.base import utcnow
-from app.models import OpsDatabase, OpsDeployment, OpsUnit, User
+from app.models import OpsDatabase, OpsDeployment, OpsServer, OpsUnit, User
 from app.schemas.ops.deployment import OpsDeploymentCreate, OpsDeploymentUpdate
 from app.services.ops.change_log import add_action_log, add_field_changes
 from app.services.ops.server import get_server
@@ -108,7 +108,7 @@ def create_deployment(
     server = get_server(db, server_id, data_scope)
     unit = server.unit
     ensure_unit_editable(unit)
-    deployer_name = _deployer_name(db, payload.deployer_id)
+    deployer_name = _deployer_name(db, payload.deployer_id, data_scope)
     databases = _resolve_databases(db, unit.id, payload.database_ids)
     deployment = OpsDeployment(
         **payload.model_dump(exclude={"database_ids"}),
@@ -162,7 +162,7 @@ def update_deployment(
         )
         setattr(deployment, field_name, data[field_name])
     if "deployer_id" in data:
-        deployment.deployer_name = _deployer_name(db, data["deployer_id"])
+        deployment.deployer_name = _deployer_name(db, data["deployer_id"], data_scope)
     if payload.database_ids is not None:
         before = sorted(database.id for database in deployment.databases)
         deployment.databases = _resolve_databases(db, unit.id, payload.database_ids)
@@ -220,6 +220,9 @@ def restore_deployment(
     ensure_unit_editable(unit)
     if deployment.deleted_at is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="程序部署不在回收站")
+    server = db.get(OpsServer, deployment.server_id)
+    if server is None or server.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="所属服务器已在回收站，请先恢复服务器")
     deployment.deleted_at = None
     deployment.deleted_by_id = None
     add_action_log(
@@ -237,13 +240,15 @@ def restore_deployment(
     return deployment
 
 
-def _deployer_name(db: Session, deployer_id: int | None) -> str | None:
+def _deployer_name(db: Session, deployer_id: int | None, data_scope: DataScope | None) -> str | None:
     """返回部署人姓名快照。"""
     if deployer_id is None:
         return None
     user = db.get(User, deployer_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="部署人不存在或已停用")
+    if not can_access_user(user, data_scope):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="部署人不在当前数据范围内")
     return user.display_name or user.username
 
 

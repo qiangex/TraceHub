@@ -5,16 +5,29 @@
 
 ## 部署结构
 
+前端有两种托管方式，按现场条件二选一；后端完全相同，区别只在前端 `dist/` 由谁托管：
+
 ```text
-浏览器 → Nginx（静态站点 + /api/ 反向代理）→ API → PostgreSQL / 宿主机附件目录
+# 方案 A（默认）：前端也在 Compose 里
+浏览器 → web（容器内 Nginx：静态站点 + /api/ 反向代理）→ api → PostgreSQL / 宿主机附件目录
+
+# 方案 B：复用宿主机上已有的 Nginx
+浏览器 → 宿主机 Nginx（静态站点 + /api/ 反向代理）→ api → PostgreSQL / 宿主机附件目录
 ```
 
 | 组件 | 说明 |
 | --- | --- |
-| Nginx | 托管前端 `dist/`，把 `/api/` 转发到 API |
-| API | 默认发布到宿主机 `18080`，只允许反向代理访问 |
+| web | 方案 A 使用。前端镜像（Node 构建 + Nginx 托管），默认发布到宿主机 `18081` |
+| API | 容器内监听 `8000`，只在 `127.0.0.1:18080` 暴露，供排障直连 |
 | PostgreSQL | 默认绑定 `127.0.0.1:55432`，数据在 `tracehub-postgres-data` |
-| library-worker | 不对外，与 API 共享同一宿主机附件目录 |
+| doc-worker | 不对外，与 API 共享同一宿主机附件目录 |
+
+服务用 Compose profile 分组：
+
+| 启动方式 | 包含服务 | 适用场景 |
+| --- | --- | --- |
+| `--profile backend` | postgres + api + doc-worker | 前端由宿主机 Nginx 托管（方案 B） |
+| `--profile web` | 上面三个 + web | 前后端都在 Docker 里（方案 A） |
 
 单机单实例，不包含 Kubernetes、Redis、Celery 或独立文件服务。数据库和附件目录必须
 一起备份。
@@ -23,10 +36,10 @@
 
 ### 准备主机和配置
 
-- Linux，Docker Engine，Docker Compose v2。
-- 前端构建需要 Node.js 20.19+ 和 `pnpm@12.10.1`；也可以在 CI 构建后只上传
-  `frontend/dist/`，生产主机不需要 Python 或 uv。
-- 域名、TLS 证书、静态 Web 服务器；本文用 Nginx 举例。
+- Linux，Docker Engine，Docker Compose v2。用方案 A 时，前端在容器内构建，
+  宿主机不需要 Node、pnpm 或 Python。
+- 方案 B 才需要在宿主机上准备 Nginx 和 TLS 证书；方案 A 可以在 web 容器前再放一层
+  反向代理来终止 TLS（见[上线检查](#上线检查)）。
 - 磁盘同时容纳数据库、上传文件和备份；只对外开放 `80/443`。
 
 ```bash
@@ -46,6 +59,7 @@ chmod 600 .env
 | `AI_CONFIG_ENCRYPTION_KEY` / `OPS_CONFIG_ENCRYPTION_KEY` | 建议显式设置并长期保存 |
 | `TZ` / `TIMEZONE` | 与业务使用的时区一致 |
 | `TRACEHUB_API_PORT` / `TRACEHUB_DB_PORT` | 默认 `18080` / 仅本机 `55432` |
+| `TRACEHUB_WEB_PORT` | 方案 A 的前端站点端口，默认 `18081`；`8080` 常被别的服务占用 |
 | `TRACEHUB_UPLOAD_DIR` | 宿主机附件目录，默认 `./data/uploads` |
 
 ```bash
@@ -60,6 +74,7 @@ openssl rand -hex 32   # OPS_CONFIG_ENCRYPTION_KEY
 
 Compose 固定 `ENVIRONMENT=production`，启动时拒绝默认密钥、弱数据库口令和默认
 管理员密码。API 端口只允许反向代理访问；同机部署可把端口绑定到 `127.0.0.1`。
+方案 A 的 web 容器同样只对外暴露一个端口，TLS 建议在它前面再放一层反向代理终止。
 
 附件目录需要能被容器用户 `UID 10001` 写入。首次部署或修改目录后执行：
 
@@ -76,7 +91,7 @@ sudo chown -R 10001:10001 data/uploads
 把卷内容复制到新目录：
 
 ```bash
-docker compose stop api library-worker
+docker compose stop api doc-worker
 UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
 mkdir -p "$UPLOAD_DIR"
 docker run --rm \
@@ -111,21 +126,45 @@ docker compose exec -T postgres psql -U tracehub -d tracehub \
   -v hash="$HASH" -c "UPDATE sys_user SET hashed_password = :'hash' WHERE username = 'admin';"
 ```
 
-改过 `POSTGRES_USER` / `POSTGRES_DB` 时同步替换 `psql` 参数。必须在启动 API 前完成，
-否则生产检查会拒绝默认管理员密码。
+改过 `POSTGRES_USER` / `POSTGRES_DB` 时同步替换 `psql` 参数。默认密码不再被启动检查拦截，
+但内网部署仍应在首次登录后按安全要求改掉。
 
-### 启动后端
+### 启动服务
 
 ```bash
+# 方案 A：前后端都在 Docker 里
+docker compose --profile web up -d --build
+docker compose ps
+curl -fsS http://127.0.0.1:18081/            # 前端站点
+curl -fsS http://127.0.0.1:18080/health      # API 健康检查
+
+# 方案 B：只起后端，前端交给宿主机 Nginx
 docker compose --profile backend up -d --build
 docker compose ps
 curl -fsS http://127.0.0.1:18080/health
 ```
 
-API 启动时会再次执行迁移并等待 PostgreSQL healthy；Worker 在 API 健康后启动。
-改过 `TRACEHUB_API_PORT` 时替换健康检查端口。
+API 启动时会再次执行迁移并等待 PostgreSQL healthy；Worker 和 web 在 API 健康后启动。
+改过 `TRACEHUB_API_PORT` / `TRACEHUB_WEB_PORT` 时替换上面的端口。
 
-### 构建前端和配置 Nginx
+### 前端托管
+
+#### 方案 A：容器内 Nginx（默认）
+
+`web` 服务用 `frontend/Dockerfile` 两阶段构建：Node 构建 `dist/`，再拷进 Nginx 镜像。
+容器内的 Nginx 负责托管静态站点并把 `/api/` 转发到 `api:8000`，反向代理目标由
+compose 的 `API_UPSTREAM` 注入，不需要改镜像。前端改动后重建即可：
+
+```bash
+docker compose --profile web build web
+docker compose --profile web up -d web
+```
+
+`dist/file-viewer/` 里的 Word / Excel / PowerPoint 预览资源已包含在镜像中，无需额外处理。
+
+#### 方案 B：宿主机 Nginx
+
+宿主机需要 Node.js 20.19+ 和 `pnpm@12.10.1`，或改成在 CI 构建后只上传 `dist/`：
 
 ```bash
 cd frontend
@@ -166,10 +205,11 @@ Nginx 终止。按实际网络把反向代理直连地址写入 `TRUSTED_PROXY_I
 ### 上线检查
 
 - 生产密钥、数据库口令和两个加密密钥已替换。
-- `admin` 默认密码已修改。
-- `CORS_ORIGINS` 只包含实际前端来源。
-- Nginx 的 `/` 回退和 `/api/` 转发可用。
-- `/health` 返回 `200`，`postgres`/`api` healthy，`library-worker` Up。
+- `admin` 仍为默认密码时已修改（或确认内网环境接受该默认值）。
+- `CORS_ORIGINS` 只包含实际前端来源。方案 A 同源访问时通常不需要额外配置。
+- 前端托管就绪：方案 A 用 `docker compose ps` 确认 `web` 为 healthy，方案 B 确认
+  Nginx 的 `/` 回退和 `/api/` 转发可用。
+- `/health` 返回 `200`，`postgres`/`api`/`web` healthy，`doc-worker` Up。
 - 前端登录、刷新路由、资料预览和附件 Office 预览正常；备份、日志轮转和防火墙已配置。
 
 ## 发布与回滚
@@ -178,14 +218,18 @@ Nginx 终止。按实际网络把反向代理直连地址写入 `TRUSTED_PROXY_I
 
 ```bash
 git pull
-cd frontend
-npx -y pnpm@12.10.1 install
-pnpm build
 
-cd ..
-docker compose --profile backend build api library-worker
+# 方案 A：重建后端和前端镜像
+docker compose --profile web build api doc-worker web
+docker compose --profile web run --rm --no-deps api alembic upgrade head
+docker compose --profile web up -d
+
+# 方案 B：只重建后端，前端单独构建后发布 dist/
+docker compose --profile backend build api doc-worker
 docker compose --profile backend run --rm --no-deps api alembic upgrade head
 docker compose --profile backend up -d
+# cd frontend && npx -y pnpm@12.10.1 install && pnpm build   # 再把 dist/ 发布到静态目录
+
 docker compose ps
 curl -fsS http://127.0.0.1:18080/health
 ```
@@ -210,7 +254,8 @@ curl -fsS http://127.0.0.1:18080/health
 docker stats --no-stream
 docker system df
 docker compose logs --tail=200 api
-docker compose logs --tail=200 library-worker
+docker compose logs --tail=200 doc-worker
+docker compose logs --tail=200 web    # 方案 A 才有 web
 ```
 
 - 每日：容器 Up、健康检查 200、Worker 无持续重试、磁盘和备份正常。
@@ -223,12 +268,12 @@ Docker 日志由宿主机管理，需配置轮转避免占满磁盘。项目没�
 
 ### 资料 Worker
 
-生产固定 `LIBRARY_INLINE_PROCESSING=false`，任务由 `library-worker` 消费：
+生产固定 `LIBRARY_INLINE_PROCESSING=false`，任务由 `doc-worker` 消费：
 
 ```bash
-docker compose ps library-worker
-docker compose logs -f library-worker
-docker compose restart library-worker
+docker compose ps doc-worker
+docker compose logs -f doc-worker
+docker compose restart doc-worker
 ```
 
 Worker 使用 PostgreSQL 租约和心跳，正常重启后未完成任务会重试。不要手工删除
@@ -285,7 +330,7 @@ tar tzf "backups/tracehub-uploads-$STAMP.tar.gz" | head
 恢复前停止 API 和 Worker：
 
 ```bash
-docker compose stop api library-worker
+docker compose stop api doc-worker
 UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
 test -n "$UPLOAD_DIR" && [ "$UPLOAD_DIR" != "/" ] || { echo "附件目录无效"; exit 1; }
 
@@ -297,7 +342,8 @@ rm -rf "$UPLOAD_DIR"/*
 tar xzf "backups/tracehub-uploads-$STAMP.tar.gz" -C "$UPLOAD_DIR"
 sudo chown -R 10001:10001 "$UPLOAD_DIR"
 
-docker compose --profile backend up -d
+# 按部署方案恢复：方案 A 用 --profile web，方案 B 用 --profile backend
+docker compose --profile web up -d
 ```
 
 恢复后检查：
@@ -328,8 +374,9 @@ docker compose logs --tail=100 api
 | 现象 | 优先检查 | 处理 |
 | --- | --- | --- |
 | `/health` 返回 `503` | `docker compose ps`、PostgreSQL 日志 | 恢复数据库或网络，再重启 API |
-| API 启动后立即退出 | API 日志、`.env`、管理员密码 | 修正生产密钥或默认管理员密码后重启 |
-| 前端刷新路由 404 | Nginx `try_files` | 增加 SPA 回退到 `index.html` |
+| API 启动后立即退出 | API 日志、`.env` | 修正生产密钥或数据库口令后重启 |
+| 前端刷新路由 404 | Nginx `try_files`（web 容器或宿主机） | 增加 SPA 回退到 `index.html` |
+| 前端打不开或样式全丢 | `web` 容器状态、`docker compose logs web` | 方案 A 重建 `web` 镜像；方案 B 检查 `dist/` 是否整体发布 |
 | 浏览器报跨域 | `CORS_ORIGINS` | 改成实际前端来源并重启 API |
 | 资料一直处理中 | Worker 状态、日志、磁盘 | 重启 Worker，确认任务租约和附件目录 |
 | 上传或预览失败 | `MAX_UPLOAD_MB`、临时磁盘、文件格式、`dist/file-viewer/` | 扩容或换用受支持格式；Office 预览异常时确认静态资源完整发布 |

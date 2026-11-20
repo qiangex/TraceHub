@@ -356,6 +356,8 @@ onMounted(load);
                 v-else-if="railTab === 'worklog'"
                 :item-id="item.id"
                 :estimated-days="item.estimated_days"
+                :actual-days="item.actual_days"
+                :worklog-count="item.worklog_count"
                 @changed="load"
               />
               <ItemLibraryPanel

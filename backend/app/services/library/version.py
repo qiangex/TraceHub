@@ -9,6 +9,7 @@ from app.core.data_scope import DataScope
 from app.models import (
     LibraryChunk,
     LibraryDocument,
+    LibraryImportTask,
     LibraryItemLink,
     LibraryJob,
     LibraryVersion,
@@ -17,6 +18,7 @@ from app.models import (
 from app.services.library import embeddings as library_embeddings
 from app.services.library import extract as library_extract
 from app.services.library import match as library_match
+from app.services.library import storage as library_storage
 from app.services.library.document import get_document
 from app.services.library.event import add_event
 
@@ -137,11 +139,15 @@ def split_version(
     actor: User,
 ) -> LibraryDocument:
     """把版本拆分为独立资料。"""
+    db.execute(select(LibraryDocument.id).where(LibraryDocument.id == document.id).with_for_update()).scalar_one()
+    db.refresh(version)
     if version.document_id != document.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="版本不属于这份资料")
     source_version_no = version.version_no
+    source_key = version.storage_key
+    was_current = document.current_version_id == version.id
     new_document = LibraryDocument(
-        title=f"{document.title}（拆分）",
+        title=_split_document_title(document.title),
         project_id=document.project_id,
         dept_id=document.dept_id,
         category=document.category,
@@ -151,18 +157,35 @@ def split_version(
     )
     db.add(new_document)
     db.flush()
-    version.document_id = new_document.id
-    version.version_no = 1
-    db.execute(
-        update(LibraryItemLink)
-        .where(LibraryItemLink.version_id == version.id)
-        .values(document_id=new_document.id)
-    )
-    new_document.current_version_id = version.id
-    _repair_current_version(db, document)
-    add_event(db, document.id, "split_out", f"V{source_version_no} 已拆分为独立资料", actor_id=actor.id)
-    add_event(db, new_document.id, "split_in", "由资料版本拆分创建", actor_id=actor.id, version_id=version.id)
-    db.commit()
+    new_document_id = new_document.id
+    try:
+        library_storage.copy_version_to_document(version, new_document_id, 1)
+        version.document_id = new_document_id
+        version.version_no = 1
+        db.execute(
+            update(LibraryItemLink)
+            .where(LibraryItemLink.version_id == version.id)
+            .values(document_id=new_document_id)
+        )
+        # 任务的历史标题、版本号仍是快照，但实时来源指针必须跟随版本迁移。
+        db.execute(
+            update(LibraryImportTask)
+            .where(LibraryImportTask.version_id == version.id)
+            .values(document_id=new_document_id)
+        )
+        new_document.current_version_id = version.id
+        # 会话关闭 autoflush，必须先提交版本归属到当前事务，再查询原资料剩余版本。
+        db.flush()
+        if was_current or not _has_current_version(db, document):
+            _repair_current_version(db, document)
+        add_event(db, document.id, "split_out", f"V{source_version_no} 已拆分为独立资料", actor_id=actor.id)
+        add_event(db, new_document_id, "split_in", "由资料版本拆分创建", actor_id=actor.id, version_id=version.id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        library_storage.delete_document_files(new_document_id)
+        raise
+    library_storage.delete_unused_version(db, document.id, source_key)
     db.refresh(new_document)
     return new_document
 
@@ -211,3 +234,19 @@ def _repair_current_version(db: Session, document: LibraryDocument) -> None:
         .limit(1)
     ).scalar_one_or_none()
     document.current_version_id = latest.id if latest else None
+
+def _has_current_version(db: Session, document: LibraryDocument) -> bool:
+    """判断当前版本指针是否仍指向这份资料内的有效版本。"""
+    if document.current_version_id is None:
+        return False
+    return db.execute(
+        select(LibraryVersion.id).where(
+            LibraryVersion.id == document.current_version_id,
+            LibraryVersion.document_id == document.id,
+        )
+    ).scalar_one_or_none() is not None
+
+def _split_document_title(title: str) -> str:
+    """生成拆分资料标题，并为固定后缀预留数据库长度。"""
+    suffix = "（拆分）"
+    return f"{title[: 255 - len(suffix)]}{suffix}"

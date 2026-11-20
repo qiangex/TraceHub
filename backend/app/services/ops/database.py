@@ -221,6 +221,13 @@ def restore_database(
     ensure_unit_editable(unit)
     if database.deleted_at is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="数据库不在回收站")
+    if database.server_id is not None:
+        server = db.get(OpsServer, database.server_id)
+        if server is None or server.deleted_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="所属服务器已在回收站，请先恢复服务器或解除关联",
+            )
     database.deleted_at = None
     database.deleted_by_id = None
     add_action_log(

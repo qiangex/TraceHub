@@ -460,9 +460,19 @@ def perform_chat(
 
     usage = data.get("usage") if isinstance(data, dict) else {}
     usage = usage if isinstance(usage, dict) else {}
-    input_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-    output_tokens = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
-    total_tokens = int(usage.get("total_tokens") or input_tokens + output_tokens)
+    try:
+        input_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+        output_tokens = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+        total_tokens = int(usage.get("total_tokens") or input_tokens + output_tokens)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise AiRequestError(
+            "模型服务返回的用量字段不是有效数字",
+            error_type="invalid_response",
+            latency_ms=latency_ms,
+            http_status=response.status_code,
+            response_body=response_body,
+            upstream_request_id=_upstream_request_id(response, data),
+        ) from exc
     cost_amount, cost_currency = _usage_cost(usage)
     return ChatResult(
         content=content,

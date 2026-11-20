@@ -1,6 +1,8 @@
 """通用响应结构。"""
 
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator, Field
 
 
 class Page[T](BaseModel):
@@ -24,3 +26,14 @@ class Page[T](BaseModel):
 class Message(BaseModel):
     """通用消息。"""
     detail: str
+
+
+def require_update_value(value: object) -> object:
+    """拒绝更新字段显式传入空值，省略字段仍保留原值。"""
+    if value is None:
+        raise ValueError("该字段不能为空，请省略不需要修改的字段")
+    return value
+
+
+# Pydantic 默认不校验未提供的默认值，显式 null 才会触发此校验。
+type UpdateValue[Value] = Annotated[Value | None, BeforeValidator(require_update_value)]

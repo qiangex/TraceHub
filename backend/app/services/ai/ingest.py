@@ -6,7 +6,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.data_scope import DataScope, apply_project_scope, can_access_user
+from app.core.data_scope import DataScope, apply_project_scope, apply_user_scope, can_access_user
 from app.models import Item, Project, Tag, User
 from app.schemas.ai.ingest import AiParseResultOut, AiSimilarHit
 from app.schemas.ledger.item import ItemBrief, ItemCreate
@@ -70,10 +70,12 @@ def _resolve_user(db: Session, name: str | None, data_scope: DataScope | None) -
     """按姓名匹配在职用户并校验数据范围。"""
     if not name:
         return None
-    user = db.execute(
-        select(User).where((User.display_name == name) | (User.username == name))
-    ).scalar_one_or_none()
-    return user if user and can_access_user(user, data_scope) else None
+    stmt = apply_user_scope(select(User).where(User.is_active.is_(True)), data_scope)
+    exact = db.execute(stmt.where(User.username == name)).scalar_one_or_none()
+    if exact is not None:
+        return exact
+    candidates = list(db.execute(stmt.where(User.display_name == name).limit(2)).scalars())
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def parse_item_draft(
@@ -106,7 +108,7 @@ def parse_item_draft(
     if result.project_name and project is None:
         warnings.append(f"项目「{result.project_name}」在系统里没找到，请确认名称或从列表选择。")
     if result.assignee_name and assignee is None:
-        warnings.append(f"负责人「{result.assignee_name}」在系统里没找到，请确认名称或从列表选择。")
+        warnings.append(f"负责人「{result.assignee_name}」未匹配到唯一在职成员，请从列表选择。")
 
     tags: list[Tag] = []
     for name in result.tag_names:

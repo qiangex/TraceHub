@@ -245,6 +245,13 @@ def merge_document_into(
         .where(LibraryDraft.candidate_document_id == source.id)
         .values(candidate_document_id=target.id)
     )
+    # 任务保留标题、版本号等历史快照，但实时来源指针必须跟版本一起迁移，
+    # 否则待核对任务会因 document_id 置空而无法继续确认。
+    db.execute(
+        update(LibraryImportTask)
+        .where(LibraryImportTask.document_id == source.id)
+        .values(document_id=target.id)
+    )
 
     source_current = next((version for version in source_versions if version.id == source_current_id), None)
     target_current = next((version for version in target_versions if version.id == target_current_id), None)

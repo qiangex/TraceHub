@@ -169,13 +169,16 @@ def create_item(
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_ADD, *ITEM_WRITE_MENUS))],
 ):
     """新建记录。"""
-    return ItemDetail.model_validate(
+    data_scope = resolve_data_scope(db, actor)
+    return item_service.build_item_detail(
+        db,
         item_service.create_item(
             db,
             payload,
             actor,
-            data_scope=resolve_data_scope(db, actor),
-        )
+            data_scope=data_scope,
+        ),
+        data_scope,
     )
 
 
@@ -259,7 +262,7 @@ def get_item(
     user: Annotated[User, Depends(require_menu_access(*ITEM_DETAIL_MENUS))],
 ):
     """记录详情。"""
-    return ItemDetail.model_validate(get_readable_item(db, user, item_id))
+    return item_service.build_item_detail(db, get_readable_item(db, user, item_id), resolve_data_scope(db, user))
 
 
 @router.patch("/{item_id}", response_model=ItemDetail, summary="更新记录")
@@ -276,14 +279,16 @@ def update_item(
         item_id,
         data_scope=data_scope,
     )
-    return ItemDetail.model_validate(
+    return item_service.build_item_detail(
+        db,
         item_service.update_item(
             db,
             item,
             payload,
             actor,
             data_scope=data_scope,
-        )
+        ),
+        data_scope,
     )
 
 
@@ -315,7 +320,7 @@ def restore_item(
         include_deleted=True,
         data_scope=resolve_data_scope(db, actor),
     )
-    return ItemDetail.model_validate(item_service.restore(db, item, actor))
+    return item_service.build_item_detail(db, item_service.restore(db, item, actor), resolve_data_scope(db, actor))
 
 
 @router.post("/{item_id}/status", response_model=ItemDetail, summary="变更状态")
@@ -331,7 +336,9 @@ def change_item_status(
         item_id,
         data_scope=resolve_data_scope(db, actor),
     )
-    return ItemDetail.model_validate(item_service.change_status(db, item, payload.to, actor, payload.note))
+    return item_service.build_item_detail(
+        db, item_service.change_status(db, item, payload.to, actor, payload.note), resolve_data_scope(db, actor)
+    )
 
 
 @router.post(

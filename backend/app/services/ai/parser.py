@@ -14,6 +14,8 @@ from app.models.enums import ItemPriority, ItemType
 
 logger = logging.getLogger(__name__)
 
+MAX_RELATIVE_DAYS = 3650
+
 ISSUE_KEYWORDS = (
     "问题",
     "异常",
@@ -120,7 +122,10 @@ def parse_due_date(text: str, today: date | None = None) -> date | None:
             candidate = date(today.year, month, day)
         except ValueError:
             return None
-        return candidate if candidate >= today else candidate.replace(year=today.year + 1)
+        try:
+            return candidate if candidate >= today else candidate.replace(year=today.year + 1)
+        except ValueError:
+            return None
 
     if match := re.search(r"(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)", text):
         month, day = int(match.group(1)), int(match.group(2))
@@ -128,7 +133,10 @@ def parse_due_date(text: str, today: date | None = None) -> date | None:
             candidate = date(today.year, month, day)
         except ValueError:
             return None
-        return candidate if candidate >= today else candidate.replace(year=today.year + 1)
+        try:
+            return candidate if candidate >= today else candidate.replace(year=today.year + 1)
+        except ValueError:
+            return None
 
     # 「下周五」必须早于「周五」判断，否则会被后者截走
     if match := re.search(r"(下下|下|本|这)?(?:周|星期)([一二三四五六日天1-7])", text):
@@ -152,10 +160,16 @@ def parse_due_date(text: str, today: date | None = None) -> date | None:
     if re.search(r"(下周|下个?星期)(内|之前|前)?", text):
         return week_start + timedelta(days=13)
     if re.search(r"(月底|月末|这个月底)(前|之前)?", text):
-        next_month = today.replace(day=28) + timedelta(days=4)
-        return next_month - timedelta(days=next_month.day)
+        try:
+            next_month = today.replace(day=28) + timedelta(days=4)
+            return next_month - timedelta(days=next_month.day)
+        except OverflowError:
+            return None
     if re.search(r"(下个月|下月)(初|初前)", text):
-        return (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+        try:
+            return (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+        except OverflowError:
+            return None
 
     if "大后天" in text:
         return today + timedelta(days=3)
@@ -167,13 +181,22 @@ def parse_due_date(text: str, today: date | None = None) -> date | None:
         return today
 
     if match := re.search(r"(\d+)\s*(天|日)(内|后|之后|以后|以内)", text):
-        return today + timedelta(days=int(match.group(1)))
+        return _add_days(today, int(match.group(1)))
     if match := re.search(r"(\d+)\s*(周|星期)(内|后|之后|以后|以内)", text):
-        return today + timedelta(days=7 * int(match.group(1)))
+        return _add_days(today, 7 * int(match.group(1)))
     if match := re.search(r"(\d+)\s*个?月(内|后|之后|以后|以内)", text):
-        return today + timedelta(days=30 * int(match.group(1)))
+        return _add_days(today, 30 * int(match.group(1)))
 
     return None
+
+def _add_days(today: date, days: int) -> date | None:
+    """按业务上限计算相对日期；超限或溢出时视为无法识别。"""
+    if days < 0 or days > MAX_RELATIVE_DAYS:
+        return None
+    try:
+        return today + timedelta(days=days)
+    except OverflowError:
+        return None
 
 
 def _detect_type(text: str) -> tuple[str, bool]:

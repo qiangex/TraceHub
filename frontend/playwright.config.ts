@@ -34,7 +34,7 @@ export default defineConfig({
   webServer: {
     command: `pnpm icons:offline && pnpm exec vp dev --mode test --port ${webPort} --strictPort`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 120_000,
     env: {
       PLAYWRIGHT_TEST: '1',

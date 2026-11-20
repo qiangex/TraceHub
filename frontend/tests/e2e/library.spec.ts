@@ -32,6 +32,52 @@ test('资料详情支持编辑信息并切换当前版本', async ({ appPage, ap
   expect(apiMock.libraryActions).toContain('set-current:1:11');
 });
 
+test('资料预览的旧响应不能覆盖新选择', async ({ appPage }) => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let requestCount = 0;
+  let oldCompleted = false;
+  await appPage.route('**/library/documents/1/preview*', async route => {
+    const index = ++requestCount;
+    if (index === 1) await gate;
+    await route.fulfill({
+      json: {
+        kind: 'markdown',
+        filename: index === 1 ? '旧版本.md' : '新版本.md',
+        content_type: 'text/markdown',
+        text: index === 1 ? '# 旧版本内容' : '# 新版本内容',
+        sheets: [],
+        file_url: null,
+        download_url: null,
+        locator_support: ['section'],
+        ocr_used: false,
+        warning: null
+      }
+    });
+    if (index === 1) oldCompleted = true;
+  });
+
+  try {
+    await appPage.goto('/library/documents/1');
+    const rows = appPage.locator('.version-row');
+    await rows.filter({ hasText: 'V1' }).getByRole('button', { name: '预览', exact: true }).click();
+    await expect.poll(() => requestCount).toBe(1);
+    await appPage.keyboard.press('Escape');
+    await expect(appPage.getByRole('dialog')).toBeHidden();
+
+    await rows.filter({ hasText: 'V2' }).getByRole('button', { name: '预览', exact: true }).click();
+    await expect(appPage.getByText('新版本内容', { exact: true })).toBeVisible();
+    release();
+    await expect.poll(() => oldCompleted).toBe(true);
+    await expect(appPage.getByText('新版本内容', { exact: true })).toBeVisible();
+    await expect(appPage.getByText('旧版本内容', { exact: true })).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
 test('资料详情可以把误归并版本拆成独立资料', async ({ appPage, apiMock }) => {
   await appPage.goto('/library/documents/1');
 

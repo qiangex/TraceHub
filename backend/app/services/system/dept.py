@@ -12,6 +12,7 @@ from app.models import (
     LibraryDocument,
     LibraryDraft,
     LibraryImportTask,
+    OpsUnit,
     Project,
     User,
     Worklog,
@@ -162,6 +163,8 @@ def update_dept(db: Session, dept: Dept, payload: DeptUpdate) -> Dept:
 
 def delete_dept(db: Session, dept: Dept) -> None:
     """删除部门。"""
+    if db.execute(select(OpsUnit.id).where(OpsUnit.dept_id == dept.id).limit(1)).scalar_one_or_none():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该部门下还有运维单位，不能删除")
     if db.execute(select(Dept.id).where(Dept.parent_id == dept.id).limit(1)).scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先删除该部门下的子部门")
     if db.execute(select(User.id).where(User.dept_id == dept.id).limit(1)).scalar_one_or_none():

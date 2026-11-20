@@ -19,7 +19,8 @@ make setup
 ```
 
 `make setup` 会启动 PostgreSQL、安装前后端依赖并执行 Alembic 迁移。初始化迁移
-会写入基线数据和默认账号 `admin` / `admin123`。
+会写入基线数据和默认账号 `admin` / `tracehub!123`。开发和生产的默认密码相同，
+上线前请按 [operations.md](operations.md#上线检查) 修改。
 
 ## 日常启动
 
@@ -45,8 +46,9 @@ API 和前端分别由 `make api`、`make web` 启动。
 `http://127.0.0.1:18080/api/v1`。不要在页面里改成 `/api` 直连。
 
 资料处理默认由 API 内联执行。本机不再直接运行独立的资料 Worker；需要独立
-Worker 时使用 Docker Compose（`docker compose --profile backend up -d --build`，
-按生产配置校验 `.env`），见 [operations.md](operations.md#资料-worker)。
+Worker 或整套站点时使用 Docker Compose（`docker compose --profile web up -d --build`
+会带上前端站点，`--profile backend` 只起后端，均按生产配置校验 `.env`），见
+[operations.md](operations.md#资料-worker)。
 
 停止数据库但保留数据：
 
@@ -68,6 +70,7 @@ make db-stop
 | `POSTGRES_*` / `TRACEHUB_DB_PORT` | 数据库账号、库名和宿主机端口 |
 | `STORAGE_DIR` | 本地直接运行后端时的上传目录，相对仓库根目录 |
 | `TRACEHUB_UPLOAD_DIR` | Docker 部署时挂载到容器的宿主机附件目录，默认 `./data/uploads` |
+| `TRACEHUB_WEB_PORT` | `--profile web` 的前端站点宿主机端口，默认 `18081` |
 | `LIBRARY_INLINE_PROCESSING` | `true` 由 API 内联处理，`false` 交给 Worker |
 | `MAX_UPLOAD_MB` | 单文件上传上限 |
 | `OPS_RECYCLE_RETENTION_DAYS` | 运维档案回收站保留天数 |
@@ -75,6 +78,21 @@ make db-stop
 
 生产环境的变量要求和密钥生成方式见
 [operations.md](operations.md#准备主机和配置)。
+
+### 上传目录结构
+
+文件按业务域直接落在 `data/uploads/` 下，数据库只保存相对对象键：
+
+| 对象键 | 内容 |
+| --- | --- |
+| `ledger/<记录ID>/<随机名>.<后缀>` | 台账记录附件 |
+| `ops/<单位ID>/<随机名>.<后缀>` | 运维档案附件 |
+| `docs/<资料ID>/v<N>/original.<后缀>` | 资料版本原件 |
+| `docs/<资料ID>/v<N>/derived/` | 预览、OCR 等派生文件 |
+| `stage/<批次摘要>/<上传令牌>/` | 资料上传暂存，处理完即清理 |
+| `imports/<导入批次>/` | 文档导入的临时图片，24 小时后自动清理 |
+
+磁盘文件名使用随机对象键，原始文件名只存在数据库；不要手工移动或重命名文件。
 
 ## 常用命令
 
@@ -98,14 +116,16 @@ make db-stop
 PostgreSQL 已启动；`make web`、`make lint` 和 `make check-structure` 不依赖数据库。
 `make api` 也不会自动执行 Alembic 迁移；拉取新迁移后先运行 `make migrate`。
 
-需要把 API 和资料 Worker 也放进 Docker 时，使用：
+需要把 API、资料 Worker 和前端站点都放进 Docker 时，使用：
 
 ```bash
-docker compose --profile backend up -d --build
+docker compose --profile web up -d --build
 ```
 
-它会启动 `postgres`、`api` 和 `library-worker` 三个服务；`make db-start` 只启动
-其中的 `postgres`。Compose 会按生产配置校验 `.env`，不能使用开发默认密钥。
+它会启动 `postgres`、`api`、`doc-worker` 和 `web` 四个服务，前端站点在
+<http://127.0.0.1:18081>；只想要后端、前端交给宿主机 Nginx 时用
+`--profile backend`（不含 `web`）。`make db-start` 只启动其中的 `postgres`。
+Compose 会按生产配置校验 `.env`，不能使用开发默认密钥。
 
 ## 数据库迁移
 
@@ -149,6 +169,22 @@ uv run python -m app.workers.digest --days 7
 ```
 
 `digest` 会在当前工作目录的 `data/reports/` 下生成 JSON 和 Markdown 报表。
+
+### Markdown 图片内嵌
+
+资料导入只认内嵌（`data:`）图片：Markdown 里写本地绝对路径，浏览器上传时读不到，
+图片就会丢，导入结果会提示“N 张是本地路径或外链”。上传前先把本地图片内嵌进文件，
+图片就跟着文档一起走：
+
+```bash
+cd backend
+uv run python -m app.embed_images 原稿.md              # 生成 原稿.内嵌.md
+uv run python -m app.embed_images 原稿.md -o 内嵌.md   # 指定输出
+uv run python -m app.embed_images 原稿.md --dry-run    # 只统计不写文件
+```
+
+只改图片引用，正文其余部分一字不动；相对路径按输入文件所在目录解析。注意内嵌会把
+图片数据写进文件，图多时文件会明显变大，需控制在 `MAX_UPLOAD_MB` 以内。
 
 ### 运维档案回收站
 
@@ -220,7 +256,7 @@ E2E 默认使用 mock API，不修改本地数据库。需要验证真实链路�
 | 前端依赖或类型异常 | 使用 `npx -y pnpm@12.10.1 install`，不要用不匹配的全局 pnpm |
 | 接口返回 401 | 令牌过期、账号停用，或退出登录后令牌版本已失效 |
 | 接口返回 403 | 角色缺少菜单、按钮权限，或数据不在角色范围内 |
-| 资料一直处理中 | 检查 `LIBRARY_INLINE_PROCESSING`；独立 Worker 用 `docker compose ps library-worker` 和日志排查 |
+| 资料一直处理中 | 检查 `LIBRARY_INLINE_PROCESSING`；独立 Worker 用 `docker compose ps doc-worker` 和日志排查 |
 | 迁移后开发库异常 | 使用 `make db-reset` 重建开发库；不要对生产库执行该命令 |
 | 端口被占用 | 检查 `18080`、`9527` 和 `55432` 上的进程，或调整 `.env` 中的端口 |
 

@@ -1,6 +1,7 @@
 import process from 'node:process';
 
 export const DEFAULT_WEB_PORT = 9527;
+export const DEFAULT_E2E_PORT = 9528;
 
 function parsePort(value: string | undefined) {
   const port = Number(value);
@@ -13,7 +14,7 @@ export function getWebPort() {
   return parsePort(process.env.VITE_PORT) ?? DEFAULT_WEB_PORT;
 }
 
-/** E2E 端口默认跟随前端端口，需要并行跑时用 E2E_PORT 单独覆盖。 */
+/** E2E 使用独立端口，避免误连到同机其他项目的开发服务。 */
 export function getE2EPort() {
-  return parsePort(process.env.E2E_PORT) ?? getWebPort();
+  return parsePort(process.env.E2E_PORT) ?? DEFAULT_E2E_PORT;
 }

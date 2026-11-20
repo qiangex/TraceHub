@@ -7,11 +7,12 @@ from fastapi import HTTPException, status
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.data_scope import DataScope, apply_item_scope
+from app.core.data_scope import DataScope, apply_item_scope, apply_worklog_scope
 from app.core.time import local_today
 from app.db.base import utcnow
-from app.models import Item, ItemPriority, Tag
+from app.models import Item, ItemPriority, Tag, Worklog
 from app.models.enums import ITEM_CLOSED_STATUSES
+from app.schemas.ledger.item import ItemDetail
 
 STALE_DAYS_DEFAULT = 14
 
@@ -179,3 +180,15 @@ def get_item(
     if item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="记录不存在")
     return item
+
+
+def build_item_detail(db: Session, item: Item, data_scope: DataScope) -> ItemDetail:
+    """详情的工时小结与工时列表使用同一数据范围，避免 ORM 关系泄漏他人工时。"""
+    days, count = db.execute(
+        apply_worklog_scope(
+            select(func.coalesce(func.sum(Worklog.days), 0), func.count(Worklog.id))
+            .where(Worklog.item_id == item.id),
+            data_scope,
+        )
+    ).one()
+    return ItemDetail.model_validate(item).model_copy(update={"actual_days": float(days), "worklog_count": count})

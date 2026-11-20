@@ -10,7 +10,7 @@ from app.core.security import create_access_token
 
 def test_login_success(client, admin_user):
     """验证正确账号密码可以登录并拿到令牌。"""
-    response = client.post("/api/v1/system/auth/login", json={"username": "admin", "password": "admin123"})
+    response = client.post("/api/v1/system/auth/login", json={"username": "admin", "password": "tracehub!123"})
     assert response.status_code == 200
     body = response.json()
     assert body["token_type"] == "bearer"

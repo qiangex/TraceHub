@@ -30,6 +30,8 @@ from app.services.ai.prompt import truncate
 from app.services.ledger.item import ItemFilters, list_items
 from app.services.library.search import DocumentHitData, search_documents
 
+MAX_RELATIVE_DAYS = 3650
+
 OPEN_STATUSES = [status for status in ItemStatus if status not in ITEM_CLOSED_STATUSES]
 
 ASK_SYSTEM_PROMPT = """你是项目台账的查询助手。
@@ -90,6 +92,9 @@ def _apply_time_range(text: str, parsed: ParsedQuery) -> None:
 
     if match := re.search(r"最近\s*(\d+)\s*天|近\s*(\d+)\s*天|过去\s*(\d+)\s*天", text):
         days = int(next(group for group in match.groups() if group))
+        if not 1 <= days <= MAX_RELATIVE_DAYS:
+            # 超出业务可解释范围的时间词不参与检索，避免日期溢出导致 500。
+            return
         set_range(today - timedelta(days=days - 1), today, f"最近 {days} 天")
         return
     if "上周" in text or "上个星期" in text:

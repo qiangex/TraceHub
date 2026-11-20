@@ -9,6 +9,7 @@ from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enums import WorklogKind
+from app.schemas.common import UpdateValue
 from app.schemas.system.user import UserBrief
 
 
@@ -41,9 +42,9 @@ class WorklogUpdate(BaseModel):
     content: str | None = Field(default=None, max_length=255)
     project_id: int | None = None
     dept_id: int | None = None
-    work_date: date | None = None
-    days: float | None = Field(default=None, gt=0, le=365, multiple_of=0.5)
-    kind: WorklogKind | None = None
+    work_date: UpdateValue[date] = None
+    days: UpdateValue[float] = Field(default=None, gt=0, le=365, multiple_of=0.5)
+    kind: UpdateValue[WorklogKind] = None
     note: str | None = Field(default=None, max_length=2000)
     user_id: int | None = None
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core import library_policy
 from app.db.session import SessionLocal
-from app.models import LibraryJob
+from app.models import LibraryDraft, LibraryImportTask, LibraryJob, LibraryVersion
 from app.services.library import import_task as import_tasks
 from app.services.library import upload as upload_service
 from app.services.library import version as version_service
@@ -28,12 +28,19 @@ def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
                 LibraryJob.status == "running",
                 LibraryJob.lease_until.is_not(None),
                 LibraryJob.lease_until < now,
-                LibraryJob.attempts < LibraryJob.max_attempts,
             )
             .with_for_update(skip_locked=True)
         ).scalars()
     )
     for stale in stale_jobs:
+        if stale.attempts >= stale.max_attempts:
+            stale.status = "failed"
+            stale.locked_by = None
+            stale.lease_until = None
+            stale.finished_at = now
+            stale.last_error = "资料任务执行中断，已达到最大重试次数"
+            _fail_job_target(db, stale)
+            continue
         stale.status = "queued"
         stale.locked_by = None
         stale.lease_until = None
@@ -44,7 +51,7 @@ def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
                 import_tasks.requeue_interrupted_parse(db, task_id)
     db.commit()
     if stale_jobs:
-        logger.warning("重新入队 %s 个租约过期的资料任务", len(stale_jobs))
+        logger.warning("已恢复或结束 %s 个租约过期的资料任务", len(stale_jobs))
 
     job = db.execute(
         select(LibraryJob)
@@ -68,6 +75,27 @@ def claim_job(db: Session, worker_id: str) -> LibraryJob | None:
     db.commit()
     db.refresh(job)
     return job
+
+
+def _fail_job_target(db: Session, job: LibraryJob) -> None:
+    """耗尽重试的租约同时结束仍在处理中的业务对象，恢复用户重试入口。"""
+    if job.kind == "ingest" and job.draft_id is not None:
+        draft = db.get(LibraryDraft, job.draft_id)
+        if draft is not None and draft.status == "processing":
+            draft.status = "failed"
+            draft.error = job.last_error
+    elif job.kind == "reprocess" and job.version_id is not None:
+        version = db.get(LibraryVersion, job.version_id)
+        if version is not None and version.status == "processing":
+            version.status = "failed"
+            version.index_status = "failed"
+    elif job.kind == "import_parse":
+        task_id = int((job.payload or {}).get("task_id") or 0)
+        task = db.get(LibraryImportTask, task_id) if task_id else None
+        if task is not None and task.status in {"queued", "parsing"}:
+            task.status = "failed"
+            task.error = job.last_error
+            task.finished_at = job.finished_at
 
 
 def run_job(db: Session, job: LibraryJob) -> None:
@@ -109,6 +137,7 @@ def run_job(db: Session, job: LibraryJob) -> None:
             if failed.attempts >= failed.max_attempts:
                 failed.status = "failed"
                 failed.finished_at = datetime.now(UTC).replace(tzinfo=None)
+                _fail_job_target(db, failed)
             else:
                 failed.status = "queued"
                 failed.available_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(

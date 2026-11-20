@@ -4,6 +4,7 @@ import io
 from datetime import timedelta
 from urllib.parse import unquote
 
+import pytest
 from factories import create_dept as _create_dept
 from factories import create_user as _create_user
 from factories import login as _login
@@ -21,6 +22,8 @@ from app.models import (
     OpsPurgeRecord,
     OpsServer,
     OpsUnit,
+    Role,
+    User,
 )
 from app.services.ops.unit.deletion import purge_due_units
 
@@ -337,6 +340,89 @@ def test_ops_lock_approval_recycle_restore_and_purge_certificate(client, auth_he
         )
     )
     assert db_session.execute(select(OpsChangeLog)).first() is None
+
+
+def test_purge_records_respect_data_scope(client, auth_headers, db_session, admin_user):
+    """删除凭证按删除前的单位归属裁剪，范围外账号不能看到他人客户信息。"""
+    from app.core.security import create_access_token
+
+    unit = _create_unit(client, auth_headers, "HIDDEN-PURGE", name="范围外保密客户")
+    assert client.delete(f"{UNITS_API}/{unit['id']}", headers=auth_headers).status_code == 204
+    purged = client.post(f"{UNITS_API}/purge", json={"ids": [unit["id"]]}, headers=auth_headers)
+    assert purged.status_code == 200, purged.text
+
+    role = Role(role_name="凭证读者", role_key="purgereader", status="0", data_scope="5")
+    role.menus = list(admin_user.roles[0].menus)
+    actor = User(
+        username="purge-reader",
+        display_name="范围外读者",
+        hashed_password="unused",
+        dept_id=admin_user.dept_id,
+        roles=[role],
+    )
+    db_session.add(actor)
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+
+    hidden = client.get("/api/v1/ops/purge-records", headers=headers)
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["total"] == 0
+    visible = client.get("/api/v1/ops/purge-records", headers=auth_headers)
+    assert visible.status_code == 200, visible.text
+    assert visible.json()["items"][0]["unit_name_snapshot"] == "范围外保密客户"
+
+
+@pytest.mark.parametrize("kind", ["deployment", "database"])
+def test_restore_child_requires_active_server(client, auth_headers, kind):
+    """父服务器在回收站时，子资源不能恢复成活动状态。"""
+    unit = _create_unit(client, auth_headers, f"RESTORE-{kind}")
+    server = _create_server(client, auth_headers, unit["id"])
+    if kind == "deployment":
+        child = _create_deployment(client, auth_headers, server["id"], [])
+        collection = "deployments"
+    else:
+        child = _create_database(client, auth_headers, unit["id"], server_id=server["id"])
+        collection = "databases"
+
+    assert client.delete(f"/api/v1/ops/{collection}/{child['id']}", headers=auth_headers).status_code == 204
+    assert client.delete(f"/api/v1/ops/servers/{server['id']}", headers=auth_headers).status_code == 204
+    restored = client.post(f"/api/v1/ops/{collection}/{child['id']}/restore", headers=auth_headers)
+    assert restored.status_code == 400, restored.text
+    assert "服务器" in restored.json()["detail"]
+
+
+def test_deployment_rejects_outside_deployer(client, auth_headers, db_session, admin_user):
+    """部署人必须落在操作者当前数据范围内。"""
+    from app.core.security import create_access_token
+
+    role = Role(role_name="范围部署人", role_key="deployscope", status="0", data_scope="5")
+    role.menus = list(admin_user.roles[0].menus)
+    actor = User(
+        username="deploy-scope",
+        display_name="范围账号",
+        hashed_password="unused",
+        dept_id=admin_user.dept_id,
+        roles=[role],
+    )
+    outsider = User(
+        username="hidden-worker",
+        display_name="范围外部署人",
+        hashed_password="unused",
+        dept_id=admin_user.dept_id,
+    )
+    db_session.add_all([actor, outsider])
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(actor.id, actor.token_version)}"}
+    unit = _create_unit(client, headers, "DEPLOY-SCOPE")
+    server = _create_server(client, headers, unit["id"])
+
+    rejected = client.post(
+        f"/api/v1/ops/servers/{server['id']}/deployments",
+        json={"app_name": "TraceHub", "deployer_id": outsider.id},
+        headers=headers,
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert "数据范围" in rejected.json()["detail"]
 
 
 def test_ops_delete_approval_keeps_related_data_until_purge(client, auth_headers, db_session):
@@ -673,7 +759,7 @@ def test_ops_attachment_multi_upload_is_atomic(
     )
     assert uploaded.status_code == 201, uploaded.text
     assert {item["filename"] for item in uploaded.json()} == {"部署说明.md", "网络拓扑.png"}
-    assert len(list(get_storage().iter_objects("ops/attachments"))) == 2
+    assert len(list(get_storage().iter_objects("ops"))) == 2
 
     invalid = client.post(
         f"{UNITS_API}/{unit['id']}/attachments",
@@ -698,7 +784,7 @@ def test_ops_attachment_multi_upload_is_atomic(
         )
     ).scalars()
     assert len(list(logs)) == 2
-    assert len(list(get_storage().iter_objects("ops/attachments"))) == 2
+    assert len(list(get_storage().iter_objects("ops"))) == 2
 
 
 def test_ops_data_scope_and_delete_request_visibility(client, auth_headers, db_session):

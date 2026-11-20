@@ -4,7 +4,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.data_scope import DataScope, apply_library_scope
+from app.core.data_scope import DataScope, apply_item_scope, apply_library_scope
 from app.models import Item, LibraryDocument, LibraryItemLink, User
 from app.schemas.library.link import LibraryLinkCreate
 from app.services.ledger import item as item_service
@@ -56,6 +56,7 @@ def add_link(
         f"关联资料「{document.title}」V{version.version_no}（{RELATION_LABELS[payload.relation_type]}）",
         actor,
         kind="system",
+        commit=False,
     )
     db.commit()
     db.refresh(link)
@@ -67,8 +68,12 @@ def list_item_links(db: Session, item_id: int, data_scope: DataScope | None) -> 
     item_service.get_item(db, item_id, data_scope=data_scope)
     return list(
         db.execute(
-            select(LibraryItemLink)
-            .where(LibraryItemLink.item_id == item_id)
+            apply_library_scope(
+                select(LibraryItemLink)
+                .join(LibraryDocument, LibraryDocument.id == LibraryItemLink.document_id)
+                .where(LibraryItemLink.item_id == item_id, LibraryDocument.deleted_at.is_(None)),
+                data_scope,
+            )
             .options(
                 selectinload(LibraryItemLink.document),
                 selectinload(LibraryItemLink.version),
@@ -87,7 +92,7 @@ def get_linked_item(db: Session, item_id: int, data_scope: DataScope | None):
         apply_library_scope(
             select(LibraryItemLink.id)
             .join(LibraryDocument, LibraryDocument.id == LibraryItemLink.document_id)
-            .where(LibraryItemLink.item_id == item_id),
+            .where(LibraryItemLink.item_id == item_id, LibraryDocument.deleted_at.is_(None)),
             data_scope,
         ).limit(1)
     ).scalar_one_or_none()
@@ -107,8 +112,12 @@ def list_document_links(
     get_document(db, document_id, data_scope, include_deleted=include_deleted)
     return list(
         db.execute(
-            select(LibraryItemLink)
-            .where(LibraryItemLink.document_id == document_id)
+            apply_item_scope(
+                select(LibraryItemLink)
+                .join(Item, Item.id == LibraryItemLink.item_id)
+                .where(LibraryItemLink.document_id == document_id, Item.deleted_at.is_(None)),
+                data_scope,
+            )
             .options(
                 selectinload(LibraryItemLink.document),
                 selectinload(LibraryItemLink.version),
@@ -126,6 +135,7 @@ def get_link(db: Session, link_id: int, data_scope: DataScope | None) -> Library
     if link is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料关联不存在")
     get_document(db, link.document_id, data_scope)
+    item_service.get_item(db, link.item_id, data_scope=data_scope)
     return link
 
 
@@ -133,6 +143,6 @@ def delete_link(db: Session, link: LibraryItemLink, actor: User) -> None:
     """解除资料关联。"""
     item = db.get(Item, link.item_id)
     if item is not None:
-        item_service.add_log(db, item, f"解除资料「{link.document.title}」的关联", actor, kind="system")
+        item_service.add_log(db, item, f"解除资料「{link.document.title}」的关联", actor, kind="system", commit=False)
     db.delete(link)
     db.commit()

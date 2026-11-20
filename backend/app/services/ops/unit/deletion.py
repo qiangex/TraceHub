@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.data_scope import DataScope, apply_ops_scope
@@ -318,12 +318,31 @@ def purge_due_units(db: Session, now: datetime | None = None) -> int:
     return len(units)
 
 
-def list_purge_records(db: Session, page: int, page_size: int) -> tuple[list[OpsPurgeRecord], int]:
-    """查询删除凭证。"""
-    total = db.execute(select(func.count(OpsPurgeRecord.id))).scalar_one()
+def list_purge_records(
+    db: Session,
+    page: int,
+    page_size: int,
+    data_scope: DataScope | None,
+) -> tuple[list[OpsPurgeRecord], int]:
+    """查询删除凭证，按单位删除前的归属快照裁剪。"""
+    stmt = select(OpsPurgeRecord)
+    if data_scope is not None and not data_scope.unrestricted:
+        conditions = []
+        if data_scope.dept_ids:
+            conditions.append(OpsPurgeRecord.unit_dept_id_snapshot.in_(data_scope.dept_ids))
+        if data_scope.include_self and data_scope.user_id is not None:
+            # 快照列可空；SQL 的 NULL = id 不成立，显式排除空值避免误匹配。
+            conditions.append(OpsPurgeRecord.unit_owner_id_snapshot == data_scope.user_id)
+            conditions.append(OpsPurgeRecord.unit_created_by_id_snapshot == data_scope.user_id)
+        # 历史凭证没有归属快照，无法证明在范围内，只允许不受限管理员查看。
+        stmt = stmt.where(_purge_scope_filter(*conditions)) if conditions else stmt.where(false())
+
+    total = db.execute(
+        select(func.count()).select_from(stmt.order_by(None).subquery())
+    ).scalar_one()
     rows = list(
         db.execute(
-            select(OpsPurgeRecord)
+            stmt
             .order_by(OpsPurgeRecord.purged_at.desc(), OpsPurgeRecord.id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
@@ -345,6 +364,11 @@ def _get_pending_request(db: Session, request_id: int, data_scope: DataScope | N
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="待审批删除申请不存在")
     return request
+
+
+def _purge_scope_filter(*conditions):
+    """历史凭证没有归属快照时保持不可见，其余条件按部门或本人取并集。"""
+    return conditions[0] if len(conditions) == 1 else or_(*conditions)
 
 
 def _resolve_request(
@@ -398,6 +422,9 @@ def _purge_loaded_units(
             unit_id_snapshot=unit.id,
             unit_code_snapshot=unit.code,
             unit_name_snapshot=unit.name,
+            unit_dept_id_snapshot=unit.dept_id,
+            unit_owner_id_snapshot=unit.owner_id,
+            unit_created_by_id_snapshot=unit.created_by_id,
             request_id_snapshot=request.id if request else None,
             requester_id=(request.requester_id if request else unit.deleted_by_id),
             requester_name=(

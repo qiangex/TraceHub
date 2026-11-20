@@ -654,7 +654,7 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
     if (path === '/system/auth/login' && method === 'POST') {
       const payload = request.postDataJSON() as { username?: string; password?: string };
 
-      if (payload.username === 'admin' && payload.password === 'admin123') {
+      if (payload.username === 'admin' && payload.password === 'tracehub!123') {
         await respond(route, {
           access_token: 'e2e-token',
           token_type: 'bearer',

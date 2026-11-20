@@ -1,11 +1,60 @@
 """前后端接口契约：前端调用的路径必须存在，后端也不能留下无人调用的路由。"""
 
 import re
+from importlib import import_module
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from app.main import app
+
+
+@pytest.mark.parametrize(
+    ("module", "schema", "fields"),
+    [
+        ("ledger.item", "ItemUpdate", "title type status priority"),
+        ("ledger.project", "ProjectUpdate", "name status sort_order"),
+        ("ledger.worklog", "WorklogUpdate", "work_date days kind"),
+        ("ledger.tag", "TagUpdate", "name color"),
+        ("system.dept", "DeptUpdate", "dept_name order_num status"),
+        ("system.menu", "MenuUpdate", "menu_name order_num is_cache menu_type visible status"),
+        ("system.role", "RoleUpdate", "role_name role_sort status"),
+        ("system.user", "UserUpdate", "display_name is_active"),
+        ("ops.unit", "OpsUnitUpdate", "name unit_type status"),
+        ("ops.server", "OpsServerUpdate", "name environment_type server_type host ssh_port status"),
+        ("ops.database", "OpsDatabaseUpdate", "name db_type host port database_name status"),
+        ("ops.deployment", "OpsDeploymentUpdate", "app_name status"),
+        ("library.document", "LibraryDocumentUpdate", "title category"),
+        ("ai.provider", "AiProviderUpdate", "name provider_type base_url timeout_seconds max_tokens is_active"),
+        ("ai.setting", "AiSettingUpdate", "total_timeout_seconds log_capture_bodies log_body_max_chars"),
+    ],
+)
+def test_patch_rejects_null_but_allows_omission(module, schema, fields):
+    """必填业务字段可省略更新，但显式 null 在进入数据库前被拒绝。"""
+    model = getattr(import_module(f"app.schemas.{module}"), schema)
+    assert model().model_dump(exclude_unset=True) == {}
+    for field in fields.split():
+        with pytest.raises(ValidationError) as error:
+            model.model_validate({field: None})
+        assert error.value.errors()[0]["loc"] == (field,)
+
+
+def test_patch_null_returns_422_and_nullable_fields_clear(client, auth_headers):
+    """HTTP PATCH 的无效空值不产生部分更新，合法可空字段仍可清除。"""
+    created = client.post(
+        "/api/v1/ledger/items", json={"title": "空值校验", "description": "原内容"}, headers=auth_headers
+    )
+    assert created.status_code == 201
+    path = f"/api/v1/ledger/items/{created.json()['id']}"
+    rejected = client.patch(path, json={"title": None, "description": "不应保存"}, headers=auth_headers)
+    assert rejected.status_code == 422
+    assert client.get(path, headers=auth_headers).json()["description"] == "原内容"
+    updated = client.patch(path, json={"description": None}, headers=auth_headers)
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "空值校验"
+    assert updated.json()["description"] is None
+
 
 FRONTEND_API_DIR = Path(__file__).resolve().parents[2] / "frontend" / "src" / "service" / "api"
 

@@ -36,10 +36,10 @@ def list_menu_routes(
 def create_menu(
     payload: MenuCreate,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_ADD, "sys_menu"))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_ADD, "sys_menu"))],
 ) -> MenuOut:
     """新增菜单。"""
-    return MenuOut.model_validate(menu_service.create_menu(db, payload))
+    return MenuOut.model_validate(menu_service.create_menu(db, payload, actor))
 
 
 @router.post("/cascade-delete", status_code=status.HTTP_204_NO_CONTENT, summary="级联删除菜单")
@@ -57,10 +57,10 @@ def update_menu(
     menu_id: int,
     payload: MenuUpdate,
     db: DbSession,
-    _: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_EDIT, "sys_menu"))],
+    actor: Annotated[User, Depends(require_menu_permission(PERM_SYSTEM_MENU_EDIT, "sys_menu"))],
 ) -> MenuOut:
     """更新菜单。"""
-    return MenuOut.model_validate(menu_service.update_menu(db, menu_service.get_menu(db, menu_id), payload))
+    return MenuOut.model_validate(menu_service.update_menu(db, menu_service.get_menu(db, menu_id), payload, actor))
 
 
 @router.delete("/{menu_id}", status_code=status.HTTP_204_NO_CONTENT, summary="删除菜单")

@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ITEM_CLOSED_STATUSES, ITEM_STATUSES } from '@/constants/item';
 import { downloadBlob } from '@/utils/common';
@@ -54,7 +54,7 @@ export function useLedger(reload: () => Promise<void>) {
   const quickView = ref<LedgerView>(LedgerView.All);
   const batchDeleting = ref(false);
   const purging = ref(false);
-  /** 由外部链接带进来、但不在面板上展示的时间条件（智能检索、周报、今日行动） */
+  /** 外部链接带入的时间和风险条件，与列表及导出共用。 */
   const extraRange = ref<Api.Item.Filters>({});
 
   const filters = reactive<LedgerFilterState>({
@@ -103,6 +103,9 @@ export function useLedger(reload: () => Promise<void>) {
       lines.push(`完成时间 ${pair(range.completed_after, range.completed_before)}`);
     }
     if (range.due_after || range.due_before) lines.push(`截止日期 ${pair(range.due_after, range.due_before)}`);
+    if (range.stale_only) lines.push('只看长期无更新');
+    if (range.reporter_id) lines.push(`提出人 #${range.reporter_id}`);
+    if (range.tag_id) lines.push(`标签 #${range.tag_id}`);
 
     return lines;
   });
@@ -138,11 +141,12 @@ export function useLedger(reload: () => Promise<void>) {
     filters.status = readArray<Api.Item.Status>('status');
     filters.priority = readArray<Api.Item.Priority>('priority');
     filters.assignee_id = readString('assignee_id') ? Number(query.assignee_id) : null;
+    filters.sort = readString('sort') ?? '-updated_at';
 
     const view = readString('view');
     if (view === LedgerView.Mine || view === LedgerView.Overdue || view === LedgerView.Trash) {
       quickView.value = view;
-    } else if (query.overdue_only === '1') {
+    } else if (query.overdue_only === '1' || query.overdue_only === 'true') {
       quickView.value = LedgerView.Overdue;
     } else {
       quickView.value = LedgerView.All;
@@ -156,7 +160,10 @@ export function useLedger(reload: () => Promise<void>) {
       created_after: readString('created_after'),
       created_before: readString('created_before'),
       completed_after: readString('completed_after'),
-      completed_before: readString('completed_before')
+      completed_before: readString('completed_before'),
+      stale_only: query.stale_only === '1' || query.stale_only === 'true' || undefined,
+      reporter_id: readString('reporter_id') ? Number(query.reporter_id) : null,
+      tag_id: readString('tag_id') ? Number(query.tag_id) : null
     };
     appliedQuerySnapshot = JSON.stringify(route.query);
   }
@@ -383,6 +390,7 @@ export function useLedger(reload: () => Promise<void>) {
 
   let autoReload = false;
   let searchTimer: number | undefined;
+  onScopeDispose(() => window.clearTimeout(searchTimer));
 
   /**
    * 条件一变就重新查库，统一走 300ms 防抖：

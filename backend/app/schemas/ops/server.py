@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import OpsEnvironmentType, OpsServerStatus
+from app.schemas.common import UpdateValue
 
 
 class OpsServerCreate(BaseModel):
@@ -29,16 +30,16 @@ class OpsServerUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str | None = Field(default=None, min_length=1, max_length=128)
-    environment_type: OpsEnvironmentType | None = None
-    server_type: str | None = Field(default=None, max_length=24)
-    host: str | None = Field(default=None, min_length=1, max_length=255)
-    ssh_port: int | None = Field(default=None, ge=1, le=65535)
+    name: UpdateValue[str] = Field(default=None, min_length=1, max_length=128)
+    environment_type: UpdateValue[OpsEnvironmentType] = None
+    server_type: UpdateValue[str] = Field(default=None, max_length=24)
+    host: UpdateValue[str] = Field(default=None, min_length=1, max_length=255)
+    ssh_port: UpdateValue[int] = Field(default=None, ge=1, le=65535)
     os: str | None = Field(default=None, max_length=128)
     login_username: str | None = Field(default=None, max_length=128)
     secret: str | None = Field(default=None, max_length=512)
     clear_secret: bool = False
-    status: OpsServerStatus | None = None
+    status: UpdateValue[OpsServerStatus] = None
     remark: str | None = None
 
 

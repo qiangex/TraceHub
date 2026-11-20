@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { useLoading } from '@sa/hooks';
 import { ITEM_CLOSED_STATUSES, ITEM_OPEN_STATUSES, ITEM_STATUSES } from '@/constants/item';
 import { colorOf, labelOf } from '@/utils/option';
@@ -8,13 +8,14 @@ import { itemChangedBus } from '@/utils/event-bus';
 import { changeItemStatus, fetchItemBoard } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import { useAuth } from '@/hooks/business/use-auth';
+import { useQueryWriter } from '@/hooks/common/route-query';
 import { PERM_ITEM_EDIT } from '@/constants/permissions';
 import ItemDrawer from '@/components/custom/item-drawer.vue';
 import BoardCard from './components/board-card.vue';
 import { BOARD_STATUS_ORDER, boardStatusMeta } from './modules/board-meta';
 
 const route = useRoute();
-const router = useRouter();
+const writeQuery = useQueryWriter();
 const metaStore = useMetaStore();
 const { hasAuth } = useAuth();
 const { loading, startLoading, endLoading } = useLoading();
@@ -30,8 +31,14 @@ function queryNumber(value: unknown): number | null {
 
 const columns = ref<Api.Item.BoardColumn[]>([]);
 const loadError = ref(false);
-const projectId = ref<number | null>(queryNumber(route.query.project_id));
-const showClosed = ref(route.query.closed === '1');
+const projectId = computed({
+  get: () => queryNumber(route.query.project_id),
+  set: (value: number | null) => { writeQuery({ project_id: value }); }
+});
+const showClosed = computed({
+  get: () => route.query.closed === '1',
+  set: (value: boolean) => { writeQuery({ closed: value ? '1' : undefined }); }
+});
 const draggingId = ref<number | null>(null);
 const dragOverColumn = ref<string | null>(null);
 const columnPages = ref<Record<string, number>>({});
@@ -126,23 +133,6 @@ async function loadMore(column: Api.Item.BoardColumn) {
   }
 }
 
-function syncQuery() {
-  const currentProject = typeof route.query.project_id === 'string' ? route.query.project_id : undefined;
-  const currentClosed = route.query.closed === '1';
-  const nextProject = projectId.value ? String(projectId.value) : undefined;
-  const nextClosed = showClosed.value;
-
-  if (currentProject === nextProject && currentClosed === nextClosed) return;
-
-  const query = { ...route.query };
-  if (nextProject) query.project_id = nextProject;
-  else delete query.project_id;
-  if (nextClosed) query.closed = '1';
-  else delete query.closed;
-
-  void router.replace({ query });
-}
-
 function onDragStart(item: Api.Item.ListItem, event: DragEvent) {
   if (!canEdit.value) {
     event.preventDefault();
@@ -235,11 +225,7 @@ function openItem(item: Api.Item.ListItem) {
   drawerVisible.value = true;
 }
 
-watch(projectId, () => {
-  syncQuery();
-  void load();
-});
-watch(showClosed, syncQuery);
+watch(projectId, load);
 onMounted(() => {
   metaStore.load();
   load();

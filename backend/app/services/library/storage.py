@@ -4,8 +4,11 @@ import logging
 from pathlib import Path, PurePosixPath
 
 from fastapi import HTTPException, status
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
 
 from app.core.storage import (
+    STAGING_ROOT,
     FilePayload,
     content_disposition,
     document_derived_key,
@@ -111,7 +114,7 @@ def discard_staging(storage_key: str | None) -> None:
     if not storage_key:
         return
     key = PurePosixPath(storage_key)
-    if not key.as_posix().startswith("library/staging/"):
+    if not key.as_posix().startswith(f"{STAGING_ROOT}/"):
         return
     try:
         get_storage().delete_prefix(key.parent.as_posix())
@@ -125,6 +128,31 @@ def delete_document_files(document_id: int) -> None:
         get_storage().delete_prefix(document_prefix(document_id))
     except Exception:
         logger.warning("清理资料文件失败: document_id=%s", document_id, exc_info=True)
+
+
+def delete_unused_version(db: Session, document_id: int, storage_key: str) -> None:
+    """拆分提交后清理无人引用的旧版本目录，避免下次上传复用旧文件。"""
+    prefix = PurePosixPath(storage_key).parent.as_posix()
+    # 和新版本落盘共用资料行锁，防止检查引用后并发上传刚好复用此目录。
+    db.execute(
+        select(LibraryDocument.id).where(LibraryDocument.id == document_id).with_for_update()
+    ).scalar_one_or_none()
+    # 历史拆分可能让其他版本仍引用旧目录，不能只按原资料编号删除。
+    referenced = db.execute(
+        select(LibraryVersion.id).where(
+            or_(
+                LibraryVersion.storage_key.startswith(f"{prefix}/"),
+                LibraryVersion.preview_key.startswith(f"{prefix}/"),
+                LibraryVersion.searchable_pdf_key.startswith(f"{prefix}/"),
+            )
+        ).limit(1)
+    ).scalar_one_or_none()
+    if referenced is not None:
+        return
+    try:
+        get_storage().delete_prefix(prefix)
+    except Exception:
+        logger.warning("清理旧版本目录失败: %s", prefix, exc_info=True)
 
 
 def preview_file_key(version: LibraryVersion) -> str | None:
@@ -164,8 +192,11 @@ def build_original_file(version: LibraryVersion) -> FilePayload:
 
 
 def _copy_once(source_key: str, target_key: str) -> None:
-    """重试时目标已存在视为成功，避免数据库回滚后无法再次归并。"""
+    """有源文件时覆盖旧副本，源已清理时允许复用重试留下的目标。"""
     storage = get_storage()
+    # 拆分后的版本号可能复用；旧目录清理失败不能让新版本读到旧字节。
     if storage.exists(target_key):
+        if storage.exists(source_key):
+            storage.write_chunks(target_key, storage.iter_bytes(source_key))
         return
     storage.copy(source_key, target_key)
