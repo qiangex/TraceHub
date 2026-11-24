@@ -52,7 +52,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      ENVIRONMENT: production
+      # 默认 production；本地用开发 .env 跑整套 Compose 时由 .env 覆盖
+      ENVIRONMENT: ${ENVIRONMENT:-production}
       POSTGRES_USER: ${POSTGRES_USER:-tracehub}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
       POSTGRES_DB: ${POSTGRES_DB:-tracehub}
@@ -136,7 +137,7 @@ services:
       api:
         condition: service_healthy
     environment:
-      ENVIRONMENT: production
+      ENVIRONMENT: ${ENVIRONMENT:-production}
       POSTGRES_USER: ${POSTGRES_USER:-tracehub}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
       POSTGRES_DB: ${POSTGRES_DB:-tracehub}

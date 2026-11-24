@@ -47,6 +47,9 @@ cp .env.example .env
 chmod 600 .env
 ```
 
+`.env.example` 默认是生产口径，其中的 `CHANGE_ME` 占位值必须全部替换，
+否则 API 会因弱密钥或弱口令拒绝启动。本地开发会把它改成开发值，不能直接用于生产。
+
 关键配置（完整模板见 [`.env.example`](../.env.example)）：
 
 | 配置 | 要求 |
@@ -72,8 +75,10 @@ openssl rand -hex 32   # OPS_CONFIG_ENCRYPTION_KEY
 两个加密密钥分别保护模型 API Key 和运维档案密码。变更后已保存的密文无法解密，
 需要重新录入；留空时从 `SECRET_KEY` 派生，轮换 `SECRET_KEY` 也会使其失效。
 
-Compose 固定 `ENVIRONMENT=production`，启动时拒绝默认密钥、弱数据库口令和默认
-管理员密码。API 端口只允许反向代理访问；同机部署可把端口绑定到 `127.0.0.1`。
+Compose 默认 `ENVIRONMENT=production`（可用 `.env` 覆盖，仅供本地开发）。生产环境
+启动时拒绝默认密钥、弱数据库口令和默认管理员密码，所以 `.env` 必须保留
+`ENVIRONMENT=production` 并替换 `CHANGE_ME`。API 端口只允许反向代理访问；
+同机部署可把端口绑定到 `127.0.0.1`。
 方案 A 的 web 容器同样只对外暴露一个端口，TLS 建议在它前面再放一层反向代理终止。
 
 附件目录需要能被容器用户 `UID 10001` 写入。首次部署或修改目录后执行：

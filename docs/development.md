@@ -18,6 +18,11 @@ cp .env.example .env
 make setup
 ```
 
+`.env.example` 默认是生产口径。本地开发复制后先改成开发值，否则生产校验会拒绝启动：
+`ENVIRONMENT=development`、`SECRET_KEY=dev-only-secret-key-change-me-in-production`、
+`POSTGRES_PASSWORD=tracehub`、`CORS_ORIGINS` 指向 `localhost:9527`、
+`LIBRARY_INLINE_PROCESSING=true`。
+
 `make setup` 会启动 PostgreSQL、安装前后端依赖并执行 Alembic 迁移。初始化迁移
 会写入基线数据和默认账号 `admin` / `tracehub!123`。开发和生产的默认密码相同，
 上线前请按 [operations.md](operations.md#上线检查) 修改。
@@ -58,7 +63,8 @@ make db-stop
 
 ## 配置
 
-- 后端运行时配置放在仓库根目录 `.env`，完整模板见 [`.env.example`](../.env.example)。
+- 后端运行时配置放在仓库根目录 `.env`，模板是 [`.env.example`](../.env.example)。
+  模板默认生产口径，本地开发复制后按“首次准备”里的说明改成开发值。
 - 前端配置放在 `frontend/.env`、`frontend/.env.test` 和 `frontend/.env.prod`。
 - `.env` 已被 Git 忽略，不要提交真实密钥或生产口令。
 - 资料库的固定处理策略在 `backend/app/core/library_policy.py`，不是环境变量。

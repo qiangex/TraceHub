@@ -61,7 +61,6 @@ export default defineConfig(configEnv => {
     server: {
       host: '0.0.0.0',
       port: getWebPort(),
-      strictPort: true,
       open: false,
       proxy: createViteProxy(viteEnv, enableProxy)
     },

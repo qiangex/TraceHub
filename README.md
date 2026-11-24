@@ -31,6 +31,8 @@ TraceHub 是面向研发与运维的追溯平台，当前以「需求 + 整改�
 
 ```bash
 cp .env.example .env
+# 本地开发：把 ENVIRONMENT 改为 development，SECRET_KEY 用示例值，
+# POSTGRES_PASSWORD 改为 tracehub，LIBRARY_INLINE_PROCESSING 改为 true
 make setup
 
 # 日常开发分别启动
