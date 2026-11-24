@@ -18,6 +18,8 @@ dist/
 .env
 .env.local
 .env.*.local
+# 前端构建期公开配置，不含密钥，随仓库提交
+!frontend/.env
 
 # --- 编辑器 / 系统 ---
 .DS_Store
