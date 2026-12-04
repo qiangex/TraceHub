@@ -57,6 +57,7 @@ def upload_attachments(
         db,
         unit,
         actor,
+        data_scope=data_scope,
         uploads=[
             OpsAttachmentUpload(
                 filename=file.filename or "attachment",

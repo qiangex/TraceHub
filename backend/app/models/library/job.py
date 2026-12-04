@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,12 @@ class LibraryJob(Base, TimestampMixin):
     __table_args__ = (
         Index("ix_library_jobs_ready", "status", "available_at"),
         Index("ix_library_jobs_lease", "status", "lease_until"),
+        Index(
+            "uq_library_jobs_active_reprocess",
+            "version_id",
+            unique=True,
+            postgresql_where=text("kind = 'reprocess' AND status IN ('queued', 'running')"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

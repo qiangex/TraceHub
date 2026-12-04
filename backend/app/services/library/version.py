@@ -1,5 +1,7 @@
 """资料版本：历史、当前版本、重处理、拆分与候选匹配。"""
 
+from collections.abc import Callable
+
 from fastapi import HTTPException, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, selectinload
@@ -47,9 +49,29 @@ def enqueue_reprocess(
     actor: User,
 ) -> LibraryJob:
     """重新提取、OCR 和建立索引，保留已经确定的资料与版本号。"""
-    version.status = "processing"
-    version.index_status = "pending"
-    db.execute(delete(LibraryChunk).where(LibraryChunk.version_id == version.id))
+    version = db.execute(
+        select(LibraryVersion)
+        .where(LibraryVersion.id == version.id)
+        .with_for_update(of=LibraryVersion)
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if version is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料版本不存在")
+    active_job = db.execute(
+        select(LibraryJob).where(
+            LibraryJob.version_id == version.id,
+            LibraryJob.kind == "reprocess",
+            LibraryJob.status.in_(("queued", "running")),
+        )
+    ).scalar_one_or_none()
+    if active_job is not None:
+        db.commit()
+        return active_job
+
+    # 保持已可用的版本及索引，直到 Worker 成功提交替换结果。
+    if version.status != "ready":
+        version.status = "processing"
+        version.index_status = "pending"
     job = LibraryJob(
         kind="reprocess",
         version_id=version.id,
@@ -63,17 +85,52 @@ def enqueue_reprocess(
     return job
 
 
-def process_version(db: Session, version_id: int) -> LibraryVersion:
-    """重新处理已归档版本；版本号和已有记录关联保持不变。"""
-    version = db.get(LibraryVersion, version_id)
-    if version is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料版本不存在")
+def _lock_version_location(db: Session, version_id: int) -> LibraryVersion:
+    """和拆分、归并共用资料行锁，锁定版本当前所在的目录。"""
+    while True:
+        with db.begin_nested() as location:
+            document_id = db.scalar(select(LibraryVersion.document_id).where(LibraryVersion.id == version_id))
+            if document_id is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="资料版本不存在")
+            locked_id = db.scalar(
+                select(LibraryDocument.id)
+                .where(LibraryDocument.id == document_id)
+                .with_for_update(key_share=True)
+            )
+            version = db.get(LibraryVersion, version_id, populate_existing=True)
+            if locked_id is not None and version is not None and version.document_id == locked_id:
+                return version
+            # 等锁时版本可能已迁出。释放旧资料的锁，再跟随最新归属。
+            location.rollback()
+
+
+def process_version(db: Session, version_id: int, *, publish: Callable[[], None]) -> None:
+    """从原件快照重建派生文件与索引，在同一事务发布预览引用和任务状态。"""
+    version = _lock_version_location(db, version_id)
+    extension, filename = version.extension, version.original_filename
+    source = library_storage.read_bytes(version.storage_key)
+    db.rollback()  # 释放资料锁，允许在提取及向量化期间拆分、归并。
+    extracted = library_extract.extract(source, extension, filename)
+    library_embeddings.embed_chunks(extracted.chunks)
+
+    # 先锁任务，再锁资料，与 Worker 的失败恢复持锁顺序一致。
+    publish()
+    version = _lock_version_location(db, version_id)
+    if version.status == "ready" and (
+        (version.preview_status == "ready" and extracted.preview_status != "ready")
+        or (version.ocr_status == "done" and extracted.ocr_status in {"failed", "unavailable"})
+    ):
+        raise RuntimeError("；".join(extracted.warnings) or "重处理未能生成可用的预览或 OCR 结果")
+
+    batch = library_storage.new_derived_batch(version.storage_key) if extracted.derived_files else None
     try:
-        extracted = library_extract.extract(version.storage_key, version.extension, version.original_filename)
-        library_embeddings.embed_chunks(extracted.chunks)
+        derived_keys = library_storage.write_derived_files(
+            version.storage_key, extracted.derived_files, batch_prefix=batch
+        )
         db.execute(delete(LibraryChunk).where(LibraryChunk.version_id == version.id))
-        version.preview_key = extracted.preview_key or version.preview_key
-        version.searchable_pdf_key = extracted.searchable_pdf_key or version.searchable_pdf_key
+        version.preview_key = derived_keys.get(library_extract.PDF_PREVIEW_FILENAME)
+        version.searchable_pdf_key = derived_keys.get(library_extract.SEARCHABLE_PDF_FILENAME)
+        version.sheet_preview_key = derived_keys.get(library_extract.SHEET_PREVIEW_FILENAME)
         version.preview_status = extracted.preview_status
         version.ocr_status = extracted.ocr_status
         version.index_status = "semantic" if any(chunk.get("embedding") for chunk in extracted.chunks) else "lexical"
@@ -94,17 +151,14 @@ def process_version(db: Session, version_id: int) -> LibraryVersion:
                     embedding=raw.get("embedding"),
                 )
             )
-        db.commit()
-        db.refresh(version)
-        return version
+        db.flush()
     except Exception:
-        db.rollback()
-        failed = db.get(LibraryVersion, version_id)
-        if failed is not None:
-            failed.status = "failed"
-            failed.index_status = "failed"
-            db.commit()
+        if batch is not None:
+            library_storage.discard_derived_batch(batch)
         raise
+
+    # 如果提交结果因连接中断而未知，保留这批文件，避免删掉实际已经生效的预览。
+    db.commit()
 
 
 def set_current_version(
@@ -180,11 +234,12 @@ def split_version(
             _repair_current_version(db, document)
         add_event(db, document.id, "split_out", f"V{source_version_no} 已拆分为独立资料", actor_id=actor.id)
         add_event(db, new_document_id, "split_in", "由资料版本拆分创建", actor_id=actor.id, version_id=version.id)
-        db.commit()
+        db.flush()
     except Exception:
         db.rollback()
         library_storage.delete_document_files(new_document_id)
         raise
+    db.commit()
     library_storage.delete_unused_version(db, document.id, source_key)
     db.refresh(new_document)
     return new_document

@@ -236,7 +236,7 @@ function focusQuestion() {
             v-model:value="question"
             type="textarea"
             :bordered="false"
-            :autosize="{ minRows: searchCompact ? 1 : 2, maxRows: searchCompact ? 2 : 5 }"
+            :rows="searchCompact ? 2 : 3"
             maxlength="500"
             placeholder="例如：上周客户 A 项目提的那些问题处理完了吗"
             @keydown="handleQuestionKeydown"

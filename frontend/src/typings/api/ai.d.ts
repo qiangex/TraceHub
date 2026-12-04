@@ -49,6 +49,7 @@ declare namespace Api {
         days: number;
         created: number;
         completed: number;
+        canceled: number;
         open: number;
         overdue: number;
         worklog_days: number;
@@ -127,7 +128,7 @@ declare namespace Api {
       finish_reason?: string | null;
       cost_amount?: string | number | null;
       cost_currency?: string | null;
-      call_type: 'business' | 'test' | 'model_refresh';
+      call_type: 'business' | 'model_refresh';
       success: boolean;
       latency_ms: number;
       input_tokens: number;
@@ -150,7 +151,7 @@ declare namespace Api {
       provider_id?: number | null;
       model?: string | null;
       success?: boolean | null;
-      call_type?: 'business' | 'test' | 'model_refresh' | null;
+      call_type?: 'business' | 'model_refresh' | null;
       scene?: string | null;
       page?: number;
       pageSize?: number;

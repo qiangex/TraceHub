@@ -84,7 +84,7 @@ def create_server(
     data_scope: DataScope | None,
 ) -> OpsServer:
     """新增服务器。"""
-    unit = get_unit(db, unit_id, data_scope)
+    unit = get_unit(db, unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     server = OpsServer(
         **payload.model_dump(exclude={"secret"}),
@@ -120,7 +120,7 @@ def update_server(
     data_scope: DataScope | None,
 ) -> OpsServer:
     """更新服务器并记录字段变化。"""
-    unit = get_unit(db, server.unit_id, data_scope)
+    unit = get_unit(db, server.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     data = payload.model_dump(exclude_unset=True, exclude={"secret", "clear_secret"})
     changes = []
@@ -164,7 +164,7 @@ def delete_server(
     data_scope: DataScope | None,
 ) -> None:
     """软删除服务器；有活动部署或数据库时拒绝。"""
-    unit = get_unit(db, server.unit_id, data_scope)
+    unit = get_unit(db, server.unit_id, data_scope, for_update=True)
     ensure_child_deletable(db, unit, actor)
     active_deployments = sum(1 for deployment in server.deployments if deployment.deleted_at is None)
     active_databases = sum(1 for database in server.databases if database.deleted_at is None)
@@ -195,7 +195,7 @@ def restore_server(
     data_scope: DataScope | None,
 ) -> OpsServer:
     """恢复软删除服务器。"""
-    unit = get_unit(db, server.unit_id, data_scope)
+    unit = get_unit(db, server.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     if server.deleted_at is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="服务器不在回收站")

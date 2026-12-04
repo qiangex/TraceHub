@@ -20,6 +20,20 @@ test('未登录访问台账会进入登录页，登录后可继续进入台账',
   await expect(page.getByText('客户验收问题')).toBeVisible();
 });
 
+test('登录提交后端支持的长用户名和带空格密码', async ({ page, apiMock: _apiMock }) => {
+  const username = 'review-long-account-name';
+  const password = 'test password with spaces';
+  await page.route('**/proxy-default/system/auth/login', async route => {
+    expect(route.request().postDataJSON()).toEqual({ username, password });
+    await route.fallback({ postData: { username: 'admin', password: 'tracehub!123' } });
+  });
+  await page.goto('/login');
+  await page.getByPlaceholder('请输入用户名').fill(username);
+  await page.getByPlaceholder('请输入密码').fill(password);
+  await page.getByRole('button', { name: '进入工作台' }).click();
+  await expect(page).toHaveURL(/\/inbox/);
+});
+
 test('登录页在常见桌面尺寸下自适应且无横向溢出', async ({ page, apiMock: _apiMock }) => {
   const viewports = [
     { width: 1024, height: 600 },

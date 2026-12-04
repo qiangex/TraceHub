@@ -295,11 +295,11 @@ const local: App.I18n.Schema = {
     required: 'Cannot be empty',
     userName: {
       required: 'Please enter user name',
-      invalid: 'User name format is incorrect'
+      invalid: 'User name must be at most 64 characters'
     },
     pwd: {
       required: 'Please enter password',
-      invalid: '6-128 characters, spaces are not allowed'
+      invalid: 'Password must be at most 128 characters'
     }
   },
   dropdown: {

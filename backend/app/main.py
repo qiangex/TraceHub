@@ -14,6 +14,8 @@ from app.api.v1 import api_router
 from app.core.config import settings
 from app.core.deps import DbSession
 from app.core.storage import get_storage
+from app.db.session import SessionLocal
+from app.services.system.user import require_initialized_admin
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -33,6 +35,9 @@ TraceHub —— 研发与运维追溯平台。
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """应用启动与关闭时的生命周期钩子。"""
+    if settings.environment == "production":
+        with SessionLocal() as db:
+            require_initialized_admin(db)
     get_storage()
     yield
 

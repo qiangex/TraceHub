@@ -8,11 +8,15 @@ Create Date: 2026-11-03 16:44:27.488201
 
 from collections.abc import Sequence
 
+from secrets import token_urlsafe
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.types import UserDefinedType
 
 from alembic import op
+from app.core.config import settings
+from app.core.security import hash_password
 
 
 class VectorType(UserDefinedType):
@@ -402,6 +406,7 @@ def upgrade() -> None:
         sa.Column("storage_key", sa.String(length=512), nullable=False),
         sa.Column("preview_key", sa.String(length=512), nullable=True),
         sa.Column("searchable_pdf_key", sa.String(length=512), nullable=True),
+        sa.Column("sheet_preview_key", sa.String(length=512), nullable=True),
         sa.Column("content_type", sa.String(length=128), nullable=True),
         sa.Column("extension", sa.String(length=24), nullable=False),
         sa.Column("size", sa.BigInteger(), nullable=False),
@@ -506,6 +511,7 @@ def upgrade() -> None:
         sa.Column("warnings", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("draft", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("commit_attempt", sa.String(length=32), nullable=True),
         sa.Column("started_at", sa.DateTime(), nullable=True),
         sa.Column("finished_at", sa.DateTime(), nullable=True),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
@@ -684,6 +690,13 @@ def upgrade() -> None:
     )
     op.create_index("ix_library_jobs_lease", "library_jobs", ["status", "lease_until"], unique=False)
     op.create_index("ix_library_jobs_ready", "library_jobs", ["status", "available_at"], unique=False)
+    op.create_index(
+        "uq_library_jobs_active_reprocess",
+        "library_jobs",
+        ["version_id"],
+        unique=True,
+        postgresql_where=sa.text("kind = 'reprocess' AND status IN ('queued', 'running')"),
+    )
     op.create_index(op.f("ix_library_jobs_draft_id"), "library_jobs", ["draft_id"], unique=False)
     op.create_index(
         op.f("ix_library_jobs_version_id"), "library_jobs", ["version_id"], unique=False
@@ -989,6 +1002,7 @@ def upgrade() -> None:
         sa.Column("database_count", sa.Integer(), nullable=False),
         sa.Column("attachment_count", sa.Integer(), nullable=False),
         sa.Column("change_log_count", sa.Integer(), nullable=False),
+        sa.Column("pending_storage_keys", postgresql.JSONB(), server_default=sa.text("'[]'::jsonb"), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
@@ -1433,22 +1447,18 @@ def _seed_initial_data() -> None:
             },
         ).scalar_one()
 
-    user_rows = [
-        (
-            "admin",
-            "管理员",
-            "元果科技",
-            "$2b$12$cSPky223.75roEdgZUa68u2YKStReHBQ7mqrYuClWHSWMIslOJlTq",
-        ),
-        (
-            "aqiang",
-            "阿强",
-            "研发部",
-            "$2b$12$2EfrNPbRfGVxvaPWO4rLL.OaSBdpvcdu2QFp07v.eX7WMEViWghwy",
-        ),
-    ]
+    development = settings.environment == "development"
+    admin_hash = (
+        "$2b$12$cSPky223.75roEdgZUa68u2YKStReHBQ7mqrYuClWHSWMIslOJlTq"
+        if development else hash_password(token_urlsafe(32))
+    )
+    user_rows = [("admin", "管理员", "元果科技", admin_hash, development)]
+    if development:
+        user_rows.append((
+            "aqiang", "阿强", "研发部", "$2b$12$2EfrNPbRfGVxvaPWO4rLL.OaSBdpvcdu2QFp07v.eX7WMEViWghwy", True,
+        ))
     user_ids: dict[str, int] = {}
-    for username, display_name, dept_name, hashed_password in user_rows:
+    for username, display_name, dept_name, hashed_password, is_active in user_rows:
         user_ids[username] = bind.execute(
             sa.text(
                 """
@@ -1456,7 +1466,7 @@ def _seed_initial_data() -> None:
                     username, display_name, hashed_password, dept_id, is_active
                 )
                 VALUES (
-                    :username, :display_name, :hashed_password, :dept_id, true
+                    :username, :display_name, :hashed_password, :dept_id, :is_active
                 )
                 RETURNING id
                 """
@@ -1465,14 +1475,14 @@ def _seed_initial_data() -> None:
                 "username": username,
                 "display_name": display_name,
                 "hashed_password": hashed_password,
+                "is_active": is_active,
                 "dept_id": dept_ids[dept_name],
             },
         ).scalar_one()
 
-    user_role_rows = [
-        ("admin", "admin"),
-        ("aqiang", "xoeiq"),
-    ]
+    user_role_rows = [("admin", "admin")]
+    if development:
+        user_role_rows.append(("aqiang", "xoeiq"))
     for username, role_key in user_role_rows:
         bind.execute(
             sa.text(
@@ -1684,6 +1694,7 @@ def downgrade() -> None:
     op.drop_table("ops_units")
     op.drop_index(op.f("ix_library_jobs_version_id"), table_name="library_jobs")
     op.drop_index(op.f("ix_library_jobs_draft_id"), table_name="library_jobs")
+    op.drop_index("uq_library_jobs_active_reprocess", table_name="library_jobs")
     op.drop_index("ix_library_jobs_ready", table_name="library_jobs")
     op.drop_index("ix_library_jobs_lease", table_name="library_jobs")
     op.drop_table("library_jobs")

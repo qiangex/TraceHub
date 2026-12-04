@@ -2,6 +2,13 @@
 
 import io
 
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+from app.services.ledger import item as item_service
+
 
 def create_item(client, headers, **overrides):
     """创建测试用台账记录。"""
@@ -330,3 +337,21 @@ def test_item_attachment_preview_inline_and_type_guard(client, auth_headers):
     )
     assert svg_download.status_code == 200
     assert svg_download.headers["content-disposition"].startswith("attachment")
+
+
+def test_purge_and_restore_lock_same_recycled_item(client, auth_headers, db_session, admin_user):
+    """清理请求必须等待恢复事务并重新匹配回收站范围。"""
+    item_id = create_item(client, auth_headers)["id"]
+    route = f"/api/v1/ledger/items/{item_id}"
+    assert client.delete(route, headers=auth_headers).status_code == 204
+    locked = item_service.get_item(db_session, item_id, include_deleted=True, for_update=True)
+    with Session(db_session.get_bind()) as other:
+        other.execute(text("SET LOCAL lock_timeout = '100ms'"))
+        with pytest.raises(OperationalError) as error:
+            item_service.purge_items(other, [item_id], False)
+        assert error.value.orig.sqlstate == "55P03"
+        other.rollback()
+        item_service.restore(db_session, locked, admin_user)
+        assert item_service.purge_items(other, [item_id], False) == (0, [item_id])
+        assert item_service.get_item(other, item_id).deleted_at is None
+    assert client.post(route + "/restore", headers=auth_headers).status_code == 409

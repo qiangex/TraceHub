@@ -272,3 +272,54 @@ def test_weekly_report_counts(client, auth_headers):
     assert "### 本期进展" in report["text"]
     assert "### 工时投入" in report["text"]
     assert "### 需要关注" in report["text"]
+
+
+def test_weekly_report_does_not_count_canceled_as_completed(client, auth_headers):
+    """完成与不做分别计数、展示和筛选。"""
+    for title, status in (("完成样例", "done"), ("取消样例", "wont_do")):
+        item = client.post("/api/v1/ledger/items", json={"title": title}, headers=auth_headers).json()
+        changed = client.post(f"/api/v1/ledger/items/{item['id']}/status", json={"to": status}, headers=auth_headers)
+        assert changed.status_code == 200, changed.text
+    report = client.get("/api/v1/ai/weekly-report?days=7", headers=auth_headers).json()
+    assert report["stats"]["completed"] == report["stats"]["canceled"] == 1
+    assert report["stats"]["open"] == 0
+    assert len(report["sections"]["已完成"]) == len(report["sections"]["已取消"]) == 1
+    assert "完成样例" in report["sections"]["已完成"][0]
+    assert "取消样例" in report["sections"]["已取消"][0]
+
+
+def test_call_log_cleanup_removes_only_expired_bodies(db_session, monkeypatch):
+    """清理到期请求和响应正文，保留用量和近期正文，重复执行安全。"""
+    from app.core.config import settings
+    from app.db.base import utcnow
+    from app.models import AiCallLog
+    from app.services.ai.call_log import clear_expired_call_log_bodies
+
+    monkeypatch.setattr(settings, "ai_log_body_retention_days", 7)
+    now = utcnow()
+    rows = [
+        AiCallLog(
+            request_id=request_id,
+            provider_name="复测模型",
+            request_body=request_body,
+            response_body=response_body,
+            total_tokens=12,
+            created_at=now - timedelta(days=age),
+        )
+        for request_id, age, request_body, response_body in (
+            ("old-request", 8, "请求", None),
+            ("old-response", 8, None, "响应"),
+            ("recent", 6, "请求", "响应"),
+        )
+    ]
+    db_session.add_all(rows)
+    db_session.commit()
+
+    assert clear_expired_call_log_bodies(db_session) == 2
+    assert clear_expired_call_log_bodies(db_session) == 0
+    for row in rows:
+        db_session.refresh(row)
+        assert row.total_tokens == 12
+        assert row.provider_name == "复测模型"
+    assert all(row.request_body is None and row.response_body is None for row in rows[:2])
+    assert (rows[2].request_body, rows[2].response_body) == ("请求", "响应")

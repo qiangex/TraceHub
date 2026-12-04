@@ -193,6 +193,7 @@ def merge_document_into(
         db.execute(
             select(LibraryDocument.id)
             .where(LibraryDocument.id.in_([source.id, target.id]))
+            .order_by(LibraryDocument.id)
             .with_for_update()
         ).scalars()
     )
@@ -204,6 +205,7 @@ def merge_document_into(
             select(LibraryVersion)
             .where(LibraryVersion.document_id == source.id)
             .order_by(LibraryVersion.created_at, LibraryVersion.version_no)
+            .execution_options(populate_existing=True)
         ).scalars()
     )
     target_versions = list(

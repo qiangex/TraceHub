@@ -388,7 +388,6 @@ export function useLedger(reload: () => Promise<void>) {
     })
   );
 
-  let autoReload = false;
   let searchTimer: number | undefined;
   onScopeDispose(() => window.clearTimeout(searchTimer));
 
@@ -396,24 +395,15 @@ export function useLedger(reload: () => Promise<void>) {
    * 条件一变就重新查库，统一走 300ms 防抖：
    * 边打字边查会把后端打满，多个字段同时改也只发一次请求。
    */
-  watch(queryKey, () => {
-    if (!autoReload) return;
+  // 先同步 URL，再监听变化。首屏查询期间输入的筛选也会触发重查。
+  applyQuery();
 
+  watch(queryKey, () => {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       void reload();
     }, 300);
   });
-
-  /**
-   * 打开"条件变了自动重查"。
-   *
-   * 必须等页面跑完首次查询再打开：applyQuery 会把 URL 上的条件搬进状态，
-   * 那一步不是用户操作，不该紧接着再查一次。
-   */
-  function enableAutoReload() {
-    autoReload = true;
-  }
 
   watch(
     () => route.query,
@@ -431,8 +421,6 @@ export function useLedger(reload: () => Promise<void>) {
     extraRangeLabels,
     hasFilters,
     buildParams,
-    applyQuery,
-    enableAutoReload,
     switchView,
     resetFilters,
     exportExcel,

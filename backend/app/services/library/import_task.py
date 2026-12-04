@@ -1,13 +1,12 @@
 """资料库导入任务：批量入队、后台解析、草稿持久化和确认入库。"""
 
 import logging
-import threading
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import false, func, or_, select, update
-from sqlalchemy.engine import Engine
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core import library_policy
@@ -121,8 +120,11 @@ def create_import_tasks(
     return batch_id, tasks, jobs, errors
 
 
-def run_import_task_parse(db: Session, task_id: int) -> None:
+def run_import_task_parse(
+    db: Session, task_id: int, *, guard: Callable[[], None], publish: Callable[[], None]
+) -> None:
     """由资料 Worker 调用；只有 queued 任务会真正执行。"""
+    guard()
     task = db.get(LibraryImportTask, task_id)
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="导入任务不存在")
@@ -135,22 +137,23 @@ def run_import_task_parse(db: Session, task_id: int) -> None:
     task.error = None
     db.commit()
 
-    try:
-        actor = db.get(User, task.requested_by) if task.requested_by else None
-        if actor is None or not actor.is_active:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="发起人账号不可用")
-        if task.document_id is None or task.version_id is None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="来源资料或版本已不存在")
+    actor = db.get(User, task.requested_by) if task.requested_by else None
+    if actor is None or not actor.is_active:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="发起人账号不可用")
+    if task.document_id is None or task.version_id is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="来源资料或版本已不存在")
 
-        document = document_service.get_document(db, task.document_id, None)
-        parsed = document_import_service.parse_import(
-            db,
-            document,
-            version_id=task.version_id,
-            mode=task.mode,
-            actor=actor,
-            data_scope=resolve_data_scope(db, actor),
-        )
+    document = document_service.get_document(db, task.document_id, None)
+    parsed = document_import_service.parse_import(
+        db,
+        document,
+        version_id=task.version_id,
+        mode=task.mode,
+        actor=actor,
+        data_scope=resolve_data_scope(db, actor),
+    )
+    try:
+        publish()
         task.draft = parsed.model_dump(mode="json")
         task.parse_source = parsed.source
         task.entry_count = parsed.entry_count
@@ -158,15 +161,9 @@ def run_import_task_parse(db: Session, task_id: int) -> None:
         task.status = "awaiting_confirmation"
         task.error = None
         db.commit()
-    except Exception as exc:  # noqa: BLE001 - 失败必须落库，任务中心要能解释原因
-        logger.exception("导入任务解析失败 task=%s", task_id)
-        db.rollback()
-        failed = db.get(LibraryImportTask, task_id)
-        if failed is not None:
-            failed.status = "failed"
-            failed.error = _error_text(exc)
-            failed.finished_at = _now()
-            db.commit()
+    except Exception:
+        if parsed.import_id:
+            assets.discard_batch(parsed.import_id)
         raise
 
 
@@ -177,7 +174,7 @@ def retry_import_task(
     data_scope: DataScope,
 ) -> LibraryJob:
     """重置导入任务并重新解析。"""
-    task = get_import_task(db, task_id, data_scope)
+    task = get_import_task(db, task_id, data_scope, for_update=True)
     if task.status not in {"failed", "awaiting_confirmation"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -186,7 +183,13 @@ def retry_import_task(
     if task.document_id is None or task.version_id is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="来源资料或版本已不存在")
 
-    version_service.get_version(db, task.version_id, data_scope)
+    source = document_service.get_document(db, task.document_id, data_scope, include_deleted=True)
+    if source.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="来源资料在回收站，请先恢复资料再重试")
+    version = version_service.get_version(db, task.version_id, data_scope)
+    if version.document_id != source.id or version.status != "ready":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="来源版本不可用于导入，请检查版本状态后重试")
+
     task.status = "queued"
     task.parse_source = None
     task.entry_count = 0
@@ -219,13 +222,7 @@ def commit_import_task(
     data_scope: DataScope,
 ) -> dict:
     """确认导入任务并生成业务数据。"""
-    task = get_import_task(db, task_id, data_scope)
-    db.execute(
-        select(LibraryImportTask.id)
-        .where(LibraryImportTask.id == task.id)
-        .with_for_update()
-    ).scalar_one()
-    db.refresh(task)
+    task = get_import_task(db, task_id, data_scope, for_update=True)
     if task.status != "awaiting_confirmation":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务当前不在待核对状态")
     if task.document_id is None or task.version_id is None:
@@ -237,12 +234,17 @@ def commit_import_task(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="来源版本已不属于这份资料")
 
     draft = LibraryImportParseResult.model_validate(task.draft or {})
+    attempt = uuid.uuid4().hex
     task.status = "committing"
+    task.commit_attempt = attempt
     task.started_at = _now()
     task.error = None
     db.commit()
 
-    heartbeat = _start_commit_heartbeat(db, task.id)
+    # 提交入库状态后重新加锁。超时恢复可以接管间隔期，但旧请求不能开始写入。
+    task = _lock_commit_attempt(db, task_id, attempt)
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="本次入库已超时，请刷新任务状态")
     result: dict | None = None
     try:
         result = document_import_service.commit_import(
@@ -283,6 +285,7 @@ def commit_import_task(
                 )
             )
         task.status = "completed"
+        task.commit_attempt = None
         task.created_count = result["created"]
         task.worklog_count = result["worklogs"]
         task.attachment_count = result["attachments"]
@@ -297,15 +300,14 @@ def commit_import_task(
                 attachment_service.delete_attachment_file(storage_key)
             if import_prefix := result.get("_import_prefix"):
                 assets.discard_batch(import_prefix)
-        failed = db.get(LibraryImportTask, task_id)
+        failed = _lock_commit_attempt(db, task_id, attempt)
         if failed is not None:
             failed.status = "failed"
+            failed.commit_attempt = None
             failed.error = _error_text(exc)
             failed.finished_at = _now()
             db.commit()
         raise
-    finally:
-        _stop_heartbeat(heartbeat)
     if import_prefix := result.get("_import_prefix"):
         assets.discard_batch(import_prefix)
     return result
@@ -372,17 +374,17 @@ def get_import_task(
     db: Session,
     task_id: int,
     data_scope: DataScope,
+    *,
+    for_update: bool = False,
 ) -> LibraryImportTask:
     """按 ID 读取导入任务。"""
     recover_stale_tasks(db)
-    task = db.execute(
-        _apply_task_scope(
-            select(LibraryImportTask)
-            .where(LibraryImportTask.id == task_id)
-            .options(selectinload(LibraryImportTask.generated_items)),
-            data_scope,
-        )
-    ).scalar_one_or_none()
+    stmt = _apply_task_scope(select(LibraryImportTask).where(LibraryImportTask.id == task_id), data_scope)
+    if for_update:
+        stmt = stmt.with_for_update(of=LibraryImportTask).execution_options(populate_existing=True)
+    else:
+        stmt = stmt.options(selectinload(LibraryImportTask.generated_items))
+    task = db.execute(stmt).scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="导入任务不存在")
     return task
@@ -429,6 +431,7 @@ def recover_stale_tasks(db: Session) -> int:
         if task.status == "parsing" and task.id in active_parse_ids:
             continue
         task.status = "failed"
+        task.commit_attempt = None
         task.error = "任务处理超时，已自动停止，请重新解析"
         task.finished_at = now
         recovered += 1
@@ -468,56 +471,16 @@ def _active_parse_task_ids(db: Session, now: datetime) -> set[int]:
     return task_ids
 
 
-def _start_commit_heartbeat(
-    db: Session,
-    task_id: int,
-) -> tuple[threading.Event, threading.Thread] | None:
-    """入库阶段没有 Worker 租约，用独立会话持续刷新活动时间。"""
-    bind = db.get_bind()
-    if not isinstance(bind, Engine):
-        return None
-    stop = threading.Event()
-    thread = threading.Thread(
-        target=_commit_heartbeat_loop,
-        args=(bind, task_id, stop),
-        name=f"import-task-{task_id}-heartbeat",
-        daemon=True,
+def _lock_commit_attempt(db: Session, task_id: int, attempt: str) -> LibraryImportTask | None:
+    """锁住当前尝试直至业务数据提交，超时清理会跳过正在持锁的任务。"""
+    stmt = select(LibraryImportTask).where(
+        LibraryImportTask.id == task_id,
+        LibraryImportTask.status == "committing",
+        LibraryImportTask.commit_attempt == attempt,
     )
-    thread.start()
-    return stop, thread
-
-
-def _commit_heartbeat_loop(bind: Engine, task_id: int, stop: threading.Event) -> None:
-    """确认入库期间定时续租任务。"""
-    interval = max(
-        5,
-        min(library_policy.WORKER_HEARTBEAT_SECONDS, library_policy.IMPORT_TASK_STALE_SECONDS // 3),
-    )
-    while not stop.wait(interval):
-        try:
-            with Session(bind=bind, expire_on_commit=False) as heartbeat_db:
-                result = heartbeat_db.execute(
-                    update(LibraryImportTask)
-                    .where(
-                        LibraryImportTask.id == task_id,
-                        LibraryImportTask.status == "committing",
-                    )
-                    .values(updated_at=_now())
-                )
-                heartbeat_db.commit()
-            if not result.rowcount:
-                return
-        except Exception:  # noqa: BLE001 - 心跳失败不影响主事务，超时恢复会兜底
-            continue
-
-
-def _stop_heartbeat(heartbeat: tuple[threading.Event, threading.Thread] | None) -> None:
-    """停止确认入库的心跳线程。"""
-    if heartbeat is None:
-        return
-    stop, thread = heartbeat
-    stop.set()
-    thread.join(timeout=5)
+    return db.execute(
+        stmt.with_for_update(of=LibraryImportTask).execution_options(populate_existing=True)
+    ).scalar_one_or_none()
 
 
 def _apply_task_scope(stmt, data_scope: DataScope):

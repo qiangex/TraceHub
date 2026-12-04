@@ -2,6 +2,7 @@
 
 import hashlib
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -127,7 +128,7 @@ def upload_draft(
     return draft, job
 
 
-def process_upload(db: Session, draft_id: int) -> LibraryDocument:
+def process_upload(db: Session, draft_id: int, *, publish: Callable[[], None] | None = None) -> LibraryDocument:
     """处理暂存文件，完成转换/OCR/索引后自动归并或进入待确认。"""
     draft = db.get(LibraryDraft, draft_id)
     if draft is None:
@@ -137,18 +138,24 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
             return _get_document_unscoped(db, draft.resolved_document_id)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="上传已处理")
 
+    if publish is not None and draft.status in {"duplicate", "needs_confirmation"} and draft.candidate_document_id:
+        return _get_document_unscoped(db, draft.candidate_document_id)
+
     try:
         _upload_scope(db, draft)
-        extracted = library_extract.extract(draft.storage_key, draft.extension, draft.filename)
-        draft.extracted_text = extracted.text[: library_policy.PREVIEW_TEXT_LIMIT]
-        draft.preview_key = extracted.preview_key
-        draft.searchable_pdf_key = extracted.searchable_pdf_key
+        source = library_storage.read_bytes(draft.storage_key)
+        extracted = library_extract.extract(source, draft.extension, draft.filename)
         library_embeddings.embed_chunks(extracted.chunks)
+        if publish is not None:
+            publish()
+        # 转换可能耗时较长，发布前重新读取上传者的权限。
+        data_scope = _upload_scope(db, draft)
+        derived_keys = library_storage.write_derived_files(draft.storage_key, extracted.derived_files)
+        draft.extracted_text = extracted.text[: library_policy.PREVIEW_TEXT_LIMIT]
+        draft.preview_key = derived_keys.get(library_extract.PDF_PREVIEW_FILENAME)
+        draft.searchable_pdf_key = derived_keys.get(library_extract.SEARCHABLE_PDF_FILENAME)
         draft.chunks = extracted.chunks
         draft.error = "\n".join(extracted.warnings) or None
-
-        # 转换可能耗时较长，归档前重新读取上传者的权限，不能沿用入队时的授权。
-        data_scope = _upload_scope(db, draft)
 
         forced_document_id = (draft.match_reason or {}).get("forced_document_id")
         if forced_document_id:
@@ -240,6 +247,8 @@ def process_upload(db: Session, draft_id: int) -> LibraryDocument:
         )
         return _commit_promoted(db, draft, document)
     except Exception as exc:
+        if publish is not None:
+            raise
         db.rollback()
         failed = db.get(LibraryDraft, draft_id)
         if failed is not None:
@@ -279,12 +288,6 @@ def resolve_upload(
     extracted = library_extract.ExtractionResult(
         text=draft.extracted_text or "",
         chunks=draft.chunks or [],
-        preview_key=draft.preview_key,
-        searchable_pdf_key=draft.searchable_pdf_key,
-        sheet_preview_key=library_storage.derived_key_if_exists(
-            draft.storage_key,
-            library_extract.SHEET_PREVIEW_FILENAME,
-        ),
         preview_status="ready" if draft.preview_key else "unavailable",
     )
     if payload.action == "merge":
@@ -444,8 +447,8 @@ def _promote_draft(
     searchable_key = library_storage.copy_derived_to_version(
         draft.searchable_pdf_key, document.id, next_no, "searchable.pdf"
     )
-    library_storage.copy_derived_to_version(
-        extracted.sheet_preview_key,
+    sheet_preview_key = library_storage.copy_derived_to_version(
+        library_storage.derived_key_if_exists(draft.storage_key, library_extract.SHEET_PREVIEW_FILENAME),
         document.id,
         next_no,
         library_extract.SHEET_PREVIEW_FILENAME,
@@ -457,6 +460,7 @@ def _promote_draft(
         storage_key=storage_key,
         preview_key=preview_key,
         searchable_pdf_key=searchable_key,
+        sheet_preview_key=sheet_preview_key,
         content_type=draft.content_type,
         extension=draft.extension,
         size=draft.size,

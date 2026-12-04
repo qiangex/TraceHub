@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { commitLibraryImportTask, fetchLibraryImportTaskDetail, retryLibraryImportTask } from '@/service/api';
+import { commitLibraryImportTask, fetchLibraryImportTaskDetail } from '@/service/api';
 import { formatDateTime } from '@/utils/common';
 import ItemDrawer from '@/components/custom/item-drawer.vue';
 import ImportOptions from './import-options.vue';
@@ -19,6 +19,8 @@ const props = defineProps<{
   taskId: number | null;
   canRetry: boolean;
   canCommit: boolean;
+  retrying: boolean;
+  requestRetry: (id: number, onAccepted: () => Promise<void>) => void;
 }>();
 
 const emit = defineEmits<{ changed: [] }>();
@@ -28,7 +30,6 @@ const router = useRouter();
 const detail = ref<Api.LibraryImportTask.Detail | null>(null);
 const loading = ref(false);
 const submitting = ref(false);
-const retrying = ref(false);
 const result = ref<Api.LibraryImport.ParseResult | null>(null);
 const entries = ref<EditableImportEntry[]>([]);
 const checkedKeys = ref<number[]>([]);
@@ -192,27 +193,21 @@ async function save() {
   }
 }
 
-function requestRetry() {
-  if (!props.canRetry || !props.taskId || retrying.value) return;
-  window.$dialog?.warning({
-    title: '重新解析',
-    content: '将丢弃当前草稿并重新读取这份资料版本。已经生成的记录不会受影响。',
-    positiveText: '重新解析',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      retrying.value = true;
-      try {
-        const { error } = await retryLibraryImportTask(props.taskId as number);
-        if (error) return;
-        window.$message?.success('已重新加入解析队列');
-        result.value = null;
-        appliedTaskId = null;
-        await load(true);
-        emit('changed');
-      } finally {
-        retrying.value = false;
-      }
-    }
+const canRetryDetail = computed(() => {
+  const task = detail.value;
+  return props.canRetry && task?.document_id != null && task.version_id != null &&
+    (task.status === 'failed' || task.status === 'awaiting_confirmation');
+});
+
+function handleRetry() {
+  const taskId = detail.value?.id;
+  if (!canRetryDetail.value || !taskId || props.retrying) return;
+
+  props.requestRetry(taskId, async () => {
+    if (props.taskId !== taskId || !visible.value) return;
+    result.value = null;
+    appliedTaskId = null;
+    await load(true);
   });
 }
 
@@ -295,7 +290,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer));
         >
           <div class="flex flex-wrap items-center gap-10px">
             <span class="min-w-0 flex-1 whitespace-pre-wrap break-words">{{ detail.error }}</span>
-            <NButton v-if="canRetry" size="small" :loading="retrying" @click="requestRetry">
+            <NButton v-if="canRetryDetail" size="small" :loading="retrying" @click="handleRetry">
               重新解析
             </NButton>
           </div>
@@ -388,10 +383,10 @@ onBeforeUnmount(() => clearTimeout(pollTimer));
       <template #footer>
         <div class="flex flex-wrap items-center justify-end gap-8px">
           <NButton
-            v-if="canRetry && (detail?.status === 'failed' || detail?.status === 'awaiting_confirmation')"
+            v-if="canRetryDetail && !detail?.error"
             class="mr-auto"
             :loading="retrying"
-            @click="requestRetry"
+            @click="handleRetry"
           >
             <template #icon><SvgIcon icon="mdi:refresh" /></template>
             重新解析

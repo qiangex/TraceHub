@@ -97,7 +97,7 @@ def create_database(
     data_scope: DataScope | None,
 ) -> OpsDatabase:
     """新增数据库。"""
-    unit = get_unit(db, unit_id, data_scope)
+    unit = get_unit(db, unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     server = _ensure_server(db, unit.id, payload.server_id)
     deployments = _resolve_deployments(db, unit.id, payload.deployment_ids)
@@ -137,7 +137,7 @@ def update_database(
     data_scope: DataScope | None,
 ) -> OpsDatabase:
     """更新数据库并记录字段变化。"""
-    unit = get_unit(db, database.unit_id, data_scope)
+    unit = get_unit(db, database.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     data = payload.model_dump(exclude_unset=True, exclude={"secret", "clear_secret", "deployment_ids"})
     if "server_id" in data:
@@ -193,7 +193,7 @@ def delete_database(
     data_scope: DataScope | None,
 ) -> None:
     """软删除数据库。"""
-    unit = get_unit(db, database.unit_id, data_scope)
+    unit = get_unit(db, database.unit_id, data_scope, for_update=True)
     ensure_child_deletable(db, unit, actor)
     database.deleted_at = utcnow()
     database.deleted_by_id = actor.id
@@ -217,7 +217,7 @@ def restore_database(
     data_scope: DataScope | None,
 ) -> OpsDatabase:
     """恢复数据库。"""
-    unit = get_unit(db, database.unit_id, data_scope)
+    unit = get_unit(db, database.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     if database.deleted_at is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="数据库不在回收站")

@@ -487,6 +487,8 @@ def purge_items(
             data_scope,
         )
 
+    # 与恢复竞争同一行锁。等待锁后 PostgreSQL 会重新检查回收站条件。
+    stmt = stmt.order_by(Item.id).with_for_update(of=Item).execution_options(populate_existing=True)
     items = list(db.execute(stmt).unique().scalars())
     deleted_ids = [item.id for item in items]
     missing = sorted(set(unique_ids) - set(deleted_ids)) if not purge_all else []
@@ -576,7 +578,9 @@ def soft_delete(db: Session, item: Item, actor: User) -> None:
 
 
 def restore(db: Session, item: Item, actor: User) -> Item:
-    """从回收站恢复单条记录。"""
+    """从回收站恢复已锁定的记录。"""
+    if item.deleted_at is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="记录不在回收站")
     item.deleted_at = None
     now = utcnow()
     db.add(

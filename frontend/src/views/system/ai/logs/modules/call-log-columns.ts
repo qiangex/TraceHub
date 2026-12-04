@@ -15,7 +15,6 @@ const SCENE_LABELS: Record<string, string> = {
 
 const CALL_TYPE_LABELS: Record<Api.Ai.CallLog['call_type'], string> = {
   business: '业务调用',
-  test: '测试',
   model_refresh: '模型刷新'
 };
 

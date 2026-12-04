@@ -71,6 +71,7 @@ async function load() {
     activeSheet.value =
       typeof props.locator?.sheet === 'string' ? props.locator.sheet : data.sheets[0]?.name ?? '';
     textLocatorMissing.value = false;
+    if (data.kind !== 'pdf') loading.value = false;
     await nextTick();
     if (sequence !== requestSequence) return;
     window.requestAnimationFrame(() => {

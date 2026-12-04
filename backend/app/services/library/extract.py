@@ -12,6 +12,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from app.core import library_policy
+from app.models import LibraryVersion
 from app.services.library import ocr as library_ocr
 from app.services.library import storage as library_storage
 from app.services.library.parsing.assets import ExtractedImage
@@ -23,6 +24,8 @@ TEXT_EXTENSIONS = {".txt", ".md", ".markdown"}
 
 IMAGE_TOKEN_RE = re.compile(r"\[\[TRACEHUB_IMAGE_\d+]]")
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
+PDF_PREVIEW_FILENAME = "preview.pdf"
+SEARCHABLE_PDF_FILENAME = "searchable.pdf"
 SHEET_PREVIEW_FILENAME = "preview.xlsx"
 
 
@@ -31,30 +34,27 @@ class ExtractionResult:
     """资料文本抽取结果。"""
     text: str
     chunks: list[dict] = field(default_factory=list)
-    preview_key: str | None = None
-    searchable_pdf_key: str | None = None
-    sheet_preview_key: str | None = None
+    derived_files: dict[str, bytes] = field(default_factory=dict)
     preview_status: str = "ready"
     ocr_status: str = "not_needed"
     warnings: list[str] = field(default_factory=list)
 
 
-def extract(storage_key: str, extension: str, filename: str) -> ExtractionResult:
+def extract(source: bytes, extension: str, filename: str) -> ExtractionResult:
     """按格式提取可检索文本，并尽力生成统一预览产物。"""
     suffix = extension.lower()
-    source = library_storage.read_bytes(storage_key)
     if suffix in TEXT_EXTENSIONS:
-        return _text_document(storage_key, source)
+        return _text_document(source)
     if suffix == ".docx":
-        return _docx_document(storage_key, source)
+        return _docx_document(source)
     if suffix == ".doc":
-        return _legacy_word_document(storage_key)
+        return _legacy_word_document(source)
     if suffix == ".xlsx":
-        return _sheet_document(storage_key, source, suffix)
+        return _sheet_document(source)
     if suffix == ".xls":
-        return _legacy_sheet_document(storage_key)
+        return _legacy_sheet_document(source)
     if suffix == ".pdf":
-        return _pdf_document(storage_key, source, filename)
+        return _pdf_document(source, filename)
     return ExtractionResult(
         text="",
         preview_status="unavailable",
@@ -63,30 +63,27 @@ def extract(storage_key: str, extension: str, filename: str) -> ExtractionResult
     )
 
 
-def sheet_preview(storage_key: str, extension: str, *, max_rows: int | None = None) -> list[dict]:
+def sheet_preview(version: LibraryVersion, *, max_rows: int | None = None) -> list[dict]:
     """读取工作表网格预览；大表只取前若干行，避免把接口拖死。"""
-    data = sheet_source_bytes(storage_key, extension)
+    data = sheet_source_bytes(version)
     if data is None:
         return []
     return _read_sheets(data, max_rows=max_rows or library_policy.SHEET_PREVIEW_ROWS)
 
 
-def sheet_source_bytes(storage_key: str, extension: str) -> bytes | None:
-    """优先读取 Worker 缓存的 XLSX，避免 API 进程为了旧版表格再依赖 LibreOffice。"""
-    data = library_storage.read_bytes(storage_key)
-    if extension.lower() != ".xls":
-        return data
-    converted, _preview_key = _legacy_sheet_workbook_bytes(storage_key, data)
-    return converted
+def sheet_source_bytes(version: LibraryVersion) -> bytes | None:
+    """读取 XLSX 原件或与索引一起发布的旧版表格转换结果。"""
+    key = version.sheet_preview_key if version.extension.lower() == ".xls" else version.storage_key
+    return library_storage.read_bytes(key) if key else None
 
 
-def _text_document(storage_key: str, source: bytes) -> ExtractionResult:
+def _text_document(source: bytes) -> ExtractionResult:
     """提取纯文本资料内容。"""
     text = _decode(source)
     return ExtractionResult(text=text, chunks=_chunk_plain_text(text), preview_status="ready")
 
 
-def _docx_document(storage_key: str, source: bytes) -> ExtractionResult:
+def _docx_document(source: bytes) -> ExtractionResult:
     """提取 Word 正文和图片。"""
     try:
         text, images = docx_text_with_images(source)
@@ -97,29 +94,24 @@ def _docx_document(storage_key: str, source: bytes) -> ExtractionResult:
     image_chunks, image_text, image_ocr_status, image_warnings = _ocr_embedded_images(images)
     chunks = _chunk_plain_text(text)
     chunks.extend(image_chunks)
-    preview = _convert_storage_file(storage_key, "pdf")
+    preview = _convert_bytes(source, ".docx", ".pdf")
     warnings = image_warnings
-    preview_key = None
-    preview_status = "unavailable"
-    if preview:
-        preview_key = library_storage.write_derived_file(storage_key, "preview.pdf", preview)
-        preview_status = "ready"
-    else:
+    if not preview:
         warnings.append("LibreOffice 不可用，暂时无法生成 Word 版面预览")
     return ExtractionResult(
         text="\n\n".join(part for part in (text, image_text) if part),
         chunks=chunks,
-        preview_key=preview_key,
-        preview_status=preview_status,
+        derived_files={PDF_PREVIEW_FILENAME: preview} if preview else {},
+        preview_status="ready" if preview else "unavailable",
         ocr_status=image_ocr_status,
         warnings=warnings,
     )
 
 
-def _legacy_word_document(storage_key: str) -> ExtractionResult:
+def _legacy_word_document(source: bytes) -> ExtractionResult:
     """转换并提取旧版 Word 内容。"""
-    docx = _convert_storage_file(storage_key, "docx")
-    preview = _convert_storage_file(storage_key, "pdf")
+    docx = _convert_bytes(source, ".doc", ".docx")
+    preview = _convert_bytes(source, ".doc", ".pdf")
     warnings: list[str] = []
     text = ""
     image_chunks: list[dict] = []
@@ -134,24 +126,19 @@ def _legacy_word_document(storage_key: str) -> ExtractionResult:
             warnings.append("DOC 已转换成功，但正文读取失败")
     else:
         warnings.append("LibreOffice 不可用，无法读取 .doc 正文")
-    preview_key = None
-    preview_status = "unavailable"
-    if preview:
-        preview_key = library_storage.write_derived_file(storage_key, "preview.pdf", preview)
-        preview_status = "ready"
-    else:
+    if not preview:
         warnings.append("LibreOffice 不可用，暂时无法生成 DOC 版面预览")
     return ExtractionResult(
         text="\n\n".join(part for part in (IMAGE_TOKEN_RE.sub("", text).strip(), image_text) if part),
         chunks=[*_chunk_plain_text(text), *image_chunks],
-        preview_key=preview_key,
-        preview_status=preview_status,
+        derived_files={PDF_PREVIEW_FILENAME: preview} if preview else {},
+        preview_status="ready" if preview else "unavailable",
         ocr_status=image_ocr_status,
         warnings=warnings,
     )
 
 
-def _sheet_document(storage_key: str, source: bytes, extension: str) -> ExtractionResult:
+def _sheet_document(source: bytes) -> ExtractionResult:
     """提取 Excel 工作表内容。"""
     sheets = _read_sheets(source)
     text_parts: list[str] = []
@@ -201,10 +188,9 @@ def _sheet_document(storage_key: str, source: bytes, extension: str) -> Extracti
     )
 
 
-def _legacy_sheet_document(storage_key: str) -> ExtractionResult:
+def _legacy_sheet_document(source: bytes) -> ExtractionResult:
     """转换并提取旧版 Excel 内容。"""
-    source = library_storage.read_bytes(storage_key)
-    converted, preview_key = _legacy_sheet_workbook_bytes(storage_key, source)
+    converted = _convert_bytes(source, ".xls", ".xlsx")
     warnings: list[str] = []
     if converted is None:
         warnings.append("LibreOffice 不可用，无法读取 .xls 工作表")
@@ -214,13 +200,13 @@ def _legacy_sheet_document(storage_key: str) -> ExtractionResult:
             ocr_status="not_needed",
             warnings=warnings,
         )
-    result = _sheet_document(storage_key, converted, ".xlsx")
-    result.sheet_preview_key = preview_key
+    result = _sheet_document(converted)
+    result.derived_files[SHEET_PREVIEW_FILENAME] = converted
     result.warnings.extend(warnings)
     return result
 
 
-def _pdf_document(storage_key: str, source: bytes, filename: str) -> ExtractionResult:
+def _pdf_document(source: bytes, filename: str) -> ExtractionResult:
     """提取 PDF 文本并按页执行 OCR。"""
     warnings: list[str] = []
     if _load_pdf_reader() is None:
@@ -236,7 +222,7 @@ def _pdf_document(storage_key: str, source: bytes, filename: str) -> ExtractionR
     pages, ocr_status = _extract_pdf_pages(source)
     ocr_pages: set[int] = set()
     if ocr_status == "needed":
-        searchable = _run_ocr(storage_key, filename)
+        searchable = _run_ocr(source, filename)
         if searchable is not None:
             ocr_pages = {index for index, page in enumerate(pages, start=1) if len(page.strip()) < 30}
             pages, _ = _extract_pdf_pages(searchable)
@@ -247,16 +233,10 @@ def _pdf_document(storage_key: str, source: bytes, filename: str) -> ExtractionR
 
     text = "\n\n".join(page for page in pages if page)
     chunks = _chunk_pdf_pages(pages, text, ocr_pages)
-    searchable_key = (
-        library_storage.write_derived_file(storage_key, "searchable.pdf", searchable)
-        if searchable is not None
-        else None
-    )
     return ExtractionResult(
         text=text,
         chunks=chunks,
-        preview_key=None,
-        searchable_pdf_key=searchable_key,
+        derived_files={SEARCHABLE_PDF_FILENAME: searchable} if searchable is not None else {},
         preview_status="ready",
         ocr_status=ocr_status,
         warnings=warnings,
@@ -544,16 +524,15 @@ def _ocr_image_bytes(content: bytes, filename: str) -> tuple[str | None, str | N
         return (text or None), None
 
 
-def _run_ocr(storage_key: str, filename: str) -> bytes | None:
+def _run_ocr(source: bytes, filename: str) -> bytes | None:
     """调用指定 OCR 引擎并捕获可读错误。"""
     try:
         engine = library_ocr.get_engine()
     except library_ocr.OcrError as exc:
         logger.warning("资料 OCR 引擎不可用: %s", exc)
         return None
-    source = library_storage.read_bytes(storage_key)
     with tempfile.TemporaryDirectory(prefix="tracehub-ocr-") as temp_dir:
-        source_path = Path(temp_dir) / f"source{Path(storage_key).suffix}"
+        source_path = Path(temp_dir) / "source.pdf"
         source_path.write_bytes(source)
         output = Path(temp_dir) / f"{Path(filename).stem}-ocr.pdf"
         try:
@@ -569,37 +548,12 @@ def _run_ocr(storage_key: str, filename: str) -> bytes | None:
         return output.read_bytes()
 
 
-def _convert_storage_file(storage_key: str, target_extension: str) -> bytes | None:
-    """转换存储中的旧格式文件。"""
-    source = library_storage.read_bytes(storage_key)
-    return _convert_bytes(source, Path(storage_key).suffix, target_extension)
-
-
 def _convert_bytes(source: bytes, source_extension: str, target_extension: str) -> bytes | None:
     """转换内存中的旧格式文件。"""
     with tempfile.TemporaryDirectory(prefix="tracehub-convert-") as temp_dir:
         source_path = Path(temp_dir) / f"source{source_extension}"
         source_path.write_bytes(source)
         return _convert_path(source_path, target_extension)
-
-
-def _legacy_sheet_workbook_bytes(
-    storage_key: str,
-    source: bytes,
-) -> tuple[bytes | None, str | None]:
-    """把旧版表格转换为新工作簿字节。"""
-    cached_key = library_storage.derived_key_if_exists(storage_key, SHEET_PREVIEW_FILENAME)
-    if cached_key:
-        return library_storage.read_bytes(cached_key), cached_key
-    converted = _convert_bytes(source, ".xls", ".xlsx")
-    if converted is None:
-        return None, None
-    preview_key = library_storage.write_derived_file(
-        storage_key,
-        SHEET_PREVIEW_FILENAME,
-        converted,
-    )
-    return converted, preview_key
 
 
 def _convert_path(source: Path, target_extension: str) -> bytes | None:

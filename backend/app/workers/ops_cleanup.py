@@ -9,7 +9,7 @@ import logging
 
 from app.core.config import settings
 from app.db.session import SessionLocal
-from app.services.ops.unit.deletion import purge_due_units
+from app.services.ops.unit.deletion import cleanup_purge_files, purge_due_units
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +17,10 @@ logger = logging.getLogger(__name__)
 def run() -> int:
     """清理全部到期单位并返回实际清理数量。"""
     with SessionLocal() as db:
-        return purge_due_units(db)
+        purged = purge_due_units(db)
+        removed_files = cleanup_purge_files(db)
+        logger.info("已清理 %s 个运维附件文件", removed_files)
+        return purged
 
 
 def main() -> None:

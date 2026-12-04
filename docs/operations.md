@@ -90,49 +90,17 @@ sudo chown -R 10001:10001 data/uploads
 
 如果设置了 `TRACEHUB_UPLOAD_DIR`，把上面的 `data/uploads` 换成实际目录。
 
-### 从旧版具名卷迁移附件
-
-旧版把附件放在 `tracehub-uploads` 具名卷。切换到宿主机目录前，先停 API 和 Worker，
-把卷内容复制到新目录：
-
-```bash
-docker compose stop api doc-worker
-UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
-mkdir -p "$UPLOAD_DIR"
-docker run --rm \
-  -v tracehub-uploads:/from:ro \
-  -v "$(realpath "$UPLOAD_DIR"):/to" \
-  alpine:3.20 \
-  sh -c 'cp -a /from/. /to/'
-sudo chown -R 10001:10001 "$UPLOAD_DIR"
-```
-
-确认附件数量和预览正常后再删除旧卷；不要在新目录验证前直接删除 `tracehub-uploads`。
-
 ### 初始化数据库和管理员
 
 ```bash
 docker compose up -d postgres
 docker compose --profile backend run --rm --no-deps api alembic upgrade head
+docker compose --profile backend run --rm --no-deps api python -m app.bootstrap_admin
 ```
 
-生成管理员密码哈希：
-
-```bash
-docker compose --profile backend run --rm --no-deps api \
-  python -c "from getpass import getpass; from app.core.security import hash_password; print(hash_password(getpass('新密码: ')))"
-```
-
-写入数据库：
-
-```bash
-HASH='$2b$12$...'
-docker compose exec -T postgres psql -U tracehub -d tracehub \
-  -v hash="$HASH" -c "UPDATE sys_user SET hashed_password = :'hash' WHERE username = 'admin';"
-```
-
-改过 `POSTGRES_USER` / `POSTGRES_DB` 时同步替换 `psql` 参数。默认密码不再被启动检查拦截，
-但内网部署仍应在首次登录后按安全要求改掉。
+生产初始管理员处于停用状态。初始化命令通过终端接收两次输入，设置密码并启用账号。
+密码使用 16 至 72 字节，首尾不得有空白。初始化成功后即可启动 API。之后通过
+「系统管理 → 用户管理」修改管理员密码。
 
 ### 启动服务
 
@@ -210,7 +178,7 @@ Nginx 终止。按实际网络把反向代理直连地址写入 `TRUSTED_PROXY_I
 ### 上线检查
 
 - 生产密钥、数据库口令和两个加密密钥已替换。
-- `admin` 仍为默认密码时已修改（或确认内网环境接受该默认值）。
+- 已通过初始化命令启用生产管理员，管理员可正常登录。
 - `CORS_ORIGINS` 只包含实际前端来源。方案 A 同源访问时通常不需要额外配置。
 - 前端托管就绪：方案 A 用 `docker compose ps` 确认 `web` 为 healthy，方案 B 确认
   Nginx 的 `/` 回退和 `/api/` 转发可用。
@@ -297,70 +265,120 @@ Worker 使用 PostgreSQL 租约和心跳，正常重启后未完成任务会重�
 0 3 * * * cd /opt/tracehub && docker compose exec -T api python -m app.workers.ops_cleanup >> /var/log/tracehub-ops-cleanup.log 2>&1
 ```
 
+清理任务也会重试删除凭证里待清理的附件文件。
+
 任务会清理 `purge_after` 到期的单位并生成删除凭证。执行前确认 `api` 容器运行，
 并接入日志轮转。
+
+### AI 调用正文清理
+
+调用正文默认关闭。启用采集后，`AI_LOG_BODY_RETENTION_DAYS` 控制每日清理的截止时间，
+默认 7 天。清理保留调用时间、状态、模型和用量等审计字段。
+
+```cron
+15 3 * * * cd /opt/tracehub && docker compose exec -T api python -m app.workers.ai_log_cleanup >> /var/log/tracehub-ai-log-cleanup.log 2>&1
+```
 
 ## 备份与恢复
 
 ### 备份
 
 至少每天一次，并复制到另一台机器或对象存储。保留周期按组织要求设置。
-
-```bash
-mkdir -p backups
-STAMP=$(date +%Y%m%d-%H%M%S)
-UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
-
-docker compose exec -T postgres sh -c \
-  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
-  > "backups/tracehub-db-$STAMP.dump"
-
-tar czf "backups/tracehub-uploads-$STAMP.tar.gz" -C "$UPLOAD_DIR" .
-```
-
-检查可读性：
-
-```bash
-docker compose exec -T postgres pg_restore --list \
-  < "backups/tracehub-db-$STAMP.dump" | head
-tar tzf "backups/tracehub-uploads-$STAMP.tar.gz" | head
-```
-
-`.env` 含口令和密钥，不能放在公开目录；用密码管理器或加密 secrets 备份。数据库和
-附件目录用同一个 `STAMP` 组成恢复点。自定义了 `TRACEHUB_UPLOAD_DIR` 时，执行上述
-命令前先在当前 shell 中设置同名变量。
-
-### 恢复
-
-恢复前停止 API 和 Worker：
+选择维护时段，暂停回收站清理 cron 和其他写入任务，并等待已启动的任务退出。停止
+API 和资料 Worker，保持 PostgreSQL 运行，直到数据库与附件都完成备份。
 
 ```bash
 docker compose stop api doc-worker
-UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
-test -n "$UPLOAD_DIR" && [ "$UPLOAD_DIR" != "/" ] || { echo "附件目录无效"; exit 1; }
+(
+  set -eu
+  umask 077
+  mkdir -p backups
+  STAMP=$(date +%Y%m%d-%H%M%S)
+  UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
+  POINT="backups/tracehub-$STAMP"
+  mkdir "$POINT.partial"
 
-docker compose exec -T postgres sh -c \
-  'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' \
-  < "backups/tracehub-db-$STAMP.dump"
+  docker compose exec -T postgres sh -c \
+    'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+    > "$POINT.partial/db.dump"
+  tar czf "$POINT.partial/uploads.tar.gz" -C "$UPLOAD_DIR" .
 
-rm -rf "$UPLOAD_DIR"/*
-tar xzf "backups/tracehub-uploads-$STAMP.tar.gz" -C "$UPLOAD_DIR"
-sudo chown -R 10001:10001 "$UPLOAD_DIR"
-
-# 按部署方案恢复：方案 A 用 --profile web，方案 B 用 --profile backend
-docker compose --profile web up -d
+  docker compose exec -T postgres pg_restore --list < "$POINT.partial/db.dump" > /dev/null
+  tar tzf "$POINT.partial/uploads.tar.gz" > /dev/null
+  (cd "$POINT.partial" && sha256sum db.dump uploads.tar.gz > SHA256SUMS)
+  mv "$POINT.partial" "$POINT"
+)
 ```
 
-恢复后检查：
+确认生成完整的恢复点目录后，按实际部署方案启动 `api` 和 `doc-worker`，再恢复定时任务。
+如果备份失败，排查失败原因后重试。保留 `.partial` 后缀的目录用于排查，恢复时使用已完成的目录。
+自定义附件目录时，在 shell 中设置与 Compose 一致的 `TRACEHUB_UPLOAD_DIR`。
+`.env` 中的口令与密钥用密码管理器或加密存储备份。
+
+### 恢复
+
+先将同一恢复点的数据库和附件恢复到新库、新目录。整个准备阶段现有实例可继续运行。
+`STAMP` 使用选定备份目录的时间戳，示例为 `20261203-220932`。同一恢复点重复演练时，
+`ATTEMPT` 取新的数字，避免复用部分恢复的目标。
 
 ```bash
-curl -fsS http://127.0.0.1:18080/health
-docker compose ps
-docker compose logs --tail=100 api
+STAMP=20261203-220932
+ATTEMPT=1
+POINT="backups/tracehub-$STAMP"
+RESTORE_DB="tracehub_restore_$(date -u +%Y%m%d%H%M%S)_$ATTEMPT"
+UPLOAD_DIR="${TRACEHUB_UPLOAD_DIR:-./data/uploads}"
+RESTORE_UPLOAD_DIR="$(cd -- "$(dirname -- "$UPLOAD_DIR")" && pwd)/$(basename -- "$UPLOAD_DIR").$RESTORE_DB"
+
+(
+  set -eu
+  umask 077
+  (cd "$POINT" && sha256sum -c SHA256SUMS)
+  docker compose exec -T postgres sh -c \
+    'createdb -U "$POSTGRES_USER" --template=template0 "$1"' sh "$RESTORE_DB"
+  docker compose exec -T postgres sh -c \
+    'pg_restore -U "$POSTGRES_USER" -d "$1" --no-owner --single-transaction' sh "$RESTORE_DB" \
+    < "$POINT/db.dump"
+  mkdir -- "$RESTORE_UPLOAD_DIR"
+  tar xzf "$POINT/uploads.tar.gz" -C "$RESTORE_UPLOAD_DIR"
+  sudo chown -R 10001:10001 "$RESTORE_UPLOAD_DIR"
+
+  docker compose exec -T postgres sh -c \
+    'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$RESTORE_DB" <<'SQL'
+SELECT version_num FROM alembic_version;
+SELECT count(*) AS items FROM ledger_items;
+SELECT count(*) AS versions FROM library_versions;
+SELECT count(*) AS attachments FROM ops_attachments;
+SQL
+  printf 'POSTGRES_DB=%s\nTRACEHUB_UPLOAD_DIR=%s\n' "$RESTORE_DB" "$RESTORE_UPLOAD_DIR"
+)
 ```
 
-登录后抽查记录、资料预览、附件下载和 Worker 任务。生产恢复前先在独立环境演练，
-不要直接覆盖唯一可用实例。
+准备命令全部成功后，检查记录数量与备份时间是否符合预期，并抽查恢复库中的附件路径能在新目录打开。
+任一步失败时排查新目标并用新的目标重试。现有配置仍指向原库和原附件目录。
+
+切换时暂停写入定时任务，并等待已启动的任务退出。暂停生产流量，停止 API 和 Worker。
+备份当前 `.env`，从当前配置复制一份待切换配置，在副本中同时设置上一步输出的
+`POSTGRES_DB` 和 `TRACEHUB_UPLOAD_DIR`，然后用该副本替换 `.env`。把这两个变量的值也同步到
+实际部署平台或 cron 的配置来源，避免 shell 变量覆盖 `.env` 中的值。
+
+```bash
+docker compose stop api doc-worker
+cp -p .env ".env.before-$RESTORE_DB"
+cp -p .env ".env.next-$RESTORE_DB"
+# 在 .env.next-$RESTORE_DB 中设置新的 POSTGRES_DB 和 TRACEHUB_UPLOAD_DIR，保留密钥和其余配置。
+mv -- ".env.next-$RESTORE_DB" .env
+unset POSTGRES_DB TRACEHUB_UPLOAD_DIR
+
+# 方案 A 用 --profile web，方案 B 用 --profile backend。
+docker compose --profile web up -d
+curl -fsS http://127.0.0.1:18080/health
+docker compose ps
+docker compose logs --tail=100 api doc-worker
+```
+
+登录抽查台账、资料预览、附件下载和 Worker 任务后，恢复生产流量和定时任务。如果启动或抽查失败，
+保持流量暂停，停止 API 和 Worker，并恢复 `.env.before-$RESTORE_DB` 和部署平台中的两项原配置。
+用原配置启动服务并验证，再恢复流量和定时任务。保留原库和原附件目录直到恢复验收完成。
 
 ## 密钥与安全
 

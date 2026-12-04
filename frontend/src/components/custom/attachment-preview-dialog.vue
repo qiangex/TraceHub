@@ -92,7 +92,7 @@ async function load() {
     }
 
     if (nextKind === 'text' || nextKind === 'csv' || nextKind === 'markdown') {
-      textContent.value = decodePreviewText(await data.arrayBuffer());
+      textContent.value = decodePreviewText(await data.arrayBuffer(), nextKind === 'markdown');
       if (version !== loadVersion || !visible.value) return;
       loading.value = false;
     } else if (nextKind === 'image') {
@@ -116,7 +116,7 @@ async function load() {
 }
 
 /** 文本优先按 UTF-8 解码，出现替换字符时回退到 GB18030。 */
-function decodePreviewText(buffer: ArrayBuffer) {
+function decodePreviewText(buffer: ArrayBuffer, markdown: boolean) {
   let text = new TextDecoder('utf-8').decode(buffer);
   if (text.includes('\uFFFD')) {
     try {
@@ -125,7 +125,7 @@ function decodePreviewText(buffer: ArrayBuffer) {
       // 浏览器不支持 GB18030 时保留 UTF-8 结果。
     }
   }
-  if (text.length <= PREVIEW_TEXT_LIMIT) return text;
+  if (markdown || text.length <= PREVIEW_TEXT_LIMIT) return text;
   return `${text.slice(0, PREVIEW_TEXT_LIMIT)}\n\n……内容过长，仅展示前 ${PREVIEW_TEXT_LIMIT} 个字符，请下载查看完整文件。`;
 }
 

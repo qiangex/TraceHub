@@ -15,6 +15,7 @@ from app.core.permissions import (
     PERM_SYSTEM_ROLE_MEMBER,
     PERM_SYSTEM_USER_EDIT,
     PROTECTED_ADMIN_ROLE_KEY,
+    PROTECTED_ADMIN_USERNAME,
     ensure_can_assign_role,
     has_any_menu_access,
     has_permission,
@@ -24,6 +25,32 @@ from app.core.security import hash_password, verify_password
 from app.db.base import utcnow
 from app.models import Dept, Role, User
 from app.schemas.system.user import UserCreate, UserUpdate
+
+DEV_ADMIN_PASSWORD = "tracehub!123"
+
+
+def require_initialized_admin(db: Session) -> None:
+    """生产 API 只在管理员完成初始化后启动。"""
+    admin = get_by_username(db, PROTECTED_ADMIN_USERNAME)
+    if admin is None or not admin.is_active or verify_password(DEV_ADMIN_PASSWORD, admin.hashed_password):
+        raise RuntimeError("请先执行 python -m app.bootstrap_admin 初始化生产管理员")
+
+
+def bootstrap_admin(db: Session, password: str) -> None:
+    """为尚未初始化的管理员设置密码并启用账号。"""
+    if not 16 <= len(password.encode()) <= 72 or password.strip() != password:
+        raise ValueError("管理员密码须为 16 至 72 字节，首尾不能有空白")
+    admin = db.execute(
+        select(User).where(User.username == PROTECTED_ADMIN_USERNAME).with_for_update(of=User)
+    ).scalar_one_or_none()
+    if admin is None:
+        raise ValueError("请先初始化数据库")
+    if admin.is_active:
+        raise ValueError("管理员已初始化，请在系统管理中修改密码")
+    admin.hashed_password = hash_password(password)
+    admin.is_active = True
+    admin.token_version += 1
+    db.commit()
 
 
 def list_users(

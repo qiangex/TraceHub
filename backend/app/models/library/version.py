@@ -25,6 +25,7 @@ class LibraryVersion(Base, TimestampMixin):
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     preview_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     searchable_pdf_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    sheet_preview_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     content_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
     extension: Mapped[str] = mapped_column(String(24), nullable=False)
     size: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)

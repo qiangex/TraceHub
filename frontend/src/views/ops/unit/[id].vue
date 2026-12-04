@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useBoolean, useLoading } from '@sa/hooks';
 import {
@@ -63,10 +63,6 @@ const { bool: reviewVisible, setTrue: openReviewDialog } = useBoolean();
 const { bool: copyVisible, setTrue: openCopyDialog } = useBoolean();
 
 const unit = ref<Api.Ops.UnitDetail | null>(null);
-const servers = ref<Api.Ops.Server[]>([]);
-const deployments = ref<Api.Ops.Deployment[]>([]);
-const databases = ref<Api.Ops.Database[]>([]);
-const attachments = ref<Api.Ops.Attachment[]>([]);
 const loadError = ref<'not-found' | 'error' | null>(null);
 const activeTab = useQueryEnum('tab', DETAIL_TABS, 'overview');
 const lockMode = ref<'lock' | 'unlock'>('lock');
@@ -85,10 +81,26 @@ const unitStatusColor = computed(() =>
   unit.value ? colorOf(OPS_UNIT_STATUSES, unit.value.status) : 'var(--th-muted)'
 );
 
-const activeServerCount = computed(() => servers.value.filter(item => !item.deleted_at).length);
-const activeDeploymentCount = computed(() => deployments.value.filter(item => !item.deleted_at).length);
-const activeDatabaseCount = computed(() => databases.value.filter(item => !item.deleted_at).length);
-const activeAttachmentCount = computed(() => attachments.value.filter(item => !item.deleted_at).length);
+const serverSection = createSection(fetchOpsServers);
+const deploymentSection = createSection(fetchOpsDeployments);
+const databaseSection = createSection(fetchOpsDatabases);
+const attachmentSection = createSection(fetchOpsAttachments);
+const sections = [serverSection, deploymentSection, databaseSection, attachmentSection];
+const { rows: servers, state: serverState } = serverSection;
+const { rows: deployments } = deploymentSection;
+const { rows: databases } = databaseSection;
+const { rows: attachments, state: attachmentState } = attachmentSection;
+const relatedSections = [serverSection, deploymentSection, databaseSection];
+const relatedError = computed(() => relatedSections.some(section => section.state.value === 'error'));
+const relatedReady = computed(() => relatedSections.every(section => section.state.value === 'ready'));
+const canCopy = computed(() => relatedReady.value && attachmentState.value === 'ready');
+
+const activeServerCount = computed(() => unit.value?.server_count ?? 0);
+const activeDeploymentCount = computed(() => unit.value?.deployment_count ?? 0);
+const activeDatabaseCount = computed(() => unit.value?.database_count ?? 0);
+const activeAttachmentCount = computed(() =>
+  attachmentState.value === 'ready' ? attachments.value.filter(item => !item.deleted_at).length : '—'
+);
 
 const canApproveDelete = computed(
   () => hasMenuAccess(OPS_MENU_KEYS) && hasAuth(PERM_OPS_UNIT_DELETE_APPROVE)
@@ -126,19 +138,55 @@ const forceUnlock = computed(
 );
 const deleteActionLabel = computed(() => (unit.value?.is_locked ? '申请删除' : '删除'));
 
+function createSection<T>(fetchRows: (id: number, deleted: boolean) => Promise<{ data: T[] | null; error: unknown }>) {
+  const rows = shallowRef<T[]>([]);
+  const state = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  let sequence = 0;
+
+  async function loadRows(id = unitId.value) {
+    if (state.value === 'loading') return;
+    const request = ++sequence;
+    state.value = 'loading';
+    const result = await fetchRows(id, true);
+    if (request !== sequence || id !== unitId.value) return;
+    if (result.error) {
+      state.value = 'error';
+      return;
+    }
+    rows.value = result.data ?? [];
+    state.value = 'ready';
+  }
+
+  function reset() {
+    sequence += 1;
+    state.value = 'idle';
+    rows.value = [];
+  }
+
+  return { rows, state, load: loadRows, reset };
+}
+
+function retryRelated() {
+  for (const section of relatedSections) {
+    if (section.state.value === 'error') void section.load();
+  }
+}
+
 async function load() {
   const sequence = ++requestSequence;
+  const id = unitId.value;
   loadError.value = null;
 
-  if (!Number.isInteger(unitId.value) || unitId.value <= 0) {
+  if (!Number.isInteger(id) || id <= 0) {
     unit.value = null;
     loadError.value = 'not-found';
+    endLoading();
     return;
   }
 
   startLoading();
   try {
-    const detail = await fetchOpsUnitDetail(unitId.value, true);
+    const detail = await fetchOpsUnitDetail(id, true);
     if (sequence !== requestSequence) return;
 
     if (detail.error || !detail.data) {
@@ -147,30 +195,8 @@ async function load() {
       return;
     }
 
-    const [serverResult, deploymentResult, databaseResult, attachmentResult] = await Promise.all([
-      fetchOpsServers(unitId.value, true),
-      fetchOpsDeployments(unitId.value, true),
-      fetchOpsDatabases(unitId.value, true),
-      fetchOpsAttachments(unitId.value, true)
-    ]);
-    if (sequence !== requestSequence) return;
-
-    if (
-      serverResult.error ||
-      deploymentResult.error ||
-      databaseResult.error ||
-      attachmentResult.error
-    ) {
-      unit.value = null;
-      loadError.value = 'error';
-      return;
-    }
-
     unit.value = detail.data;
-    servers.value = serverResult.data ?? [];
-    deployments.value = deploymentResult.data ?? [];
-    databases.value = databaseResult.data ?? [];
-    attachments.value = attachmentResult.data ?? [];
+    for (const section of sections) void section.load(id);
 
     if (!canViewChanges.value && activeTab.value === 'changes') {
       activeTab.value = 'overview';
@@ -286,7 +312,8 @@ watch(unitId, () => {
   unit.value = null;
   loadError.value = null;
   activeTab.value = 'overview';
-  if (unitId.value) void load();
+  for (const section of sections) section.reset();
+  void load();
 });
 
 onMounted(() => {
@@ -349,7 +376,7 @@ onMounted(() => {
               <template #icon><SvgIcon icon="mdi:chevron-left" /></template>
               返回
             </NButton>
-            <NButton size="small" quaternary @click="openCopyDialog">
+            <NButton size="small" quaternary :disabled="!canCopy" @click="openCopyDialog">
               <template #icon><SvgIcon icon="mdi:content-copy" /></template>
               复制信息
             </NButton>
@@ -439,7 +466,13 @@ onMounted(() => {
                 <em>{{ activeServerCount }}</em>
               </span>
             </template>
+            <NAlert v-if="serverState === 'error'" type="error" :bordered="false">
+              服务器加载失败。
+              <NButton size="tiny" text type="primary" @click="serverSection.load()">重试</NButton>
+            </NAlert>
+            <NSpin v-else-if="serverState !== 'ready'" description="正在加载服务器" />
             <OpsUnitServerPanel
+              v-else
               :unit-id="unit.id"
               :servers="servers"
               :unit-locked="unit.is_locked"
@@ -456,7 +489,13 @@ onMounted(() => {
                 <em>{{ activeDeploymentCount }}</em>
               </span>
             </template>
+            <NAlert v-if="relatedError" type="error" :bordered="false">
+              关联档案加载失败。
+              <NButton size="tiny" text type="primary" @click="retryRelated()">重试</NButton>
+            </NAlert>
+            <NSpin v-else-if="!relatedReady" description="正在加载程序部署" />
             <OpsUnitDeploymentPanel
+              v-else
               :deployments="deployments"
               :servers="servers"
               :databases="databases"
@@ -474,7 +513,13 @@ onMounted(() => {
                 <em>{{ activeDatabaseCount }}</em>
               </span>
             </template>
+            <NAlert v-if="relatedError" type="error" :bordered="false">
+              关联档案加载失败。
+              <NButton size="tiny" text type="primary" @click="retryRelated()">重试</NButton>
+            </NAlert>
+            <NSpin v-else-if="!relatedReady" description="正在加载数据库" />
             <OpsUnitDatabasePanel
+              v-else
               :unit-id="unit.id"
               :databases="databases"
               :servers="servers"
@@ -493,7 +538,13 @@ onMounted(() => {
                 <em>{{ activeAttachmentCount }}</em>
               </span>
             </template>
+            <NAlert v-if="attachmentState === 'error'" type="error" :bordered="false">
+              附件加载失败。
+              <NButton size="tiny" text type="primary" @click="attachmentSection.load()">重试</NButton>
+            </NAlert>
+            <NSpin v-else-if="attachmentState !== 'ready'" description="正在加载附件" />
             <OpsUnitAttachmentPanel
+              v-else
               :unit-id="unit.id"
               :attachments="attachments"
               :unit-locked="unit.is_locked"

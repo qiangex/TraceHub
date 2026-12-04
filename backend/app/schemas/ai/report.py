@@ -15,6 +15,7 @@ class AiReportStats(BaseModel):
     days: int
     created: int
     completed: int
+    canceled: int
     open: int
     overdue: int
     worklog_days: float = 0

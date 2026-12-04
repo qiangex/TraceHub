@@ -42,7 +42,7 @@ def parse_import(
         filename = f"{Path(filename).stem}.md"
         extension = ".md"
     elif extension == ".xls":
-        converted = library_extract.sheet_source_bytes(version.storage_key, extension)
+        converted = library_extract.sheet_source_bytes(version)
         if converted is None:
             text = "\n\n".join(chunk.content for chunk in version.chunks).strip()
             if not text:

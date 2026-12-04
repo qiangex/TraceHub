@@ -8,6 +8,9 @@ interface ColumnActions {
   rowNumberOf: (rowIndex: number) => number;
   sortOrderOf: (field: ImportTaskSortField) => 'ascend' | 'descend' | false;
   onOpen: (task: Api.LibraryImportTask.Task) => void;
+  onRetry: (task: Api.LibraryImportTask.Task) => void;
+  canRetry: (task: Api.LibraryImportTask.Task) => boolean;
+  retrying: () => boolean;
 }
 
 export type ImportTaskSortField = 'document_title' | 'created_at';
@@ -168,7 +171,7 @@ export function createImportTaskColumns(
     {
       title: '操作',
       key: 'actions',
-      width: 110,
+      width: 148,
       align: 'center',
       titleAlign: 'center',
       fixed: 'right',
@@ -186,7 +189,16 @@ export function createImportTaskColumns(
                     : 'mdi:progress-clock',
             type: row.status === 'failed' ? 'error' : row.status === 'awaiting_confirmation' ? 'warning' : 'primary',
             onClick: () => actions.onOpen(row)
-          })
+          }),
+          actions.canRetry(row)
+            ? renderTableAction({
+                label: '重试',
+                icon: 'mdi:refresh',
+                type: 'primary',
+                disabled: actions.retrying(),
+                onClick: () => actions.onRetry(row)
+              })
+            : null
         ])
     }
   ];

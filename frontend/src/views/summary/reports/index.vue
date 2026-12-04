@@ -37,7 +37,13 @@ const SECTION_META: Record<
     hint: '本周期完成',
     icon: 'mdi:check-circle-outline',
     tone: 'completed',
-    query: (from, to) => ({ completed_after: from, completed_before: to })
+    query: (from, to) => ({ completed_after: from, completed_before: to, status: 'done' })
+  },
+  已取消: {
+    hint: '本周期标记为不做',
+    icon: 'mdi:close-circle-outline',
+    tone: 'created',
+    query: (from, to) => ({ completed_after: from, completed_before: to, status: 'wont_do' })
   },
   超期中: {
     hint: '当前仍然超期',
@@ -92,8 +98,14 @@ const stats = computed(() => [
   {
     key: 'completed',
     label: '完成记录',
-    note: report.value ? '本周期关闭' : '生成后统计',
+    note: report.value ? '本周期完成' : '生成后统计',
     value: report.value?.stats.completed ?? null
+  },
+  {
+    key: 'canceled',
+    label: '取消记录',
+    note: report.value ? '本周期标记为不做' : '生成后统计',
+    value: report.value?.stats.canceled ?? null
   },
   {
     key: 'open',
@@ -123,7 +135,10 @@ const sectionViews = computed(() =>
       hint: config?.hint ?? '',
       icon: config?.icon ?? 'mdi:circle-outline',
       tone: config?.tone ?? 'created',
-      query: config?.query?.(startDate.value, endDate.value) ?? {},
+      query: {
+        ...config?.query?.(startDate.value, endDate.value),
+        project_id: projectId.value == null ? undefined : String(projectId.value)
+      },
       linkable: Boolean(config?.query)
     };
   })

@@ -290,11 +290,11 @@ const local: App.I18n.Schema = {
     required: '不能为空',
     userName: {
       required: '请输入用户名',
-      invalid: '用户名格式不正确'
+      invalid: '用户名最多 64 个字符'
     },
     pwd: {
       required: '请输入密码',
-      invalid: '密码格式不正确，6-128位字符，不能包含空格'
+      invalid: '密码最多 128 个字符'
     }
   },
   dropdown: {

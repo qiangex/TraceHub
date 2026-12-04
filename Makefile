@@ -64,7 +64,7 @@ db-reset: db-start  ## 启动 PostgreSQL，清空本地 schema 后重新迁移�
 	cd $(BACKEND) && uv run alembic upgrade head
 
 ##@ 检查与测试
-test: db-start  ## 确保 PostgreSQL 已启动，用 tracehub_test 跑后端 pytest
+test: db-start  ## 确保 PostgreSQL 已启动，在独立临时库跑后端 pytest
 	cd $(BACKEND) && uv run pytest
 
 ##@ 工具

@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-AiCallType = Literal["business", "test", "model_refresh"]
+AiCallType = Literal["business", "model_refresh"]
 
 
 class AiCallLogOut(BaseModel):

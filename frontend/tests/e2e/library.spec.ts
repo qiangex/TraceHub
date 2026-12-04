@@ -236,3 +236,41 @@ test('刷新后保留导入任务状态视图', async ({ appPage }) => {
   await expect(statusSelect).toContainText('失败');
   await expect(appPage.getByText('没有失败任务', { exact: true })).toBeVisible();
 });
+
+test('失败任务从表格确认后只提交一次重试', async ({ appPage, apiMock }) => {
+  apiMock.libraryImportTasks.set(70, {
+    id: 70,
+    batch_id: 'batch-retry-e2e',
+    status: 'failed',
+    display_status: '失败',
+    document_id: 11,
+    version_id: 21,
+    document_title: '重试回归资料',
+    version_no: 1,
+    filename: '重试回归资料.md',
+    file_type: 'markdown',
+    dept_id: 1,
+    mode: 'rule',
+    create_worklogs: false,
+    entry_count: 0,
+    warning_count: 0,
+    created_count: 0,
+    worklog_count: 0,
+    attachment_count: 0,
+    warnings: [],
+    error: '临时解析故障',
+    created_at: '2026-12-03T10:00:00Z',
+    updated_at: '2026-12-03T10:00:00Z',
+    items: []
+  });
+  await appPage.goto('/library/imports?view=failed');
+  const row = appPage.getByRole('row').filter({ hasText: '重试回归资料' });
+  await row.getByRole('button', { name: '重试', exact: true }).click();
+  const dialog = appPage.getByRole('dialog').filter({ hasText: '重新读取来源版本' });
+  await expect(dialog).toBeVisible();
+  expect(apiMock.libraryImportRetries).toEqual([]);
+  await dialog.getByRole('button', { name: '重新解析', exact: true }).click();
+  await expect(appPage.getByText('已重新加入解析队列', { exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(apiMock.libraryImportRetries).toEqual([70]);
+});

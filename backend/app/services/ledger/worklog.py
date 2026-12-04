@@ -289,7 +289,7 @@ def update_worklog(
         if not content:
             content = data.get("title") or worklog.title
         data["content"] = content
-    if "project_id" in data:
+    if "project_id" in data and data["project_id"] != worklog.project_id:
         if worklog.item_id is not None:
             item = db.get(Item, worklog.item_id)
             if item is not None and data["project_id"] != item.project_id:

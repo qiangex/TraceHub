@@ -14,7 +14,7 @@ const props = defineProps<{
   serverCount: number;
   deploymentCount: number;
   databaseCount: number;
-  attachmentCount: number;
+  attachmentCount: number | '—';
 }>();
 
 const statusColor = computed(() => colorOf(OPS_UNIT_STATUSES, props.unit.status));

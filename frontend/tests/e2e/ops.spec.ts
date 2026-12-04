@@ -240,6 +240,45 @@ test('运维单位详情可以预览并复制全部档案信息', async ({ appPa
   expect(clipboard).not.toContain('••••••••');
 });
 
+test('附件加载失败时保留单位和服务器，并可单独重试', {
+  annotation: { type: 'allow-console', description: '502' }
+}, async ({ appPage }) => {
+  let detailRequests = 0;
+  let attachmentRequests = 0;
+  await appPage.route('**/proxy-default/ops/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/proxy-default/, '');
+
+    switch (path) {
+      case '/ops/units/1':
+        detailRequests += 1;
+        await respond(route, unit);
+        break;
+      case '/ops/units/1/servers':
+        await respond(route, servers);
+        break;
+      case '/ops/units/1/attachments':
+        attachmentRequests += 1;
+        if (attachmentRequests === 1) await respond(route, { detail: '附件暂不可用' }, 502);
+        else await respond(route, attachments);
+        break;
+      default:
+        await respond(route, []);
+    }
+  });
+
+  await appPage.goto('/ops/units/1');
+  await expect(appPage.getByRole('heading', { name: unit.name })).toBeVisible();
+  const tabs = appPage.locator('.ops-unit-tabs .ops-tab-label');
+  await tabs.filter({ hasText: '服务器' }).click();
+  await expect(appPage.getByText('生产应用服务器')).toBeVisible();
+  await tabs.filter({ hasText: '附件' }).click();
+  await expect(appPage.getByText('附件加载失败。')).toBeVisible();
+  await appPage.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(appPage.getByText('架构图.pdf')).toBeVisible();
+  expect(detailRequests).toBe(1);
+  expect(attachmentRequests).toBe(2);
+});
+
 test('运维单位可以一次选择并上传多个附件', async ({ appPage }) => {
   let uploadRequests = 0;
   await appPage.route('**/proxy-default/ops/**', async route => {

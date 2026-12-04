@@ -24,8 +24,8 @@ make setup
 `LIBRARY_INLINE_PROCESSING=true`。
 
 `make setup` 会启动 PostgreSQL、安装前后端依赖并执行 Alembic 迁移。初始化迁移
-会写入基线数据和默认账号 `admin` / `tracehub!123`。开发和生产的默认密码相同，
-上线前请按 [operations.md](operations.md#上线检查) 修改。
+会写入基线数据和开发账号 `admin` / `tracehub!123`。生产管理员按
+[运维文档](operations.md#初始化数据库和管理员) 单独初始化。
 
 ## 日常启动
 
@@ -114,7 +114,7 @@ make db-stop
 | 收工停止数据库，保留数据 | `make db-stop` | 只停止 PostgreSQL 容器，不删除具名卷 |
 | 拉取新迁移后升级本地库 | `make migrate` | 确保 PostgreSQL 已启动，执行 Alembic 到最新 |
 | 本地库结构异常，清空重建 | `make db-reset` | 启动 PostgreSQL，清空本地 schema 后重新迁移；不动上传文件 |
-| 提交前跑后端测试 | `make test` | 确保 PostgreSQL 已启动，用独立测试库 `tracehub_test` 跑 pytest（不存在会自动创建） |
+| 提交前跑后端测试 | `make test` | 确保 PostgreSQL 已启动，为本次 pytest 创建独立临时测试库，结束时删除 |
 | 提交前跑结构检查和后端 lint | `make lint` | 只跑结构检查和 ruff，不启动数据库 |
 | 只检查目录、命名、路由和样式位置 | `make check-structure` | 只做结构检查，不启动数据库 |
 
@@ -149,8 +149,10 @@ uv run alembic downgrade -1
 - 当前 `0001_initial_schema.py` 是初始化迁移，包含完整表结构和默认数据。
 - 如果修改了已经执行过的 `0001`，在仓库根目录执行 `make db-reset` 重建开发库。
 - 迁移只按 PostgreSQL 方言生成和验证。
-- 测试库会用 SQLAlchemy 元数据重建 schema，不执行 Alembic；pytest 通过不代表迁移
-  已验证，改表结构后仍需在真实 PostgreSQL 上执行迁移检查。
+- pytest 用 SQLAlchemy 元数据在临时库建表。改表结构后仍需在真实 PostgreSQL 上执行迁移检查。
+- `TEST_DATABASE_URL` 可覆盖测试连接，URL 中的库名用作前缀，须以 `_test` 结尾。
+  默认沿用应用连接并附加 `_test`。每次运行都在该前缀后追加随机后缀，连接账号须能创建数据库
+  和安装 `vector`、`pg_trgm` 扩展。
 
 ## 后台任务
 
@@ -204,6 +206,11 @@ uv run python -m app.workers.ops_cleanup
 ```
 
 本地手动执行用于验证清理链路；生产环境应交给 cron 或部署平台定时执行。
+
+### AI 调用正文清理
+
+默认保留 7 天，可通过 `AI_LOG_BODY_RETENTION_DAYS` 调整。使用开发测试库验证清理时执行
+`cd backend && uv run python -m app.workers.ai_log_cleanup`。清理仅移除到期的请求和响应正文，审计条目与统计数据保留。
 
 ## 验证门禁
 

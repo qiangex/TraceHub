@@ -5,14 +5,19 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from app.core import library_policy
 from app.core.config import settings
+from app.core.data_scope import resolve_data_scope
 from app.db.base import utcnow
-from app.models import Item, LibraryDocument, LibraryImportItem, LibraryImportTask, LibraryJob
+from app.models import Item, LibraryDocument, LibraryImportItem, LibraryImportTask, LibraryJob, User, Worklog
+from app.schemas.library import LibraryImportTaskCommitRequest
 from app.services.library import document_import as document_import_service
 from app.services.library import embeddings as library_embeddings
+from app.services.library import import_task as import_task_service
 from app.services.library import jobs as library_jobs
 
 IMPORTS_API = "/api/v1/library/import-tasks"
@@ -563,3 +568,95 @@ def test_invalid_version_does_not_block_tasks(
     )
     assert listed.status_code == 200, listed.text
     assert listed.json()["total"] == 1
+
+
+@pytest.mark.parametrize("lease_lost", [False, True])
+def test_worker_retries_and_only_current_lease_publishes(client, auth_headers, db_session, monkeypatch, lease_lost):
+    """重试重新执行解析，同一个 Worker 也无法使用上一次领取凭证提交。"""
+    _, version_id = _upload_document(client, auth_headers, "# 复测\n\n- [ ] 解析任务（1天）\n", "worker.md")
+    monkeypatch.setattr(settings, "library_inline_processing", False)
+    task_id = _create_tasks(client, auth_headers, [version_id])["tasks"][0]["id"]
+    first = library_jobs.claim_job(db_session, "worker")
+    assert first is not None
+    job_id = first.id
+    original = document_import_service.parse_import
+    calls = 0
+
+    def parse(db, document, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            if not lease_lost:
+                raise RuntimeError("模拟临时失败")
+            with Session(db.get_bind()) as other:
+                other_job = other.get(LibraryJob, job_id)
+                other_job.lease_until = utcnow() - timedelta(seconds=1)
+                other.commit()
+                claimed = library_jobs.claim_job(other, "worker")
+                assert claimed is not None and claimed.attempts == 2
+        return original(db, document, **kwargs)
+
+    monkeypatch.setattr(document_import_service, "parse_import", parse)
+    library_jobs.run_job(db_session, first)
+    db_session.expire_all()
+    job, task = db_session.get(LibraryJob, job_id), db_session.get(LibraryImportTask, task_id)
+    assert task.status == "queued"
+    assert task.draft is None
+    if lease_lost:
+        assert job.status == "running" and job.attempts == 2
+    else:
+        assert job.status == "queued" and job.attempts == 1
+        job.available_at = utcnow() - timedelta(seconds=1)
+        db_session.commit()
+        job = library_jobs.claim_job(db_session, "worker")
+        assert job is not None and job.attempts == 2
+    library_jobs.run_job(db_session, job)
+    db_session.expire_all()
+    assert calls == 2
+    assert db_session.get(LibraryJob, job_id).status == "done"
+    assert db_session.get(LibraryImportTask, task_id).status == "awaiting_confirmation"
+
+
+def test_stale_commit_cannot_write_after_retry(client, auth_headers, project, admin_user, db_session, monkeypatch):
+    """原请求停在入库状态提交和写入之间，重试成功后原请求无法继续。"""
+    _, version_id = _upload_document(
+        client, auth_headers, "# 需求\n\n- [ ] 超时重试（1天）\n", "超时提交.md", project_id=project.id
+    )
+    task_id = _create_tasks(client, auth_headers, [version_id], project_id=project.id)["tasks"][0]["id"]
+    payload = LibraryImportTaskCommitRequest.model_validate(
+        {
+            "entries": [{"title": "只允许入库一次", "type": "requirement", "status": "done", "work_days": 1}],
+            "create_worklogs": True,
+        }
+    )
+    original_lock = import_task_service._lock_commit_attempt
+    actor_id = admin_user.id
+
+    def recover_before_old_attempt_locks(db, target_id, attempt):
+        monkeypatch.setattr(import_task_service, "_lock_commit_attempt", original_lock)
+        with Session(db_session.get_bind(), expire_on_commit=False) as other:
+            row = other.get(LibraryImportTask, task_id)
+            row.updated_at = utcnow() - timedelta(seconds=library_policy.IMPORT_TASK_STALE_SECONDS + 1)
+            other.commit()
+            assert import_task_service.recover_stale_tasks(other) == 1
+            actor = other.get(User, actor_id)
+            scope = resolve_data_scope(other, actor)
+            job = import_task_service.retry_import_task(other, task_id, actor, scope)
+            claimed = library_jobs.claim_inline_job(other, job.id)
+            assert claimed is not None
+            library_jobs.run_job(other, claimed)
+            result = import_task_service.commit_import_task(other, task_id, payload, actor, scope)
+            assert result["created"] == result["worklogs"] == 1
+        return original_lock(db, target_id, attempt)
+
+    monkeypatch.setattr(import_task_service, "_lock_commit_attempt", recover_before_old_attempt_locks)
+    with pytest.raises(HTTPException) as error:
+        scope = resolve_data_scope(db_session, admin_user)
+        import_task_service.commit_import_task(db_session, task_id, payload, admin_user, scope)
+    assert error.value.status_code == 409
+    with Session(db_session.get_bind()) as check:
+        task = check.get(LibraryImportTask, task_id)
+        assert task.status == "completed"
+        assert task.created_count == task.worklog_count == 1
+        assert len(task.generated_items) == 1
+        assert len(check.scalars(select(Worklog)).all()) == 1

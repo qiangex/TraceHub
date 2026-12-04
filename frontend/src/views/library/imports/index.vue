@@ -8,7 +8,8 @@ import { useBoolean } from '@sa/hooks';
 import {
   fetchLibraryImportOptions,
   fetchLibraryImportTaskStats,
-  fetchLibraryImportTasks
+  fetchLibraryImportTasks,
+  retryLibraryImportTask
 } from '@/service/api';
 import { useMetaStore } from '@/store/modules/meta';
 import { pageResultTransform, useNaivePaginatedTable } from '@/hooks/common/table';
@@ -43,6 +44,7 @@ const statsLoaded = ref(false);
 const listError = ref(false);
 const taskDrawerVisible = ref(false);
 const activeTaskId = ref<number | null>(null);
+const retryingTaskId = ref<number | null>(null);
 const autoReloadEnabled = ref(false);
 const checkedIds = ref<number[]>([]);
 const sortState = ref<{ field: ImportTaskSortField; order: 'ascend' | 'descend' } | null>(null);
@@ -130,7 +132,10 @@ const { columns, data, loading, pagination, getData, getDataByPage } = useNaiveP
     createImportTaskColumns({
       rowNumberOf,
       sortOrderOf,
-      onOpen: openTask
+      onOpen: openTask,
+      onRetry: task => requestRetry(task.id),
+      canRetry: task => canRetryImport.value && task.status === 'failed' && task.version_id != null && task.document_id != null,
+      retrying: () => retryingTaskId.value !== null
     }),
   paginationProps: { pageSizes: [10, 20, 50, 100] }
 });
@@ -323,6 +328,30 @@ async function loadStats() {
 
 async function refresh() {
   await Promise.all([getData(), loadStats()]);
+}
+
+function requestRetry(taskId: number, onAccepted?: () => Promise<void>) {
+  if (!canRetryImport.value || retryingTaskId.value !== null) return;
+
+  window.$dialog?.warning({
+    title: '重新解析',
+    content: '将重新读取来源版本并生成一份新草稿。',
+    positiveText: '重新解析',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      if (retryingTaskId.value !== null) return false;
+      retryingTaskId.value = taskId;
+      try {
+        const { error } = await retryLibraryImportTask(taskId);
+        if (error) return false;
+        window.$message?.success('已重新加入解析队列');
+        await Promise.all([refresh(), onAccepted?.()]);
+        return true;
+      } finally {
+        retryingTaskId.value = null;
+      }
+    }
+  });
 }
 
 async function handleCreated(result: Api.LibraryImportTask.BatchCreateResult) {
@@ -538,6 +567,8 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
       v-model:visible="taskDrawerVisible"
       :task-id="activeTaskId"
       :can-retry="canRetryImport"
+      :retrying="retryingTaskId === activeTaskId && retryingTaskId !== null"
+      :request-retry="requestRetry"
       :can-commit="canCommitImport"
       @changed="refresh"
     />

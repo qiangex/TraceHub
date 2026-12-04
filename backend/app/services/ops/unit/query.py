@@ -134,7 +134,7 @@ def get_unit(
     if for_update:
         # 行锁查询不能带 LEFT JOIN 的 eager load，否则 PostgreSQL 拒绝 FOR UPDATE；
         # 调用方只会在事务里改状态，关联对象按需懒加载即可。
-        stmt = stmt.with_for_update(of=OpsUnit)
+        stmt = stmt.with_for_update(of=OpsUnit).execution_options(populate_existing=True)
     else:
         stmt = stmt.options(*_unit_load_options())
     unit = db.execute(stmt).unique().scalar_one_or_none()

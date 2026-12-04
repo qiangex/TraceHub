@@ -106,8 +106,11 @@ def create_deployment(
 ) -> OpsDeployment:
     """新增程序部署。"""
     server = get_server(db, server_id, data_scope)
-    unit = server.unit
+    unit = get_unit(db, server.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
+    db.refresh(server)
+    if server.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="服务器不存在")
     deployer_name = _deployer_name(db, payload.deployer_id, data_scope)
     databases = _resolve_databases(db, unit.id, payload.database_ids)
     deployment = OpsDeployment(
@@ -144,7 +147,7 @@ def update_deployment(
     data_scope: DataScope | None,
 ) -> OpsDeployment:
     """更新程序部署。"""
-    unit = get_unit(db, deployment.unit_id, data_scope)
+    unit = get_unit(db, deployment.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     data = payload.model_dump(exclude_unset=True, exclude={"database_ids"})
     changes = []
@@ -192,7 +195,7 @@ def delete_deployment(
     data_scope: DataScope | None,
 ) -> None:
     """软删除程序部署。"""
-    unit = get_unit(db, deployment.unit_id, data_scope)
+    unit = get_unit(db, deployment.unit_id, data_scope, for_update=True)
     ensure_child_deletable(db, unit, actor)
     deployment.deleted_at = utcnow()
     deployment.deleted_by_id = actor.id
@@ -216,7 +219,7 @@ def restore_deployment(
     data_scope: DataScope | None,
 ) -> OpsDeployment:
     """恢复程序部署。"""
-    unit = get_unit(db, deployment.unit_id, data_scope)
+    unit = get_unit(db, deployment.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     if deployment.deleted_at is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="程序部署不在回收站")

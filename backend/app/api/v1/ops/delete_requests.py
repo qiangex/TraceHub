@@ -39,7 +39,7 @@ def create_delete_request(
 ):
     """创建人提交锁定单位删除申请。"""
     data_scope = resolve_data_scope(db, actor)
-    unit = unit_service.get_unit(db, unit_id, data_scope)
+    unit = unit_service.get_unit(db, unit_id, data_scope, for_update=True)
     return OpsDeleteRequestOut.model_validate(
         unit_service.create_delete_request(db, unit, payload, actor)
     )

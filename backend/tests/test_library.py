@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core import library_policy
@@ -1326,13 +1326,12 @@ def test_pdf_ocr_marks_only_low_text_pages(db_session, monkeypatch):
     monkeypatch.setattr(library_extract, "_extract_pdf_pages", lambda _source: next(pages))
     monkeypatch.setattr(library_extract, "_run_ocr", lambda *_args: b"ocr-pdf")
     original_key = document_original_key(1, 1, ".pdf")
-    searchable_key = library_storage.derived_key(original_key, "searchable.pdf")
-    monkeypatch.setattr(library_storage, "write_derived_file", lambda *_args: searchable_key)
 
-    result = library_extract._pdf_document(original_key, b"pdf", "mixed.pdf")
+    result = library_extract.extract(b"pdf", ".pdf", "mixed.pdf")
 
     assert result.ocr_status == "done"
-    assert result.searchable_pdf_key == searchable_key
+    assert result.derived_files == {"searchable.pdf": b"ocr-pdf"}
+    assert library_storage.derived_key_if_exists(original_key, "searchable.pdf") is None
     assert any("密级校验" in chunk["content"] and chunk["ocr_used"] for chunk in result.chunks)
     assert all(not chunk["ocr_used"] for chunk in result.chunks if "正常提取" in chunk["content"])
 
@@ -1364,14 +1363,14 @@ def test_docx_embedded_image_ocr_is_indexed(monkeypatch):
     paragraph.add_run().add_picture(io.BytesIO(png))
     buffer = io.BytesIO()
     document.save(buffer)
-    monkeypatch.setattr(library_extract, "_convert_storage_file", lambda *_args: None)
+    monkeypatch.setattr(library_extract, "_convert_bytes", lambda *_args: None)
     monkeypatch.setattr(
         library_extract,
         "_ocr_image_bytes",
         lambda _content, _filename: ("截图识别：密级校验失败时保留原文", None),
     )
 
-    result = library_extract._docx_document("1/v1/original.docx", buffer.getvalue())
+    result = library_extract.extract(buffer.getvalue(), ".docx", "fixture.docx")
 
     assert result.ocr_status == "done"
     assert "密级校验失败时保留原文" in result.text
@@ -1399,18 +1398,19 @@ def test_worker_heartbeat_renews_lease_only_for_owner(db_session, monkeypatch):
         status="running",
         attempts=1,
         locked_by="worker-a",
-        lease_until=None,
+        lease_until=utcnow() + timedelta(seconds=60),
     )
     db_session.add(job)
     db_session.commit()
     db_session.refresh(job)
     original_lease = job.lease_until
 
-    assert library_jobs._renew_lease(db_session, job.id, "worker-a") is True
+    assert library_jobs._renew_lease(db_session, job.id, "worker-a", 1) is True
     db_session.refresh(job)
     assert job.lease_until is not None
-    assert original_lease is None or job.lease_until > original_lease
-    assert library_jobs._renew_lease(db_session, job.id, "worker-b") is False
+    assert job.lease_until > original_lease
+    assert library_jobs._renew_lease(db_session, job.id, "worker-a", 2) is False
+    assert library_jobs._renew_lease(db_session, job.id, "worker-b", 1) is False
 
 
 def _scope_user(db, admin, name="reader", dept_id=None):
@@ -1524,7 +1524,8 @@ def test_split_files_survive_source_merge(client, auth_headers, db_session, monk
     prefix = str(Path(old_key).parent)
     version.preview_key = f"{prefix}/derived/preview.pdf"
     version.searchable_pdf_key = f"{prefix}/derived/searchable.pdf"
-    for key in (version.preview_key, version.searchable_pdf_key, f"{prefix}/derived/preview.xlsx"):
+    version.sheet_preview_key = f"{prefix}/derived/preview.xlsx"
+    for key in (version.preview_key, version.searchable_pdf_key, version.sheet_preview_key):
         get_storage().write_bytes(key, b"derived")
     db_session.commit()
     cleanup = library_storage.delete_unused_version
@@ -1539,7 +1540,7 @@ def test_split_files_survive_source_merge(client, auth_headers, db_session, monk
     assert moved.storage_key == document_original_key(split_id, 1, ".md")
     assert get_storage().read_bytes(moved.preview_key) == b"derived"
     assert get_storage().read_bytes(moved.searchable_pdf_key) == b"derived"
-    assert get_storage().read_bytes(library_storage.derived_key(moved.storage_key, "preview.xlsx")) == b"derived"
+    assert get_storage().read_bytes(moved.sheet_preview_key) == b"derived"
     assert _document(client, auth_headers, source_id)["current_version_id"] == previous_id
     assert get_storage().exists(old_key) is cleanup_fails
     replacement = client.post(
@@ -1591,6 +1592,63 @@ def test_image_import_failure_rolls_back_all_rows(client, auth_headers, db_sessi
     assert not list(db_session.execute(select(Worklog)).scalars())
     assert db_session.get(LibraryImportTask, task["id"]).status == "failed"
     assert not list(settings.storage_dir.glob("ledger/**/*.*"))
+
+
+def test_reprocess_publishes_files_only_for_current_attempt(db_session, admin_user, monkeypatch):
+    """同一 Worker 重新领取后，已经失去租约的旧尝试不能覆盖预览。"""
+    _, version = _stored_document(db_session, admin_user)
+    queued = version_service.enqueue_reprocess(db_session, version, admin_user)
+    job = library_jobs.claim_job(db_session, "worker-a")
+    assert job is not None and job.id == queued.id
+    job_id = job.id
+    filename = library_extract.PDF_PREVIEW_FILENAME
+    preview_key = library_storage.derived_key(version.storage_key, filename)
+    get_storage().write_bytes(preview_key, b"existing preview")
+
+    def reclaimed_extract(*_args):
+        with Session(db_session.get_bind()) as other:
+            other.get(LibraryJob, job_id).lease_until = utcnow() - timedelta(seconds=1)
+            other.commit()
+            replacement = library_jobs.claim_job(other, "worker-a")
+            assert replacement is not None and replacement.attempts == 2
+        return library_extract.ExtractionResult(text="old", derived_files={filename: b"old attempt"})
+
+    monkeypatch.setattr(library_extract, "extract", reclaimed_extract)
+    library_jobs.run_job(db_session, job)
+    assert get_storage().read_bytes(preview_key) == b"existing preview"
+    db_session.expire_all()
+    assert job.status == "running" and version.status == "ready"
+
+    monkeypatch.setattr(
+        library_extract,
+        "extract",
+        lambda *_args: library_extract.ExtractionResult(text="new", derived_files={filename: b"new attempt"}),
+    )
+    library_jobs.run_job(db_session, job)
+    assert job.status == "done" and version.status == "ready"
+    assert version.preview_key != preview_key
+    assert get_storage().read_bytes(version.preview_key) == b"new attempt"
+    assert get_storage().read_bytes(preview_key) == b"existing preview"
+
+
+def test_malformed_import_job_does_not_interrupt_recovery(db_session):
+    """无效目标会结束任务，不会打断过期扫描或 Worker 循环。"""
+    job = LibraryJob(
+        kind="import_parse",
+        payload={"task_id": "invalid"},
+        status="running",
+        attempts=1,
+        max_attempts=2,
+        locked_by="worker-a",
+        lease_until=utcnow() - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    db_session.commit()
+    claimed = library_jobs.claim_job(db_session, "worker-b")
+    assert claimed is not None and claimed.id == job.id and claimed.attempts == 2
+    library_jobs.run_job(db_session, claimed)
+    assert claimed.status == "failed"
+    assert "缺少目标" in claimed.last_error
 
 
 @pytest.mark.parametrize("kind", ["ingest", "reprocess", "import_parse"])
@@ -1704,19 +1762,19 @@ def test_failed_split_preserves_original_and_removes_copy(
     assert not get_storage().exists(document_original_key(allocated[0], 1, ".md"))
 
 
-def _stored_document(db, owner, title="接口规范", content=b"# API\n\nSome stable specification."):
+def _stored_document(db, owner, title="接口规范", content=b"# API\n\nSome stable specification.", *, extension=".md"):
     """创建带原件和索引的测试资料。"""
     doc = LibraryDocument(title=title, dept_id=owner.dept_id, uploader_id=owner.id, category="other")
     db.add(doc)
     db.flush()
-    key = document_original_key(doc.id, 1, ".md")
+    key = document_original_key(doc.id, 1, extension)
     get_storage().write_bytes(key, content)
     version = LibraryVersion(
         document_id=doc.id,
         version_no=1,
-        original_filename=f"{title}.md",
+        original_filename=f"{title}{extension}",
         storage_key=key,
-        extension=".md",
+        extension=extension,
         sha256=hashlib.sha256(content).hexdigest(),
         status="ready",
         uploaded_by=owner.id,
@@ -1918,3 +1976,196 @@ def test_shared_image_task_can_be_confirmed_by_scoped_user(client, auth_headers,
     )
     assert committed.status_code == 200, committed.text
     assert committed.json()["attachments"] == 1
+
+
+def test_reprocess_reuses_active_job_and_keeps_old_index_on_failure(db_session, admin_user, monkeypatch):
+    """排队期间复用任务，处理失败保留可搜索的原有内容。"""
+    _, version = _stored_document(db_session, admin_user)
+    version_id, actor_id = version.id, admin_user.id
+    version.index_status = "lexical"
+    db_session.commit()
+    job = version_service.enqueue_reprocess(db_session, version, admin_user)
+    with Session(db_session.get_bind()) as other:
+        active = version_service.enqueue_reprocess(
+            other, other.get(LibraryVersion, version_id), other.get(User, actor_id)
+        )
+        assert active.id == job.id
+    assert version.status == "ready" and version.index_status == "lexical"
+    old_chunk = db_session.scalar(select(LibraryChunk).where(LibraryChunk.version_id == version_id)).content
+
+    def failed_extract(*_args):
+        raise RuntimeError("模拟转换失败")
+
+    monkeypatch.setattr(library_extract, "extract", failed_extract)
+    claimed = library_jobs.claim_inline_job(db_session, job.id)
+    assert claimed is not None
+    library_jobs.run_job(db_session, claimed, retry=False)
+    db_session.refresh(version)
+    assert job.status == "failed"
+    assert version.status == "ready" and version.index_status == "lexical"
+    assert db_session.scalar(select(LibraryChunk).where(LibraryChunk.version_id == version_id)).content == old_chunk
+    assert version_service.enqueue_reprocess(db_session, version, admin_user).id != job.id
+
+
+@pytest.mark.parametrize("failure", ["write", "commit", "confirmation", "ocr"])
+def test_reprocess_publishes_preview_and_index_atomically(db_session, admin_user, monkeypatch, failure):
+    """写入或提交失败保留原有结果，提交回执丢失保留已生效的产物。"""
+    _, version = _stored_document(db_session, admin_user, content=b"old index", extension=".pdf")
+    version.preview_key = library_storage.derived_key(version.storage_key, "preview.pdf")
+    version.searchable_pdf_key = library_storage.derived_key(version.storage_key, "searchable.pdf")
+    original_preview, original_search = version.preview_key, version.searchable_pdf_key
+    for key in (original_preview, original_search):
+        get_storage().write_bytes(key, b"old preview")
+    version.preview_status = "ready"
+    version.ocr_status = "done"
+    version.index_status = "lexical"
+    db_session.commit()
+    queued = version_service.enqueue_reprocess(db_session, version, admin_user)
+    claimed = library_jobs.claim_inline_job(db_session, queued.id)
+    assert claimed is not None
+
+    result = library_extract.ExtractionResult(
+        text="new index",
+        chunks=[{"content": "new index", "page": 1}],
+        derived_files={"preview.pdf": b"new preview", "searchable.pdf": b"new searchable"},
+        ocr_status="failed" if failure == "ocr" else "done",
+    )
+    monkeypatch.setattr(library_extract, "extract", lambda *_args: result)
+    staged = []
+    if failure == "write":
+        storage = get_storage()
+        write_bytes = type(storage).write_bytes
+
+        def write_once(self, key, content):
+            staged.append(key)
+            if len(staged) == 2:
+                raise OSError("模拟第二次对象写入失败")
+            write_bytes(self, key, content)
+
+        monkeypatch.setattr(type(storage), "write_bytes", write_once)
+    elif failure in {"commit", "confirmation"}:
+        commit = db_session.commit
+
+        def fail_first_commit():
+            monkeypatch.setattr(db_session, "commit", commit)
+            if failure == "confirmation":
+                commit()
+            raise OSError("模拟提交确认中断")
+
+        monkeypatch.setattr(db_session, "commit", fail_first_commit)
+
+    job_id, version_id = claimed.id, version.id
+    library_jobs.run_job(db_session, claimed, retry=False)
+    with Session(db_session.get_bind()) as other:
+        job = other.get(LibraryJob, job_id)
+        current = other.get(LibraryVersion, version_id)
+        chunk = other.scalar(select(LibraryChunk).where(LibraryChunk.version_id == version_id))
+        assert current.status == "ready" and current.index_status == "lexical"
+        assert current.ocr_status == "done"
+        if failure == "confirmation":
+            assert job.status == "done"
+            assert current.searchable_pdf_key != original_search
+            assert get_storage().read_bytes(current.searchable_pdf_key) == b"new searchable"
+            assert chunk.content == "new index"
+        else:
+            assert job.status == "failed"
+            assert current.preview_key == original_preview and current.searchable_pdf_key == original_search
+            assert chunk.content == "old index"
+    assert get_storage().read_bytes(original_preview) == get_storage().read_bytes(original_search) == b"old preview"
+    if failure == "write":
+        assert len(staged) == 2 and all(not get_storage().exists(key) for key in staged)
+
+
+@pytest.mark.parametrize("move", ["split", "merge"])
+@pytest.mark.parametrize("extension", [".pdf", ".xls"])
+def test_reprocess_follows_version_moved_during_extract(db_session, admin_user, monkeypatch, move, extension):
+    """独立 PostgreSQL 会话可在处理期间迁移版本，发布和后续搬迁均使用同一批结果。"""
+    original = b"processing original"
+    source, version = _stored_document(db_session, admin_user, "来源", content=original, extension=extension)
+    target, _ = _stored_document(db_session, admin_user, "目标")
+    source_id, target_id, version_id, actor_id = source.id, target.id, version.id, admin_user.id
+    old_key = version.storage_key
+    queued = version_service.enqueue_reprocess(db_session, version, admin_user)
+    claimed = library_jobs.claim_inline_job(db_session, queued.id)
+    assert claimed is not None
+    destinations = []
+    expected = "重处理索引与预览正文"
+
+    def convert(snapshot, *_args):
+        assert snapshot == original
+        with Session(db_session.get_bind(), autoflush=False, expire_on_commit=False) as other:
+            other.execute(text("SET LOCAL lock_timeout = '2s'"))
+            actor = other.get(User, actor_id)
+            source_doc = document_service.get_document(other, source_id)
+            if move == "split":
+                destination = version_service.split_version(
+                    other, source_doc, other.get(LibraryVersion, version_id), actor
+                )
+            else:
+                target_doc = document_service.get_document(other, target_id)
+                destination = document_service.merge_document_into(other, source_doc, target_doc, actor, None)
+            destinations.append(destination.id)
+        assert not get_storage().exists(old_key)
+        if extension == ".pdf":
+            return b"new OCR PDF"
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        workbook.active.append([expected])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        return buffer.getvalue()
+
+    if extension == ".pdf":
+        monkeypatch.setattr(library_extract, "_run_ocr", convert)
+        monkeypatch.setattr(
+            library_extract,
+            "_extract_pdf_pages",
+            lambda source: ([""], "needed") if source == original else ([expected], "not_needed"),
+        )
+    else:
+        monkeypatch.setattr(library_extract, "_convert_bytes", convert)
+
+    library_jobs.run_job(db_session, claimed, retry=False)
+    assert claimed.status == "done", claimed.last_error
+    db_session.refresh(version)
+    assert version.document_id == destinations[0]
+    assert get_storage().read_bytes(version.storage_key) == original
+    chunk = db_session.scalar(select(LibraryChunk).where(LibraryChunk.version_id == version_id))
+    assert expected in chunk.content
+
+    def assert_preview(current):
+        key = current.searchable_pdf_key if extension == ".pdf" else current.sheet_preview_key
+        assert key.startswith(f"{Path(current.storage_key).parent}/derived/")
+        if extension == ".pdf":
+            assert get_storage().read_bytes(key) == b"new OCR PDF"
+        else:
+            assert library_extract.sheet_preview(current)[0]["rows"] == [[expected]]
+
+    assert_preview(version)
+    # 再次搬迁已发布的随机路径，确认搬迁逻辑会跟随显式预览引用。
+    with Session(db_session.get_bind(), autoflush=False, expire_on_commit=False) as other:
+        current_doc = document_service.get_document(other, version.document_id)
+        version_service.split_version(
+            other, current_doc, other.get(LibraryVersion, version_id), other.get(User, actor_id)
+        )
+    db_session.refresh(version)
+    assert_preview(version)
+
+
+def test_markdown_preview_preserves_images_past_text_limit(client, auth_headers):
+    """长 Markdown 中跨过纯文本截断点的内嵌图和后续正文仍可预览。"""
+    image = (
+        "data:image/png;base64,"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCioAAAAASUVORK5CYII="
+    )
+    padding = "段" * (library_policy.PREVIEW_TEXT_LIMIT - 60)
+    markdown = f"# 长资料\n\n{padding}\n\n![验证图片]({image})\n\n末尾内容。\n"
+    assert markdown.index(image) < library_policy.PREVIEW_TEXT_LIMIT < markdown.index(image) + len(image)
+    draft = _upload(client, auth_headers, markdown.encode(), "长资料.md", content_type="text/markdown")
+    resolved = _draft(client, auth_headers, draft["id"])
+    assert resolved["status"] == "resolved", resolved["error"]
+    preview = client.get(f"{DOCUMENTS_API}/{resolved['resolved_document_id']}/preview", headers=auth_headers)
+    assert preview.status_code == 200
+    assert preview.json()["text"] == markdown
+    assert preview.json()["warning"] is None

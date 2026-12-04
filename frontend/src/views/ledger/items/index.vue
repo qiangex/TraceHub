@@ -275,14 +275,9 @@ function rowKey(row: Api.Item.ListItem) {
   return row.id;
 }
 
-onMounted(async () => {
+onMounted(() => {
   metaStore.load();
-
-  ledger.applyQuery();
-  await getData();
-
-  // 等首次查询落地再开自动重查，否则 applyQuery 会多带一次请求
-  ledger.enableAutoReload();
+  void getData();
 });
 
 itemChangedBus.on(reload);

@@ -1,7 +1,7 @@
 """AI 模型调用审计接口。"""
 
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
@@ -14,6 +14,7 @@ from app.schemas.ai.call_log import (
     AiCallLogOptions,
     AiCallLogOut,
     AiCallLogSummary,
+    AiCallType,
 )
 from app.schemas.common import Page
 from app.services.ai import call_log as ai_call_log_service
@@ -31,8 +32,8 @@ def list_call_logs(
     model: Annotated[str | None, Query(max_length=200, description="模型名称")] = None,
     success: Annotated[bool | None, Query(description="调用是否成功")] = None,
     call_type: Annotated[
-        Literal["business", "test", "model_refresh"] | None,
-        Query(description="业务调用、测试或模型刷新"),
+        AiCallType | None,
+        Query(description="业务调用或模型刷新"),
     ] = "business",
     scene: Annotated[str | None, Query(max_length=64, description="业务场景")] = None,
     page: Annotated[int, Query(ge=1)] = 1,
@@ -69,8 +70,8 @@ def get_call_log_summary(
     model: Annotated[str | None, Query(max_length=200, description="模型名称")] = None,
     success: Annotated[bool | None, Query(description="调用是否成功")] = None,
     call_type: Annotated[
-        Literal["business", "test", "model_refresh"] | None,
-        Query(description="业务调用、测试或模型刷新"),
+        AiCallType | None,
+        Query(description="业务调用或模型刷新"),
     ] = "business",
     scene: Annotated[str | None, Query(max_length=64, description="业务场景")] = None,
 ) -> AiCallLogSummary:

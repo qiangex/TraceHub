@@ -171,11 +171,15 @@ def get_item(
     item_id: int,
     include_deleted: bool = False,
     data_scope: DataScope | None = None,
+    *,
+    for_update: bool = False,
 ) -> Item:
     """按 id 读取记录；默认排除回收站，不存在时抛 404。"""
     stmt = apply_item_scope(select(Item).where(Item.id == item_id), data_scope)
     if not include_deleted:
         stmt = stmt.where(Item.deleted_at.is_(None))
+    if for_update:
+        stmt = stmt.with_for_update(of=Item).execution_options(populate_existing=True)
     item = db.execute(stmt).unique().scalar_one_or_none()
     if item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="记录不存在")

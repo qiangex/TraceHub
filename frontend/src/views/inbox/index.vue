@@ -104,13 +104,13 @@ onUnmounted(() => itemChangedBus.off(refresh));
           <NRadioButton value="all">全部可见</NRadioButton>
         </NRadioGroup>
         <span class="text-12px text-muted">{{ scopeHint }}</span>
-        <NSpin v-if="loading" :size="12" />
+        <NSpin v-if="loading && !reminders" :size="12" />
       </template>
     </PageHeader>
 
-    <div class="workbench-stack" :aria-busy="loading">
+    <div class="workbench-stack">
       <PageError
-        v-if="failed"
+        v-if="failed && !reminders"
         title="今日行动加载失败"
         :message="`${scopeLabel}的提醒未能加载，请重试或切换范围。`"
         @retry="reload"
@@ -126,12 +126,15 @@ onUnmounted(() => itemChangedBus.off(refresh));
           v-model:page="page"
           :active-kind="activeKind"
           :items="reminders.items"
+          :loading="loading"
+          :failed="failed"
           :summary="reminders.summary"
           :scope="scope"
           :total="total"
           :page-size="pageSize"
           @select-kind="changeKindAndQuery"
           @open="openItem"
+          @retry="reload"
         />
         <div v-else-if="loading" class="card p-20px"><NSkeleton :repeat="4" height="72px" class="mb-12px" /></div>
         <div v-else />

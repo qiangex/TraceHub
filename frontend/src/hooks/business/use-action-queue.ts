@@ -26,7 +26,6 @@ export function useActionQueue(
     const currentKey = queryKey.value;
     startLoading();
     failed.value = false;
-    reminders.value = null;
     try {
       const { data, error } = await fetchReminders(scope.value, {
         kind: activeKind.value === 'all' ? undefined : activeKind.value,
@@ -36,7 +35,7 @@ export function useActionQueue(
       if (seq !== requestSeq || currentKey !== queryKey.value) return;
 
       failed.value = Boolean(error) || !data;
-      reminders.value = error ? null : data;
+      if (data && !error) reminders.value = data;
       if (data && !error) {
         const lastPage = Math.max(1, Math.ceil(total.value / pageSize));
         if (page.value > lastPage) page.value = lastPage;
@@ -48,6 +47,8 @@ export function useActionQueue(
 
   function changeScope(value: Api.Reminder.Scope) {
     if (value === scope.value) return;
+    // 切换数据范围时立即隐藏旧范围的汇总。分类、分页只替换队列内容。
+    reminders.value = null;
     scope.value = value;
     activeKind.value = 'all';
     page.value = 1;

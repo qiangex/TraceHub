@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path, PurePosixPath
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import or_, select
@@ -44,11 +45,32 @@ def derived_key(storage_key: str, filename: str) -> str:
     return build_derived_key(storage_key, filename)
 
 
-def write_derived_file(storage_key: str, filename: str, content: bytes) -> str:
-    """写入资料派生文件。"""
-    key = derived_key(storage_key, filename)
-    get_storage().write_bytes(key, content)
-    return key
+def new_derived_batch(storage_key: str) -> str:
+    """为重处理产物生成独立目录，已发布的对象键保持不变。"""
+    return derived_key(storage_key, uuid4().hex)
+
+
+def write_derived_files(
+    storage_key: str, files: dict[str, bytes], *, batch_prefix: str | None = None
+) -> dict[str, str]:
+    """写入派生文件，返回供发布使用的对象键。"""
+    keys = {}
+    for filename, content in files.items():
+        key = derived_key(storage_key, filename)
+        if batch_prefix is not None:
+            key = f"{batch_prefix}/{PurePosixPath(key).name}"
+        get_storage().write_bytes(key, content)
+        keys[filename] = key
+    return keys
+
+
+
+def discard_derived_batch(prefix: str) -> None:
+    """删除确定从未提交的重处理产物。"""
+    try:
+        get_storage().delete_prefix(prefix)
+    except Exception:
+        logger.warning("清理未发布的派生文件失败: %s", prefix, exc_info=True)
 
 
 def derived_key_if_exists(storage_key: str, filename: str) -> str | None:
@@ -90,9 +112,6 @@ def copy_version_to_document(
     version_no: int,
 ) -> None:
     """归并资料时把版本文件复制到新资料目录，避免数据库和对象键脱节。"""
-    # 版本表没有单独的表格预览字段，只能从原文件旁的派生目录里找。
-    sheet_preview = derived_key_if_exists(version.storage_key, "preview.xlsx")
-
     target_original = document_original_key(document_id, version_no, version.extension)
     _copy_once(version.storage_key, target_original)
     target_preview = copy_derived_to_version(version.preview_key, document_id, version_no, "preview.pdf")
@@ -102,11 +121,12 @@ def copy_version_to_document(
         version_no,
         "searchable.pdf",
     )
-    copy_derived_to_version(sheet_preview, document_id, version_no, "preview.xlsx")
+    target_sheet = copy_derived_to_version(version.sheet_preview_key, document_id, version_no, "preview.xlsx")
 
     version.storage_key = target_original
     version.preview_key = target_preview
     version.searchable_pdf_key = target_searchable
+    version.sheet_preview_key = target_sheet
 
 
 def discard_staging(storage_key: str | None) -> None:
@@ -144,6 +164,7 @@ def delete_unused_version(db: Session, document_id: int, storage_key: str) -> No
                 LibraryVersion.storage_key.startswith(f"{prefix}/"),
                 LibraryVersion.preview_key.startswith(f"{prefix}/"),
                 LibraryVersion.searchable_pdf_key.startswith(f"{prefix}/"),
+                LibraryVersion.sheet_preview_key.startswith(f"{prefix}/"),
             )
         ).limit(1)
     ).scalar_one_or_none()

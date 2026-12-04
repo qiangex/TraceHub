@@ -177,7 +177,7 @@ watch(
           <div class="flex flex-wrap items-baseline gap-x-7px gap-y-2px">
             <h3 class="m-0 text-13px font-600 text-ink">工时</h3>
             <span class="text-11px tabular-nums text-muted">
-              已报 {{ totalDays }} 人天 · {{ worklogTotal }} 笔
+              已报 {{ totalDays }} 人天 · {{ worklogTotal }} 笔（含历史项目）
             </span>
           </div>
           <p class="worklog-caption">
@@ -224,6 +224,9 @@ watch(
                 </NButton>
               </div>
             </div>
+            <p class="mt-1px mb-0 break-words text-11px leading-snug text-muted">
+              报工项目 · {{ row.project_name ?? '未归类' }}
+            </p>
             <p v-if="row.note" class="mt-1px mb-0 break-words text-11px leading-snug text-ink-soft">
               {{ row.note }}
             </p>

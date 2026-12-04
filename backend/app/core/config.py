@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -103,6 +103,7 @@ class Settings(BaseSettings):
 
     # 模型配置里保存的 API Key 用它加密；留空时从 SECRET_KEY 派生，轮换 SECRET_KEY 前请先迁移密钥。
     ai_config_encryption_key: str = ""
+    ai_log_body_retention_days: int = Field(default=7, ge=1)
     # 运维档案的服务器/数据库密码使用独立用途密钥，避免与 AI 配置共用密文。
     ops_config_encryption_key: str = ""
     ops_recycle_retention_days: int = 30

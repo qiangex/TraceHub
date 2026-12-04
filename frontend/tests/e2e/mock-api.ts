@@ -413,6 +413,8 @@ export interface ApiMock {
   summaries: Api.Project.Summary[];
   libraryActions: string[];
   libraryUpdates: Array<{ id: number; payload: Api.Library.UpdatePayload }>;
+  libraryImportTasks: Map<number, Api.LibraryImportTask.Detail>;
+  libraryImportRetries: number[];
   libraryImportPayloads: Api.LibraryImportTask.CreatePayload[];
   libraryImportCommits: Array<{ id: number; payload: Api.LibraryImportTask.CommitPayload }>;
   permissions: string[];
@@ -620,6 +622,8 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
     summaries,
     libraryActions: [],
     libraryUpdates: [],
+    libraryImportTasks: importTasks,
+    libraryImportRetries: [],
     libraryImportPayloads: [],
     libraryImportCommits: [],
     permissions: currentUser.permissions,
@@ -1108,6 +1112,21 @@ export async function installApiMock(page: Page): Promise<ApiMock> {
       }
 
       await respond(route, task);
+      return;
+    }
+
+    const libraryImportRetryMatch = path.match(/^\/library\/import-tasks\/(\d+)\/retry$/);
+    if (libraryImportRetryMatch && method === 'POST') {
+      const task = importTasks.get(Number(libraryImportRetryMatch[1]));
+      if (task?.status !== 'failed') {
+        await respond(route, { detail: '当前任务不能重试' }, 409);
+        return;
+      }
+      apiMock.libraryImportRetries.push(task.id);
+      task.status = 'queued';
+      task.display_status = '待解析';
+      task.error = null;
+      await respond(route, importTaskRow(task), 202);
       return;
     }
 

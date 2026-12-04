@@ -1,23 +1,25 @@
 """测试夹具。
 
 测试直接打在 **PostgreSQL** 上：和开发、生产同一个方言，避免"测试库能过、线上才暴露"的差异。
-用的是独立的 `tracehub_test` 库（不存在会自动建），每个用例开始前清空所有表并把自增归零，
-所以用例之间互不影响，也不会碰到开发库的数据。
+每次运行创建独立的 `tracehub_test_<随机后缀>` 库，结束时删除。每个用例开始前
+清空这次运行的表并把自增归零。
 
 跑测试前先把库起起来：
     docker compose up -d postgres
 
 换库用环境变量：
-    TEST_DATABASE_URL=postgresql+psycopg://user:pw@host:5432/dbname uv run pytest
+    TEST_DATABASE_URL=postgresql+psycopg://user:pw@host:5432/tracehub_test uv run pytest
 """
 
 import os
+import re
 from collections.abc import Iterator
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import URL, Connection, Engine, make_url
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -30,47 +32,55 @@ from app.models import Dept, Menu, Project, Role, User
 from app.services.system.menu import STATIC_ROUTES
 
 
-def _default_test_database_url() -> str:
-    """默认复用 .env 里的库连接，只把库名换成独立的测试库。
+def _test_database_urls(database_url: str, override: str | None) -> tuple[URL, URL]:
+    """解析测试连接，将配置库名作为临时库的前缀。"""
+    app_url = make_url(database_url)
+    url = make_url(override) if override is not None else app_url.set(database=f"{app_url.database}_test")
+    prefix = url.database or ""
+    if url.get_backend_name() != "postgresql":
+        raise ValueError("TEST_DATABASE_URL 必须指向 PostgreSQL")
+    if prefix == app_url.database or not re.fullmatch(r"[a-z][a-z0-9_]*_test", prefix):
+        raise ValueError("TEST_DATABASE_URL 必须使用独立的、以 _test 结尾的数据库名")
+    if {"dbname", "database"} & url.query.keys():
+        raise ValueError("TEST_DATABASE_URL 的查询参数不得覆盖数据库名")
+    name = f"{prefix[:30]}_{uuid4().hex}"
+    return url.set(database="postgres"), url.set(database=name)
 
-    凭据不再在夹具里另抄一份，所以改 `.env` 的库口令后 `make test` 仍然可用。
-    """
-    url = make_url(settings.database_url)
-    return url.set(database=f"{url.database}_test").render_as_string(hide_password=False)
 
-
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", _default_test_database_url())
-
-
-def _ensure_test_database() -> None:
-    """测试库不存在就建一个。连的是 postgres 维护库，不会碰开发库。"""
-    base_url, test_db = TEST_DATABASE_URL.rsplit("/", 1)
-    admin_engine = create_engine(f"{base_url}/postgres", isolation_level="AUTOCOMMIT", future=True)
-    try:
-        with admin_engine.connect() as conn:
-            exists = conn.execute(
-                text("select 1 from pg_database where datname = :name"), {"name": test_db}
-            ).scalar()
-            if not exists:
-                conn.execute(text(f'CREATE DATABASE "{test_db}"'))
-    finally:
-        admin_engine.dispose()
+def _check_database(conn: Connection, expected: str) -> None:
+    """执行数据库创建、清理或初始化前，验证 PostgreSQL 实际连接的库。"""
+    if conn.scalar(text("SELECT current_database()")) != expected:
+        raise RuntimeError("PostgreSQL 实际连接库与测试夹具预期不符")
 
 
 @pytest.fixture(scope="session")
 def engine() -> Iterator[Engine]:
-    """整个测试会话共用一个引擎；建表从模型来，schema 由测试自己保证。"""
-    _ensure_test_database()
-    engine = create_engine(TEST_DATABASE_URL, future=True)
-    with engine.begin() as conn:
-        # 测试库是专用库。先整体重建 schema，避免已删除功能的旧表继续挂在外键上。
-        conn.execute(text("DROP SCHEMA public CASCADE"))
-        conn.execute(text("CREATE SCHEMA public"))
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
-    Base.metadata.create_all(engine)
-    yield engine
-    engine.dispose()
+    """创建本次 pytest 独占的数据库，结束后只删除本次建的库。"""
+    admin_url, test_url = _test_database_urls(settings.database_url, os.getenv("TEST_DATABASE_URL"))
+    test_name = test_url.database
+    assert test_name is not None
+    admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    try:
+        with admin_engine.connect() as conn:
+            _check_database(conn, "postgres")
+            conn.exec_driver_sql(f'CREATE DATABASE "{test_name}" TEMPLATE template0')
+        try:
+            test_engine = create_engine(test_url)
+            try:
+                with test_engine.begin() as conn:
+                    _check_database(conn, test_name)
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+                Base.metadata.create_all(test_engine)
+                yield test_engine
+            finally:
+                test_engine.dispose()
+        finally:
+            with admin_engine.connect() as conn:
+                _check_database(conn, "postgres")
+                conn.exec_driver_sql(f'DROP DATABASE "{test_name}"')
+    finally:
+        admin_engine.dispose()
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +89,8 @@ def _reset_database(engine: Engine) -> Iterator[None]:
     reset_login_failures()
     table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
     with engine.begin() as conn:
+        assert engine.url.database is not None
+        _check_database(conn, engine.url.database)
         conn.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
     yield
 

@@ -1,25 +1,24 @@
 import { ref } from 'vue';
 import type { FormInst } from 'naive-ui';
-import { REG_PWD, REG_USER_NAME } from '@/constants/reg';
 import { $t } from '@/locales';
 
 export function useFormRules() {
-  const patternRules = {
+  const lengthRules = {
     userName: {
-      pattern: REG_USER_NAME,
+      max: 64,
       message: $t('form.userName.invalid'),
       trigger: 'change'
     },
     pwd: {
-      pattern: REG_PWD,
+      max: 128,
       message: $t('form.pwd.invalid'),
       trigger: 'change'
     }
   } satisfies Record<string, App.Global.FormRule>;
 
   const formRules = {
-    userName: [createRequiredRule($t('form.userName.required')), patternRules.userName],
-    pwd: [createRequiredRule($t('form.pwd.required')), patternRules.pwd]
+    userName: [createRequiredRule($t('form.userName.required')), lengthRules.userName],
+    pwd: [createRequiredRule($t('form.pwd.required')), lengthRules.pwd]
   } satisfies Record<string, App.Global.FormRule[]>;
 
   /** the default required rule */
@@ -33,7 +32,6 @@ export function useFormRules() {
   }
 
   return {
-    patternRules,
     formRules,
     defaultRequiredRule,
     createRequiredRule

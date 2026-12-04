@@ -10,9 +10,14 @@ test('分类查询覆盖前 50 条之外的提醒，分页后打开抽屉保留�
   }));
   apiMock.items.splice(0, apiMock.items.length, ...entries.map(entry => entry.item));
   const queries: string[] = [];
+  let releaseDueToday!: () => void;
+  const dueTodayResponse = new Promise<void>(resolve => {
+    releaseDueToday = resolve;
+  });
   await appPage.route('**/proxy-default/ledger/reminders?**', async route => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get('limit') === '20') queries.push(params.toString());
+    if (params.get('kind') === 'due_today') await dueTodayResponse;
     const filtered = entries.filter(entry => !params.get('kind') || entry.kind === params.get('kind'));
     const offset = Number(params.get('offset') ?? 0);
     await route.fulfill({
@@ -26,7 +31,17 @@ test('分类查询覆盖前 50 条之外的提醒，分页后打开抽屉保留�
   const queue = appPage.locator('#workbench-queue');
   await expect(queue).toContainText('展示 1–20 / 共 52 条');
   queries.length = 0;
+  const brief = appPage.locator('.daily-brief');
+  const originalBrief = await brief.elementHandle();
   await queue.getByRole('button', { name: '今日到期', exact: true }).click();
+  try {
+    await expect(queue.locator('[aria-busy="true"]')).toBeVisible();
+    await expect(brief).toContainText('52 条事项需要关注');
+    await expect(appPage.locator('.project-radar')).toBeVisible();
+    expect(await originalBrief?.evaluate(element => element.isConnected)).toBe(true);
+  } finally {
+    releaseDueToday();
+  }
   await expect(queue).toContainText('行动记录 52');
   await expect(queue).toContainText('展示 1–1 / 共 1 条');
   await queue.getByRole('button', { name: '全部', exact: true }).click();

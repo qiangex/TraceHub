@@ -12,6 +12,8 @@ defineOptions({
 
 const props = defineProps<{
   items: Api.Reminder.Entry[];
+  loading: boolean;
+  failed: boolean;
   summary: Api.Reminder.Summary;
   activeKind: QueueKind;
   scope: Api.Reminder.Scope;
@@ -24,10 +26,11 @@ const page = defineModel<number>('page', { required: true });
 const emit = defineEmits<{
   open: [item: Api.Item.ListItem];
   selectKind: [kind: QueueKind];
+  retry: [];
 }>();
 
 const queueHint = computed(() => {
-  if (!props.total) return `只提醒超期、到期与 ${STALE_DAYS} 天未更新事项`;
+  if (props.loading || props.failed || !props.total) return `只提醒超期、到期与 ${STALE_DAYS} 天未更新事项`;
   const start = (page.value - 1) * props.pageSize + 1;
   return `展示 ${start}–${start + props.items.length - 1} / 共 ${props.total} 条 · 按风险排序`;
 });
@@ -73,7 +76,11 @@ const ledgerLabel = computed(() => (props.scope === 'mine' ? '查看我的未闭
       </button>
     </div>
 
-    <div v-if="items.length" :key="`${activeKind}-${page}`" class="action-queue__list">
+    <div v-if="loading" class="p-16px" aria-busy="true" aria-label="正在加载行动队列">
+      <NSkeleton :repeat="3" height="56px" class="mb-8px" />
+    </div>
+    <PageError v-else-if="failed" title="队列加载失败" message="请重试或切换分类。" @retry="emit('retry')" />
+    <div v-else-if="items.length" :key="`${activeKind}-${page}`" class="action-queue__list">
       <InboxActionQueueItem
         v-for="entry in items"
         :key="`${entry.kind}-${entry.item.id}`"
@@ -102,7 +109,7 @@ const ledgerLabel = computed(() => (props.scope === 'mine' ? '查看我的未闭
         </template>
       </div>
     </div>
-    <footer v-if="total > pageSize" class="action-queue__pagination">
+    <footer v-if="!loading && !failed && total > pageSize" class="action-queue__pagination">
       <NPagination v-model:page="page" :page-size="pageSize" :item-count="total" :page-slot="5" />
     </footer>
   </section>

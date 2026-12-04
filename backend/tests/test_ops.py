@@ -8,13 +8,16 @@ import pytest
 from factories import create_dept as _create_dept
 from factories import create_user as _create_user
 from factories import login as _login
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.storage import get_storage
 from app.db.base import utcnow
 from app.models import (
     Menu,
+    OpsAttachment,
     OpsChangeLog,
     OpsDatabase,
     OpsDeleteRequest,
@@ -25,7 +28,11 @@ from app.models import (
     Role,
     User,
 )
-from app.services.ops.unit.deletion import purge_due_units
+from app.schemas.ops.delete_request import OpsDeleteRequestCreate
+from app.services.ops import attachment as attachment_service
+from app.services.ops.unit import restore_unit
+from app.services.ops.unit.deletion import cleanup_purge_files, create_delete_request, purge_due_units, purge_units
+from app.services.ops.unit.query import get_unit
 
 UNITS_API = "/api/v1/ops/units"
 
@@ -842,3 +849,85 @@ def test_ops_data_scope_and_delete_request_visibility(client, auth_headers, db_s
     visible_to_admin = client.get("/api/v1/ops/delete-requests", headers=auth_headers)
     assert visible_to_admin.status_code == 200, visible_to_admin.text
     assert {item["requester_name"] for item in visible_to_admin.json()["items"]} == {"ops-a", "ops-b"}
+
+
+@pytest.mark.parametrize("scheduled", [True, False])
+def test_purge_respects_restore_row_lock(client, auth_headers, db_session, admin_user, scheduled):
+    """清理和恢复争用同一行，恢复事务提交后清理重新判断状态。"""
+    unit_id = _create_unit(client, auth_headers, "RESTORE-LOCK")["id"]
+    assert client.delete(f"{UNITS_API}/{unit_id}", headers=auth_headers).status_code == 204
+    unit = db_session.get(OpsUnit, unit_id)
+    unit.purge_after = utcnow() - timedelta(minutes=1)
+    db_session.commit()
+    locked = get_unit(db_session, unit_id, None, include_deleted=True, for_update=True)
+    with Session(db_session.get_bind()) as other:
+        other.execute(text("SET LOCAL lock_timeout = '100ms'"))
+        actor = other.get(User, admin_user.id)
+        with pytest.raises(OperationalError) as error:
+            if scheduled:
+                purge_due_units(other)
+            else:
+                purge_units(other, [unit_id], False, actor, None)
+        assert error.value.orig.sqlstate == "55P03"
+        other.rollback()
+        restore_unit(db_session, locked, admin_user)
+        if scheduled:
+            assert purge_due_units(other) == 0
+        else:
+            assert purge_units(other, [unit_id], False, actor, None) == (0, [unit_id])
+        assert other.get(OpsUnit, unit_id).deleted_at is None
+        assert other.scalar(select(OpsPurgeRecord)) is None
+
+
+def test_inflight_upload_cannot_write_after_delete_request(
+    client, auth_headers, db_session, admin_user, monkeypatch, tmp_path
+):
+    """暂停上传以提交删除申请，恢复上传时应拒绝发布记录并清理文件。"""
+    monkeypatch.setattr(settings, "storage_dir", tmp_path)
+    unit_id = _create_unit(client, auth_headers, "UPLOAD-LOCK")["id"]
+    route = f"{UNITS_API}/{unit_id}"
+    assert client.post(route + "/lock", json={}, headers=auth_headers).status_code == 200
+    original = attachment_service._write_upload
+    actor_id = admin_user.id
+
+    def request_before_publish(*args):
+        result = original(*args)
+        with Session(db_session.get_bind()) as other:
+            unit = get_unit(other, unit_id, None, for_update=True)
+            actor = other.get(User, actor_id)
+            request = create_delete_request(other, unit, OpsDeleteRequestCreate(reason="审批冻结验收"), actor)
+            assert request.status == "pending"
+        return result
+
+    monkeypatch.setattr(attachment_service, "_write_upload", request_before_publish)
+    result = client.post(route + "/attachments", headers=auth_headers, files={"files": ("freeze.txt", b"test")})
+    assert result.status_code == 409, result.text
+    assert db_session.scalar(select(OpsAttachment)) is None
+    assert not any(path.is_file() for path in tmp_path.rglob("*"))
+
+
+def test_purge_persists_failed_attachment_cleanup(client, auth_headers, db_session, monkeypatch, tmp_path):
+    """存储失败后从凭证重试，数据库已经删除的附件仍可清理。"""
+    monkeypatch.setattr(settings, "storage_dir", tmp_path)
+    unit_id = _create_unit(client, auth_headers, "CLEANUP-RETRY")["id"]
+    route = f"{UNITS_API}/{unit_id}"
+    uploaded = client.post(route + "/attachments", headers=auth_headers, files={"files": ("retry.txt", b"test")})
+    assert uploaded.status_code == 201, uploaded.text
+    key = db_session.scalar(select(OpsAttachment)).storage_key
+    assert client.delete(route, headers=auth_headers).status_code == 204
+
+    def temporarily_unavailable(*_args):
+        raise OSError("模拟存储不可写")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(get_storage()), "delete", temporarily_unavailable)
+        purged = client.post(UNITS_API + "/purge", headers=auth_headers, json={"ids": [unit_id]})
+        assert purged.status_code == 200, purged.text
+    record = db_session.scalar(select(OpsPurgeRecord))
+    assert record.pending_storage_keys == [key]
+    assert get_storage().read_bytes(key) == b"test"
+    assert cleanup_purge_files(db_session) == 1
+    assert record.pending_storage_keys == []
+    with pytest.raises(FileNotFoundError):
+        get_storage().read_bytes(key)
+    assert cleanup_purge_files(db_session) == 0

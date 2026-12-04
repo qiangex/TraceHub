@@ -18,6 +18,30 @@ test('台账支持筛选、重置和分页', async ({ appPage }) => {
   await expect(appPage.getByText('看板拖拽体验')).toBeVisible();
 });
 
+test('首屏请求未完成时输入的筛选生效，旧结果不会覆盖筛选结果', async ({ appPage }) => {
+  let releaseInitial!: () => void;
+  const initialDelay = new Promise<void>(resolve => {
+    releaseInitial = resolve;
+  });
+  await appPage.route('**/proxy-default/ledger/items?**', async route => {
+    if (!new URL(route.request().url()).searchParams.has('keyword')) await initialDelay;
+    await route.fallback();
+  });
+
+  const initialRequest = appPage.waitForRequest(request => request.url().includes('/ledger/items?'));
+  await appPage.goto('/ledger/items');
+  await initialRequest;
+  const rows = appPage.locator('.n-data-table-tbody .n-data-table-tr');
+  try {
+    await appPage.getByPlaceholder('搜索标题、记录内容或录入原文').fill('验收');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('客户验收问题');
+  } finally {
+    releaseInitial();
+  }
+  await expect(rows).toHaveCount(1);
+});
+
 test('刷新后保留台账快捷视图', async ({ appPage }) => {
   await appPage.goto('/ledger/items');
   await appPage.locator('.n-radio-button').filter({ hasText: '我负责的' }).click();

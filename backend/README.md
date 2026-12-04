@@ -56,8 +56,8 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，数据库为 PostgreSQL 16 + 
 - 记录、项目、工时、资料、统计和提醒查询必须经过
   `app/core/data_scope.py`，不能只做菜单鉴权。
 - 角色授权在保存和编辑时都要复核操作者自身的权限与数据范围。
-- 生产启动会校验 `SECRET_KEY` 和数据库口令；内置管理员密码开发与生产使用同一个默认值，
-  首次登录后按内网安全要求修改。
+- 生产启动会校验 `SECRET_KEY`、数据库口令和管理员初始化状态。生产管理员通过
+  [初始化命令](../docs/operations.md#初始化数据库和管理员) 启用。
 
 ### 运维档案安全边界
 
@@ -77,8 +77,7 @@ FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic，数据库为 PostgreSQL 16 + 
 - 连接串由 `alembic/env.py` 从应用配置读取，并导入 `app.models` 收集元数据。
 - 当前 `0001_initial_schema.py` 是初始化迁移，包含完整表结构、默认数据和
   `vector`、`pg_trgm` 扩展。
-- 可重建阶段优先直接修改 `0001`，改完用 `make db-reset` 在开发库验证。
-- 进入不可重建阶段后，迁移从 `0002` 开始追加，不再修改已执行的历史迁移。
+- 新建项目直接维护 `0001`，在全新 PostgreSQL 库验证。需要保留的复测数据留在原实例。
 - 迁移只按 PostgreSQL 方言生成和验证。
 
 迁移命令和开发库重建步骤见 [development.md](../docs/development.md#数据库迁移)。

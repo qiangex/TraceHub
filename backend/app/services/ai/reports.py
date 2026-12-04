@@ -1,15 +1,15 @@
 """摘要与周期报表生成。"""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.data_scope import DataScope, apply_item_scope, apply_worklog_scope
 from app.core.time import local_day_bounds, local_today
 from app.models import Item, UpdateLog, Worklog
-from app.models.enums import ITEM_CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS
+from app.models.enums import ITEM_CLOSED_STATUSES, ITEM_STATUS_LABELS, ITEM_TYPE_LABELS, ItemStatus
 from app.services.ai.chat import chat, is_llm_available
 from app.services.ai.prompt import truncate
 
@@ -21,15 +21,10 @@ REPORT_SYSTEM_PROMPT = """你是项目台账助手。
 突出超期项和风险。只使用给定数据，不要编造。"""
 
 
-def _since(days: int) -> datetime:
-    """把"最近 N 天"换算成起始时间戳。"""
-    return local_day_bounds(local_today() - timedelta(days=days - 1))[0]
-
-
 def render_markdown(report: dict) -> str:
     """把周报结果拼成一段可直接发出去的 Markdown。
 
-    正文之后附三段明细，方便贴到群里或邮件里自证数据来源。
+    正文之后附各类明细，方便贴到群里或邮件里自证数据来源。
     """
     lines = [report.get("text", "").strip(), ""]
     for title, entries in (report.get("sections") or {}).items():
@@ -81,13 +76,13 @@ def summarize_item(db: Session, item: Item, *, user_id: int | None = None) -> di
     return {"summary": _fallback_summary(lines), "source": "fallback", "log_count": len(lines)}
 
 
-def _describe(items: list[Item], limit: int = 20) -> list[str]:
+def _describe(items: list[Item]) -> list[str]:
     """生成报表中单条记录的可读描述。"""
     return [
         f"[{item.code}] {item.title}"
         f"（{ITEM_TYPE_LABELS.get(item.type, item.type)}"
         f"{'，' + item.project.name if item.project else ''}）"
-        for item in items[:limit]
+        for item in items
     ]
 
 
@@ -96,6 +91,7 @@ def _fallback_report_text(
     days: int,
     created: int,
     completed: int,
+    canceled: int,
     open_items: int,
     overdue: int,
     worklog_days: float,
@@ -117,7 +113,7 @@ def _fallback_report_text(
     return "\n".join(
         [
             "### 本期进展",
-            f"- 近 {days} 天新增 {created} 条记录，完成 {completed} 条记录。",
+            f"- 近 {days} 天新增 {created} 条记录，完成 {completed} 条，取消 {canceled} 条。",
             f"- 当前仍有 {open_items} 条记录未闭环。",
             "",
             "### 工时投入",
@@ -137,68 +133,52 @@ def build_weekly_report(
     user_id: int | None = None,
 ) -> dict:
     """生成周期报表草稿，供人工确认后发出。"""
-    start_date = local_today() - timedelta(days=days - 1)
-    since = _since(days)
-    active = Item.deleted_at.is_(None)
-
-    def scoped(stmt: Select) -> Select:
-        """按项目和当前数据范围过滤统计查询。"""
-        stmt = apply_item_scope(stmt, data_scope)
-        return stmt.where(Item.project_id == project_id) if project_id is not None else stmt
-
-    created = list(db.execute(scoped(select(Item).where(active, Item.created_at >= since))).unique().scalars())
-    completed = list(
-        db.execute(scoped(select(Item).where(active, Item.completed_at.is_not(None), Item.completed_at >= since)))
-        .unique()
-        .scalars()
+    today = local_today()
+    start_date = today - timedelta(days=days - 1)
+    since, until = local_day_bounds(start_date)[0], local_day_bounds(today)[1]
+    conditions = [Item.deleted_at.is_(None)]
+    if project_id is not None:
+        conditions.append(Item.project_id == project_id)
+    closed_in_period = Item.completed_at.between(since, until)
+    sections_spec = (
+        ("新增", "created", Item.created_at.between(since, until), Item.created_at.desc()),
+        ("已完成", "completed", closed_in_period & (Item.status == ItemStatus.DONE), Item.completed_at.desc()),
+        ("已取消", "canceled", closed_in_period & (Item.status == ItemStatus.WONT_DO), Item.completed_at.desc()),
+        ("超期中", "overdue", Item.status.not_in(ITEM_CLOSED_STATUSES) & (Item.due_date < today), Item.due_date.asc()),
     )
-    open_items = list(
-        db.execute(
-            scoped(select(Item).where(active, Item.status.not_in(list(ITEM_CLOSED_STATUSES))))
-        ).unique().scalars()
+    aggregate = apply_item_scope(
+        select(
+            *(func.count().filter(predicate).label(key) for _, key, predicate, _ in sections_spec),
+            func.count().filter(Item.status.not_in(ITEM_CLOSED_STATUSES)).label("open"),
+        ).select_from(Item).where(*conditions),
+        data_scope,
     )
-    overdue = list(
-        db.execute(
-            scoped(
-                select(Item).where(
-                    active,
-                    Item.status.not_in(list(ITEM_CLOSED_STATUSES)),
-                    Item.due_date.is_not(None),
-                    Item.due_date < local_today(),
-                )
-            )
+    counts = db.execute(aggregate).mappings().one()
+    sections = {}
+    for title, _, predicate, order in sections_spec:
+        stmt = apply_item_scope(
+            select(Item).where(*conditions, predicate).order_by(order, Item.id.desc()).limit(20),
+            data_scope,
         )
-        .unique()
-        .scalars()
-    )
+        sections[title] = _describe(list(db.execute(stmt).unique().scalars()))
+
     worklog_stmt = select(func.coalesce(func.sum(Worklog.days), 0)).where(
         Worklog.work_date >= start_date,
-        Worklog.work_date <= local_today(),
+        Worklog.work_date <= today,
     )
     worklog_stmt = apply_worklog_scope(worklog_stmt, data_scope)
     if project_id is not None:
         worklog_stmt = worklog_stmt.where(Worklog.project_id == project_id)
     worklog_days = float(round(Decimal(db.execute(worklog_stmt).scalar_one() or 0), 2))
 
-    sections = {
-        "新增": _describe(created),
-        "已完成": _describe(completed),
-        "超期中": _describe(overdue),
-    }
-    stats = {
-        "days": days,
-        "created": len(created),
-        "completed": len(completed),
-        "open": len(open_items),
-        "overdue": len(overdue),
-        "worklog_days": worklog_days,
-    }
+    stats = {"days": days, **counts, "worklog_days": worklog_days}
     fallback_text = _fallback_report_text(
         days=days,
-        created=len(created),
-        completed=len(completed),
-        open_items=len(open_items),
-        overdue=len(overdue),
+        created=counts["created"],
+        completed=counts["completed"],
+        canceled=counts["canceled"],
+        open_items=counts["open"],
+        overdue=counts["overdue"],
         worklog_days=worklog_days,
     )
     sources = ["台账"]

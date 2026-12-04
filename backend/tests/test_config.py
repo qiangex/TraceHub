@@ -3,9 +3,11 @@
 from pathlib import Path
 
 import pytest
-from sqlalchemy.engine import make_url
+from alembic.config import Config
+from sqlalchemy.engine import Engine, make_url
 
-from app.core.config import Settings, build_database_url
+from alembic import command
+from app.core.config import Settings, build_database_url, settings
 
 
 def test_default_storage_dir_lives_in_repository_data_directory() -> None:
@@ -94,3 +96,12 @@ def test_production_rejects_unencoded_at_sign_in_database_url() -> None:
             secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
             database_url="postgresql+psycopg://tracehub:p@ss@127.0.0.1:5432/tracehub",
         )
+
+
+def test_alembic_accepts_percent_encoded_database_url(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Alembic 应保留数据库 URL 中已经编码的字符。"""
+    url = engine.url.update_query_dict({"application_name": "tracehub @% migration"})
+    monkeypatch.setattr(settings, "database_url", url.render_as_string(hide_password=False))
+    config = Config(Path(__file__).resolve().parents[1] / "alembic.ini")
+
+    command.current(config)

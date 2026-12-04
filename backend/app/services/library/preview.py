@@ -29,17 +29,21 @@ def preview_document(
     suffix = version.extension.lower()
     if suffix in {".txt", ".md", ".markdown"}:
         text = _decode_text(raw)
+        markdown = suffix in {".md", ".markdown"}
+        truncated = not markdown and len(text) > library_policy.PREVIEW_TEXT_LIMIT
         return LibraryPreviewOut(
-            kind="markdown" if suffix in {".md", ".markdown"} else "text",
+            kind="markdown" if markdown else "text",
             filename=version.original_filename,
             content_type=version.content_type,
-            text=text[: library_policy.PREVIEW_TEXT_LIMIT],
+            # Markdown 的 data URI 可能比纯文本上限更长，保留受上传大小限制的完整原文。
+            text=text[: library_policy.PREVIEW_TEXT_LIMIT] if truncated else text,
             download_url=download_url,
             locator_support=["line", "section"],
             ocr_used=ocr_used,
+            warning="内容过长，仅展示开头部分，请下载原文件查看完整内容" if truncated else None,
         )
     if suffix in {".xlsx", ".xls"}:
-        sheets = library_extract.sheet_preview(version.storage_key, suffix)
+        sheets = library_extract.sheet_preview(version)
         if not sheets:
             text = "\n\n".join(chunk.content for chunk in version.chunks)
             if text:

@@ -148,7 +148,7 @@ def update_unit(
 ):
     """更新被运维单位。"""
     data_scope = resolve_data_scope(db, actor)
-    unit = unit_service.get_unit(db, unit_id, data_scope)
+    unit = unit_service.get_unit(db, unit_id, data_scope, for_update=True)
     return OpsUnitDetail.model_validate(unit_service.update_unit(db, unit, payload, actor, data_scope))
 
 
@@ -160,7 +160,7 @@ def delete_unit(
 ) -> None:
     """未锁定单位移入回收站。"""
     data_scope = resolve_data_scope(db, actor)
-    unit = unit_service.get_unit(db, unit_id, data_scope)
+    unit = unit_service.get_unit(db, unit_id, data_scope, for_update=True)
     unit_service.soft_delete_unit(db, unit, actor)
 
 
@@ -172,7 +172,7 @@ def restore_unit(
 ):
     """从回收站恢复单位。"""
     data_scope = resolve_data_scope(db, actor)
-    unit = unit_service.get_unit(db, unit_id, data_scope, include_deleted=True)
+    unit = unit_service.get_unit(db, unit_id, data_scope, include_deleted=True, for_update=True)
     return OpsUnitDetail.model_validate(unit_service.restore_unit(db, unit, actor))
 
 
@@ -185,7 +185,7 @@ def lock_unit(
 ):
     """创建人锁定单位。"""
     data_scope = resolve_data_scope(db, actor)
-    unit = unit_service.get_unit(db, unit_id, data_scope)
+    unit = unit_service.get_unit(db, unit_id, data_scope, for_update=True)
     return OpsUnitDetail.model_validate(unit_service.lock_unit(db, unit, payload, actor))
 
 
@@ -198,7 +198,7 @@ def unlock_unit(
 ):
     """解锁单位。"""
     data_scope = resolve_data_scope(db, actor)
-    unit = unit_service.get_unit(db, unit_id, data_scope)
+    unit = unit_service.get_unit(db, unit_id, data_scope, for_update=True)
     return OpsUnitDetail.model_validate(unit_service.unlock_unit(db, unit, payload, actor))
 
 

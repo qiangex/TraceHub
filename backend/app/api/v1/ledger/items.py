@@ -314,13 +314,9 @@ def restore_item(
     actor: Annotated[User, Depends(require_menu_permission(PERM_ITEM_EDIT, *ITEM_WRITE_MENUS))],
 ):
     """从回收站恢复。"""
-    item = item_service.get_item(
-        db,
-        item_id,
-        include_deleted=True,
-        data_scope=resolve_data_scope(db, actor),
-    )
-    return item_service.build_item_detail(db, item_service.restore(db, item, actor), resolve_data_scope(db, actor))
+    data_scope = resolve_data_scope(db, actor)
+    item = item_service.get_item(db, item_id, include_deleted=True, data_scope=data_scope, for_update=True)
+    return item_service.build_item_detail(db, item_service.restore(db, item, actor), data_scope)
 
 
 @router.post("/{item_id}/status", response_model=ItemDetail, summary="变更状态")

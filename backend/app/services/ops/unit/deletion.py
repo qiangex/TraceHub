@@ -259,12 +259,7 @@ def purge_units(
         )
 
     stmt = apply_ops_scope(select(OpsUnit).where(OpsUnit.deleted_at.is_not(None)), data_scope)
-    stmt = stmt.options(
-        selectinload(OpsUnit.servers),
-        selectinload(OpsUnit.deployments),
-        selectinload(OpsUnit.databases),
-        selectinload(OpsUnit.attachments),
-    )
+    stmt = _lock_purge_units(stmt)
     if purge_all:
         units = list(db.execute(stmt).scalars())
         missing: list[int] = []
@@ -274,15 +269,26 @@ def purge_units(
         found_ids = {unit.id for unit in units}
         missing = [unit_id for unit_id in unique_ids if unit_id not in found_ids]
 
-    storage_keys = _purge_loaded_units(
+    records = _purge_loaded_units(
         db,
         units,
         purged_by_id=actor.id,
         purged_by_name=actor.display_name or actor.username,
     )
     db.commit()
-    _delete_storage_keys(storage_keys)
+    if records:
+        cleanup_purge_files(db, [record.id for record in records])
     return len(units), missing
+
+
+def _lock_purge_units(stmt):
+    # 和恢复操作竞争同一行锁，取得锁时数据库会重新检查回收站条件。
+    return stmt.order_by(OpsUnit.id).with_for_update(of=OpsUnit).execution_options(populate_existing=True).options(
+        selectinload(OpsUnit.servers),
+        selectinload(OpsUnit.deployments),
+        selectinload(OpsUnit.databases),
+        selectinload(OpsUnit.attachments),
+    )
 
 
 def purge_due_units(db: Session, now: datetime | None = None) -> int:
@@ -290,31 +296,24 @@ def purge_due_units(db: Session, now: datetime | None = None) -> int:
     due_at = now or utcnow()
     units = list(
         db.execute(
-            select(OpsUnit)
-            .where(
-                OpsUnit.deleted_at.is_not(None),
-                OpsUnit.purge_after.is_not(None),
-                OpsUnit.purge_after <= due_at,
-            )
-            .order_by(OpsUnit.purge_after, OpsUnit.id)
-            .options(
-                selectinload(OpsUnit.servers),
-                selectinload(OpsUnit.deployments),
-                selectinload(OpsUnit.databases),
-                selectinload(OpsUnit.attachments),
+            _lock_purge_units(
+                select(OpsUnit).where(
+                    OpsUnit.deleted_at.is_not(None),
+                    OpsUnit.purge_after.is_not(None),
+                    OpsUnit.purge_after <= due_at,
+                )
             )
         ).scalars()
     )
     if not units:
         return 0
-    storage_keys = _purge_loaded_units(
+    _purge_loaded_units(
         db,
         units,
         purged_by_id=None,
         purged_by_name="系统自动清理",
     )
     db.commit()
-    _delete_storage_keys(storage_keys)
     return len(units)
 
 
@@ -407,16 +406,15 @@ def _purge_loaded_units(
     *,
     purged_by_id: int | None,
     purged_by_name: str,
-) -> list[str]:
-    """为单位批量生成删除凭证并交给 ORM 级联删除，返回待清理的附件键。"""
+) -> list[OpsPurgeRecord]:
+    """将删除凭证、待清理附件和业务删除提交到同一事务。"""
     now = utcnow()
-    storage_keys: list[str] = []
+    records: list[OpsPurgeRecord] = []
     for unit in units:
         request = _latest_approved_request(db, unit.id)
         change_count = db.execute(
             select(func.count(OpsChangeLog.id)).where(OpsChangeLog.unit_id == unit.id)
         ).scalar_one()
-        storage_keys.extend(attachment.storage_key for attachment in unit.attachments)
         record = OpsPurgeRecord(
             certificate_no=f"OPS-DEL-{now:%Y%m%d}-{unit.id}-{uuid4().hex[:6].upper()}",
             unit_id_snapshot=unit.id,
@@ -447,17 +445,36 @@ def _purge_loaded_units(
             database_count=len(unit.databases),
             attachment_count=len(unit.attachments),
             change_log_count=int(change_count),
+            pending_storage_keys=[attachment.storage_key for attachment in unit.attachments],
         )
         db.add(record)
+        records.append(record)
         db.delete(unit)
-    return storage_keys
+    return records
 
 
-def _delete_storage_keys(storage_keys: list[str]) -> None:
-    """数据库删除提交后清理附件文件，失败留日志供巡检。"""
+def cleanup_purge_files(db: Session, record_ids: list[int] | None = None) -> int:
+    """删除凭证中的待清理附件，失败项保留到下次定时重试。"""
+    stmt = select(OpsPurgeRecord).where(OpsPurgeRecord.pending_storage_keys != [])
+    if record_ids is not None:
+        stmt = stmt.where(OpsPurgeRecord.id.in_(record_ids))
+    records = db.execute(
+        stmt.order_by(OpsPurgeRecord.id)
+        .with_for_update(of=OpsPurgeRecord, skip_locked=True)
+        .execution_options(populate_existing=True)
+    ).scalars().all()
+    removed = 0
     storage = get_storage()
-    for key in storage_keys:
-        try:
-            storage.delete(key)
-        except Exception:
-            logger.warning("清理运维档案附件失败: %s", key, exc_info=True)
+    for record in records:
+        remaining = []
+        for storage_key in record.pending_storage_keys:
+            try:
+                storage.delete(storage_key)
+            except Exception:
+                remaining.append(storage_key)
+                logger.warning("清理运维档案附件失败: %s", storage_key, exc_info=True)
+            else:
+                removed += 1
+        record.pending_storage_keys = remaining
+    db.commit()
+    return removed

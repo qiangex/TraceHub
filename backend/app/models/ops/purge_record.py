@@ -2,7 +2,8 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, utcnow
@@ -40,3 +41,6 @@ class OpsPurgeRecord(Base, TimestampMixin):
     database_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     attachment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     change_log_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    pending_storage_keys: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb"), nullable=False
+    )

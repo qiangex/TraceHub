@@ -13,6 +13,7 @@ const appStore = useAppStore();
   <ButtonIcon
     icon="majesticons:color-swatch-line"
     :tooltip-content="$t('icon.themeConfig')"
+    :aria-label="$t('icon.themeConfig')"
     @click="appStore.openThemeDrawer"
   />
 </template>

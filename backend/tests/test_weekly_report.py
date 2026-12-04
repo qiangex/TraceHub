@@ -34,6 +34,7 @@ def test_fallback_report_rounds_average_worklog():
         days=14,
         created=0,
         completed=0,
+        canceled=0,
         open_items=1,
         overdue=0,
         worklog_days=3.5,

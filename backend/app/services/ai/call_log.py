@@ -1,11 +1,13 @@
 """AI 模型调用记录查询与统计。"""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import case, distinct, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import case, distinct, func, or_, select, update
+from sqlalchemy.orm import Session, defer
 
+from app.core.config import settings
+from app.db.base import utcnow
 from app.models import AiCallLog
 from app.schemas.ai.call_log import AiCallLogOption, AiCallLogOptions, AiCallLogSummary
 
@@ -28,6 +30,7 @@ def list_call_logs(
     rows = list(
         db.execute(
             select(AiCallLog)
+            .options(defer(AiCallLog.request_body), defer(AiCallLog.response_body))
             .where(*conditions)
             .order_by(AiCallLog.created_at.desc(), AiCallLog.id.desc())
             .offset((page - 1) * page_size)
@@ -118,6 +121,21 @@ def list_call_log_options(db: Session) -> AiCallLogOptions:
         models=models,
         scenes=scenes,
     )
+
+
+def clear_expired_call_log_bodies(db: Session) -> int:
+    """清除到期正文并保留审计条目和用量。"""
+    cutoff = utcnow() - timedelta(days=settings.ai_log_body_retention_days)
+    result = db.execute(
+        update(AiCallLog)
+        .where(
+            AiCallLog.created_at < cutoff,
+            or_(AiCallLog.request_body.is_not(None), AiCallLog.response_body.is_not(None)),
+        )
+        .values(request_body=None, response_body=None)
+    )
+    db.commit()
+    return result.rowcount
 
 
 def _log_conditions(

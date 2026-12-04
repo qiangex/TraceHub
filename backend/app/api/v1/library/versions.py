@@ -151,7 +151,7 @@ def reprocess_library_version(
     job = version_service.enqueue_reprocess(db, version, actor)
     if settings.library_inline_processing:
         background_tasks.add_task(run_library_job, job.id, session_engine(db))
-    return Message(detail="已重新加入处理队列")
+    return Message(detail="已安排重新处理")
 
 
 @router.post(

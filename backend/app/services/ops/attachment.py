@@ -80,6 +80,7 @@ def create_attachments_from_upload(
     actor: User,
     *,
     uploads: Iterable[OpsAttachmentUpload],
+    data_scope: DataScope | None = None,
 ) -> list[OpsAttachment]:
     """批量保存附件；任一文件失败时回滚全部记录并清理已写入文件。"""
     ensure_unit_editable(unit)
@@ -90,6 +91,7 @@ def create_attachments_from_upload(
     storage = get_storage()
     attachments: list[OpsAttachment] = []
     storage_keys: list[str] = []
+    staged: list[tuple[str, str, str, int, str]] = []
     try:
         for upload in upload_list:
             safe_name = Path(upload.filename or "").name or "attachment"
@@ -97,6 +99,12 @@ def create_attachments_from_upload(
             storage_key = ops_attachment_key(unit.id, Path(safe_name).suffix)
             size, sha256 = _write_upload(storage, storage_key, upload.stream)
             storage_keys.append(storage_key)
+            staged.append((safe_name, normalized_type, storage_key, size, sha256))
+
+        # 文件写入期间仍可发起审批，锁住单位后再发布数据库记录。
+        unit = get_unit(db, unit.id, data_scope, for_update=True)
+        ensure_unit_editable(unit)
+        for safe_name, normalized_type, storage_key, size, sha256 in staged:
             attachment = OpsAttachment(
                 unit=unit,
                 uploader_id=actor.id,
@@ -237,7 +245,7 @@ def delete_attachment(
     data_scope: DataScope | None,
 ) -> None:
     """软删除附件。"""
-    unit = get_unit(db, attachment.unit_id, data_scope)
+    unit = get_unit(db, attachment.unit_id, data_scope, for_update=True)
     ensure_child_deletable(db, unit, actor)
     attachment.deleted_at = utcnow()
     attachment.deleted_by_id = actor.id
@@ -261,7 +269,7 @@ def restore_attachment(
     data_scope: DataScope | None,
 ) -> OpsAttachment:
     """恢复附件。"""
-    unit = get_unit(db, attachment.unit_id, data_scope)
+    unit = get_unit(db, attachment.unit_id, data_scope, for_update=True)
     ensure_unit_editable(unit)
     if attachment.deleted_at is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="附件不在回收站")
