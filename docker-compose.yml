@@ -1,89 +1,51 @@
-# TraceHub 的单机部署编排。
+# TraceHub 部署命令速查，在仓库根目录运行。
+# 首次部署先配置 .env 和外部数据库，再执行迁移和管理员初始化。完整流程见 docs/guide.md 的「首次部署」。
 #
-#   docker compose up -d postgres        # 只起数据库（开发期连它）
-#   docker compose --profile backend up -d   # 数据库 + API + 文档 Worker
-#   docker compose --profile web up -d   # 数据库 + API + 文档 Worker + 前端站点
-#   docker compose down                  # 停掉；数据库卷和宿主机附件目录不会丢
+# 构建并启动，选一种部署方式
+# docker compose up -d --build                # 整套部署（API、Worker、Web）
+# docker compose up -d --build api doc-worker # 仅后端（宿主机 Nginx 托管前端）
 #
-# 变量取自同目录的 .env（先 cp .env.example .env）。
-#
-# 命名约定：
-#   项目名    tracehub
-#   容器      tracehub-postgres / tracehub-api / tracehub-doc-worker
-#   数据      tracehub-postgres-data（数据库卷）/ 宿主机附件目录（默认 ./data/uploads）
-#   网络      tracehub-net，服务之间用服务名互访（postgres:5432）
-#   镜像标签  显式写 PostgreSQL 主版本，不追 latest
-#
-# 宿主端口：TRACEHUB_DB_PORT 默认 55432。本机 5432 常被别的 Postgres 占着，
-# 容器之间走 postgres:5432，只有"从宿主机连库"时才用得到这个映射。
+# 日常运维
+# docker compose ps                           # 查看状态
+# docker compose logs --tail=100 -f           # 跟踪日志
+# docker compose stop                         # 停止服务
 
 name: tracehub
 
-services:
-  # PostgreSQL 16 + pgvector：AI 那一步的向量直接落在同一个库里，不额外引组件
-  postgres:
-    image: pgvector/pgvector:pg16
-    container_name: tracehub-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-tracehub}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
-      POSTGRES_DB: ${POSTGRES_DB:-tracehub}
-    ports:
-      - "127.0.0.1:${TRACEHUB_DB_PORT:-55432}:5432"
-    volumes:
-      - tracehub-postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tracehub} -d ${POSTGRES_DB:-tracehub}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - tracehub-net
+x-backend-environment: &backend-environment
+  # Compose 默认使用生产配置，开发环境可通过 .env 显式覆盖。
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  DATABASE_URL: ${DATABASE_URL:?请配置外部 PostgreSQL 的 DATABASE_URL}
+  SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+  STORAGE_DIR: /app/data/uploads
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+  OPS_RECYCLE_RETENTION_DAYS: ${OPS_RECYCLE_RETENTION_DAYS:-30}
+  OPS_CONFIG_ENCRYPTION_KEY: ${OPS_CONFIG_ENCRYPTION_KEY:-}
+  TZ: ${TZ:-Asia/Shanghai}
+  TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
+  # Compose 中的资料处理交给独立 Worker。
+  LIBRARY_INLINE_PROCESSING: "false"
+  LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
+  AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
+  LOCAL_AI_ALLOWED_HOSTS: ${LOCAL_AI_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
 
+services:
   api:
-    # 默认不随 `up` 启动。backend 只起后端；web 额外带上前端站点。
-    profiles: ["backend", "web"]
     build:
       context: ./backend
     container_name: tracehub-api
     restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
     environment:
-      # 默认 production；本地用开发 .env 跑整套 Compose 时由 .env 覆盖
-      ENVIRONMENT: ${ENVIRONMENT:-production}
-      POSTGRES_USER: ${POSTGRES_USER:-tracehub}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
-      POSTGRES_DB: ${POSTGRES_DB:-tracehub}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      # API 启动时显式提供，避免生产环境悄悄用上开发默认值。
-      # 不用 ${VAR:?}：Compose 会在选择服务前解析整个文件，导致只启动
-      # postgres 的 `make db` 也被 API 专用变量拦截。
-      SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
+      <<: *backend-environment
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
       LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
       LOGIN_IP_MAX_ATTEMPTS: ${LOGIN_IP_MAX_ATTEMPTS:-20}
       LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-300}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
-      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
-      STORAGE_DIR: /app/data/uploads
-      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
-      OPS_RECYCLE_RETENTION_DAYS: ${OPS_RECYCLE_RETENTION_DAYS:-30}
       AI_LOG_BODY_RETENTION_DAYS: ${AI_LOG_BODY_RETENTION_DAYS:-7}
-      OPS_CONFIG_ENCRYPTION_KEY: ${OPS_CONFIG_ENCRYPTION_KEY:-}
-      TZ: ${TZ:-Asia/Shanghai}
-      TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
-      # 生产请求只入队；转换 / OCR / 向量由 doc-worker 消费。
-      LIBRARY_INLINE_PROCESSING: "false"
-      LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:9527}
-      AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
-      LOCAL_AI_ALLOWED_HOSTS: ${LOCAL_AI_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
-    # 对外端口统一走 web 服务的 Nginx，API 只在内部网络暴露；保留端口映射便于
-    # 仅启动 backend profile 时直接访问 /health 和 Swagger。
+    # API 端口仅绑定宿主机回环地址，供宿主机 Nginx 转发、本地健康检查和 Swagger 使用。
     ports:
       - "127.0.0.1:${TRACEHUB_API_PORT:-18080}:8000"
     volumes:
@@ -101,13 +63,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-    command: >
-      sh -c "alembic upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   web:
     # 前端静态站点 + /api/ 反向代理；与 api、doc-worker 一起构成完整站点。
-    profiles: ["web"]
     build:
       context: ./frontend
     container_name: tracehub-web
@@ -126,37 +84,17 @@ services:
       - no-new-privileges:true
 
   doc-worker:
-    profiles: ["backend", "web"]
     build:
       context: ./backend
       dockerfile: Dockerfile.doc-worker
     container_name: tracehub-doc-worker
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
       api:
         condition: service_healthy
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-production}
-      POSTGRES_USER: ${POSTGRES_USER:-tracehub}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须配置}
-      POSTGRES_DB: ${POSTGRES_DB:-tracehub}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      SECRET_KEY: ${SECRET_KEY:?生产环境必须通过环境变量提供 SECRET_KEY}
-      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      <<: *backend-environment
       HOME: /tmp
-      STORAGE_DIR: /app/data/uploads
-      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
-      OPS_RECYCLE_RETENTION_DAYS: ${OPS_RECYCLE_RETENTION_DAYS:-30}
-      OPS_CONFIG_ENCRYPTION_KEY: ${OPS_CONFIG_ENCRYPTION_KEY:-}
-      TZ: ${TZ:-Asia/Shanghai}
-      TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
-      LIBRARY_INLINE_PROCESSING: "false"
-      LIBRARY_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
-      AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
-      LOCAL_AI_ALLOWED_HOSTS: ${LOCAL_AI_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
     volumes:
       - ${TRACEHUB_UPLOAD_DIR:-./data/uploads}:/app/data/uploads
     networks:
@@ -171,10 +109,6 @@ services:
     mem_limit: ${LIBRARY_WORKER_MEMORY_LIMIT:-2g}
     cpus: ${LIBRARY_WORKER_CPUS:-2}
     stop_grace_period: 30s
-
-volumes:
-  tracehub-postgres-data:
-    name: tracehub-postgres-data
 
 networks:
   tracehub-net:

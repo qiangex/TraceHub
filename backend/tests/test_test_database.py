@@ -3,7 +3,7 @@
 import pytest
 from conftest import _test_database_urls
 
-APP_URL = "postgresql+psycopg://tracehub:secret@127.0.0.1:55432/tracehub"
+APP_URL = "postgresql+psycopg://tracehub:secret@db.example.com:5432/tracehub"
 
 
 @pytest.fixture(autouse=True)
@@ -12,8 +12,11 @@ def _reset_database():
 
 
 @pytest.mark.parametrize(
-    "override",
+    "test_database_url",
     [
+        None,
+        "",
+        "invalid",
         APP_URL,
         APP_URL.replace("/tracehub", "/postgres"),
         APP_URL.replace("/tracehub", "/tracehub_test?dbname=tracehub"),
@@ -22,9 +25,9 @@ def _reset_database():
         "sqlite:///tracehub_test",
     ],
 )
-def test_unsafe_database_url_is_rejected(override):
+def test_unsafe_database_url_is_rejected(test_database_url):
     with pytest.raises(ValueError, match="TEST_DATABASE_URL"):
-        _test_database_urls(APP_URL, override)
+        _test_database_urls(APP_URL, test_database_url)
 
 
 def test_application_database_cannot_be_explicit_test_prefix():

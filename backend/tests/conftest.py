@@ -4,14 +4,9 @@
 每次运行创建独立的 `tracehub_test_<随机后缀>` 库，结束时删除。每个用例开始前
 清空这次运行的表并把自增归零。
 
-跑测试前先把库起起来：
-    docker compose up -d postgres
-
-换库用环境变量：
-    TEST_DATABASE_URL=postgresql+psycopg://user:pw@host:5432/tracehub_test uv run pytest
+在 .env 或环境变量中显式配置 TEST_DATABASE_URL，指向外部开发或测试实例。
 """
 
-import os
 import re
 from collections.abc import Iterator
 from uuid import uuid4
@@ -20,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, Connection, Engine, make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -32,13 +28,18 @@ from app.models import Dept, Menu, Project, Role, User
 from app.services.system.menu import STATIC_ROUTES
 
 
-def _test_database_urls(database_url: str, override: str | None) -> tuple[URL, URL]:
+def _test_database_urls(database_url: str, test_database_url: str | None) -> tuple[URL, URL]:
     """解析测试连接，将配置库名作为临时库的前缀。"""
+    if not test_database_url:
+        raise ValueError("必须显式配置 TEST_DATABASE_URL，指向独立测试库")
     app_url = make_url(database_url)
-    url = make_url(override) if override is not None else app_url.set(database=f"{app_url.database}_test")
+    try:
+        url = make_url(test_database_url)
+    except (ArgumentError, ValueError) as exc:
+        raise ValueError("TEST_DATABASE_URL 格式不正确") from exc
+    if url.drivername != "postgresql+psycopg" or not url.host or not url.username or "@" in url.host:
+        raise ValueError("TEST_DATABASE_URL 必须使用 postgresql+psycopg 并包含有效的用户名和主机")
     prefix = url.database or ""
-    if url.get_backend_name() != "postgresql":
-        raise ValueError("TEST_DATABASE_URL 必须指向 PostgreSQL")
     if prefix == app_url.database or not re.fullmatch(r"[a-z][a-z0-9_]*_test", prefix):
         raise ValueError("TEST_DATABASE_URL 必须使用独立的、以 _test 结尾的数据库名")
     if {"dbname", "database"} & url.query.keys():
@@ -56,7 +57,7 @@ def _check_database(conn: Connection, expected: str) -> None:
 @pytest.fixture(scope="session")
 def engine() -> Iterator[Engine]:
     """创建本次 pytest 独占的数据库，结束后只删除本次建的库。"""
-    admin_url, test_url = _test_database_urls(settings.database_url, os.getenv("TEST_DATABASE_URL"))
+    admin_url, test_url = _test_database_urls(settings.database_url, settings.test_database_url)
     test_name = test_url.database
     assert test_name is not None
     admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")

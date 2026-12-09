@@ -7,13 +7,12 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STORAGE_DIR = PROJECT_ROOT / "data" / "uploads"
 DEFAULT_SECRET_KEY = "dev-only-secret-key-change-me-in-production"
-DEFAULT_DATABASE_URL = "postgresql+psycopg://tracehub:tracehub@127.0.0.1:55432/tracehub"
 MIN_PROD_SECRET_KEY_LENGTH = 32
 MIN_PROD_DB_PASSWORD_LENGTH = 12
 WEAK_SECRET_KEYS = {
@@ -38,28 +37,12 @@ WEAK_DATABASE_PASSWORDS = {
 }
 
 
-def build_database_url(
-    user: str,
-    password: str,
-    host: str,
-    port: int,
-    database: str,
-) -> str:
-    """用 SQLAlchemy URL 构造器编码用户名和口令，避免特殊字符破坏连接串。"""
-    return URL.create(
-        "postgresql+psycopg",
-        username=user,
-        password=password,
-        host=host,
-        port=port,
-        database=database,
-    ).render_as_string(hide_password=False)
-
-
 class Settings(BaseSettings):
     """应用运行时配置。"""
     # 本地后端和 docker compose 共用仓库根目录的 .env；容器内仍由 compose 注入环境变量。
-    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore", case_sensitive=False)
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env", extra="ignore", case_sensitive=False, hide_input_in_errors=True
+    )
 
     app_name: str = "TraceHub"
     environment: Literal["development", "test", "production"] = "development"
@@ -69,15 +52,8 @@ class Settings(BaseSettings):
     # 本地时区：决定"今天/本周"这类日历口径，也决定超期判断按哪一天算
     timezone: str = "Asia/Shanghai"
 
-    # 数据库：PostgreSQL 16 + pgvector（容器见仓库根目录 docker-compose.yml）。
-    # 默认值对齐本地容器；生产用环境变量或 .env 覆盖。
-    database_url: str = DEFAULT_DATABASE_URL
-    # Compose 用独立参数构造连接串，避免口令里的 @ / : / 等字符被直接拼坏。
-    postgres_user: str = "tracehub"
-    postgres_password: str = ""
-    postgres_host: str = "postgres"
-    postgres_port: int = 5432
-    postgres_db: str = "tracehub"
+    database_url: str = Field(repr=False)
+    test_database_url: str | None = Field(default=None, repr=False)
 
     # 认证
     # HS256 建议密钥不短于 32 字节；生产务必通过环境变量覆盖
@@ -162,16 +138,21 @@ class Settings(BaseSettings):
         return _project_path(value)
 
     @model_validator(mode="after")
-    def _reject_insecure_defaults(self) -> "Settings":
-        """生产环境拒绝默认密钥和弱数据库配置。"""
-        if "database_url" not in self.model_fields_set and self.postgres_password:
-            self.database_url = build_database_url(
-                self.postgres_user,
-                self.postgres_password,
-                self.postgres_host,
-                self.postgres_port,
-                self.postgres_db,
-            )
+    def _validate_runtime_config(self) -> "Settings":
+        """校验外部数据库连接和生产凭据。"""
+        try:
+            database = make_url(self.database_url)
+        except (ArgumentError, ValueError) as exc:
+            raise ValueError("DATABASE_URL 格式不正确") from exc
+        if "@" in (database.host or ""):
+            raise ValueError("DATABASE_URL 中的口令含未编码的 @，请先做 URL 编码")
+        if database.drivername != "postgresql+psycopg" or not all(
+            (database.username, database.host, database.database)
+        ):
+            raise ValueError("DATABASE_URL 必须使用 postgresql+psycopg 并包含用户名、主机和库名")
+        if {"dbname", "database"} & database.query.keys():
+            raise ValueError("DATABASE_URL 的查询参数不得覆盖数据库名")
+
         if self.environment != "production":
             return self
 
@@ -184,12 +165,6 @@ class Settings(BaseSettings):
         ):
             raise ValueError("生产环境必须使用至少 32 位且足够随机的 SECRET_KEY")
 
-        if self.database_url.count("@") > 1:
-            raise ValueError("DATABASE_URL 中的口令含未编码的 @，请使用 POSTGRES_* 参数或先做 URL 编码")
-        try:
-            database = make_url(self.database_url)
-        except ArgumentError as exc:
-            raise ValueError("DATABASE_URL 格式不正确") from exc
         password = database.password or ""
         if (
             len(password) < MIN_PROD_DB_PASSWORD_LENGTH

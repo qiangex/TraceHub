@@ -4,8 +4,8 @@ TraceHub 的桌面 Web 前端，基于 [SoybeanAdmin](https://github.com/soybean
 v2.3.0（MIT）搭建，只增加 TraceHub 业务页面。
 
 本文负责前端底座、路由生成、请求层、E2E 和生产构建入口。
-本地环境和通用命令见 [development.md](../docs/development.md)，编码约定见
-[standards.md](../docs/standards.md)，生产部署和运维见 [operations.md](../docs/operations.md)。
+本地环境和通用命令见 [本地开发](../docs/guide.md#本地开发)，编码约定见
+[standards.md](../docs/standards.md)，生产部署和运维见 [运维指南](../docs/guide.md#生产部署与运维)。
 
 ## 1. 技术底座
 
@@ -15,7 +15,7 @@ v2.3.0（MIT）搭建，只增加 TraceHub 业务页面。
 
 ## 2. 本地开发
 
-完整环境准备和启动顺序见 [development.md](../docs/development.md#日常启动)。
+完整环境准备和启动顺序见 [本地开发](../docs/guide.md#本地开发)。
 依赖安装必须使用 `package.json` 声明的 `pnpm@12.10.1`，不要使用不匹配的全局
 pnpm 版本。开发期请求走 `/proxy-default`，由 Vite 转发到
 `http://127.0.0.1:18080/api/v1`。
@@ -53,7 +53,7 @@ elegant-router 会扫描 `src/views/` 生成 `src/router/elegant/`，该目录�
 ## 6. 检查与测试
 
 完整验证命令、首次安装浏览器和浏览器检查清单见
-[development.md](../docs/development.md#验证门禁)。
+[验证门禁](../docs/guide.md#验证门禁)。
 E2E 默认使用 mock API，不依赖本地数据库；需要验证真实登录和接口链路时运行
 `pnpm test:e2e:real`，只指向开发或测试环境。
 
@@ -65,8 +65,8 @@ pnpm build
 
 构建使用 `.env.prod`，请求前缀为 `/api/v1`。将 `dist/` 交给静态服务器托管，
 并确保 `/api/v1` 反向代理到后端；`frontend/Dockerfile` 已经把这套静态托管 +
-反向代理打包成镜像，`docker compose --profile web up -d` 可直接使用。两种托管
-方式的取舍和生产配置见 [operations.md](../docs/operations.md#前端托管)。
+反向代理打包成镜像，`docker compose up -d` 可直接使用。两种托管
+方式的取舍和生产配置见 [前端托管](../docs/guide.md#前端托管)。
 
 运维附件的 Word / Excel / PowerPoint 预览由 File Viewer 在浏览器内完成。
 `@file-viewer/vite-plugin` 会在开发和构建时把 Worker/WASM 资源复制到

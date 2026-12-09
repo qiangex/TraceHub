@@ -1,20 +1,14 @@
 # TraceHub 开发规范
 
-这份文档是 TraceHub 的编码约定唯一来源。新增或修改功能都按这里写；
-碰到不合规的旧代码，改到哪就修到哪。
+协作规则见 [AGENTS.md](../AGENTS.md)，本地开发和验证命令见 [本地开发](guide.md#本地开发)。
 
-本地开发、命令和排障见 [development.md](development.md)，部署和运维见
-[operations.md](operations.md)。本文维护编码、评审和口径规则，不重复完整命令、
-环境步骤和部署流程。
+## 1. 接口契约
 
-## 1. 通用原则
-
-1. 只用框架和依赖的官方支持写法，不绕框架、不改依赖源码、不用私有 API。
-2. 技术方案从本项目需求推导，不照搬其他项目或历史习惯。
-3. 按既有分层写，不新增平行结构、别名文件或兼容入口。
-4. 新建项目直接维护当前契约和 `0001` 初始化迁移。已确认无现行用途的历史兼容代码随改动移除。
-5. 改行为就要补测试并执行对应检查，不写“应该能跑”。
-6. 前端以 SoybeanAdmin 为准；本文没写到的细节先看底座实现。
+- 业务接口默认使用 `/api/v1` 前缀。参数和响应见 [Swagger 入口](guide.md#日常启动)。
+- JSON 接口直接返回数据，以 HTTP 状态码表示结果。错误用
+  `HTTPException(detail="中文可读文案")`。
+- 除登录外，业务接口要求 Bearer Token。`/health` 无需登录。退出时递增用户的令牌版本，
+  使已签发的旧令牌失效。
 
 ## 2. 项目结构
 
@@ -213,7 +207,7 @@ test_self_data_scope_filters_records_worklogs_project_summary_and_reminders
   `hideInMenu`，避免菜单出现点不动的分组。
 - 免登录、异常页和外部页改 `router/routes/builtin.ts`，不要删除生成路由后重建。
 - 必须修改底座文件时在明面上改，并写一句修改原因，方便同步上游。
-  底座页面与核心壳层的边界见 4.7。
+  底座页面与核心壳层的边界见 4.7。本文未覆盖的用法参照底座实现。
 - 多标签页、主题、水印、菜单搜索和 i18n 等底座能力不能裁剪。
 - 内置登录页 `views/_builtin/login/modules/` 是唯一目录结构例外。
 
@@ -227,7 +221,6 @@ test_self_data_scope_filters_records_worklogs_project_summary_and_reminders
 - 类型写在 `typings/api/<域>.d.ts`，页面直接使用 `Api.<域>.*`，不写 import。
 - 同一实体命名空间内用 `ListItem / Detail / Brief / CreatePayload / UpdatePayload`；
   专用操作才用 `CommitPayload`、`ResolvePayload`。
-- API 是标准 REST：HTTP 状态码即结果，响应体就是数据，不包 `{ code, data }`。
 - `createFlatRequest` 返回 `{ data, error, response }`，必须判断 `error === null`。
 - 查询参数统一用 `toQueryParams()`；空值会被丢弃，数组会转成重复参数。
 - 下载请求声明 `request<Blob, 'blob'>({ ..., responseType: 'blob' })`，
@@ -319,7 +312,7 @@ test_self_data_scope_filters_records_worklogs_project_summary_and_reminders
   业务页面或系统管理页面。
 - 修改核心壳层文件必须写清修改原因、影响范围和上游同步点；不得顺手重写、
   裁剪或扩大底座能力。
-- 主题或桌面样式变化按 [development.md](development.md#浏览器检查) 执行浏览器
+- 主题或桌面样式变化按 [浏览器检查](guide.md#浏览器检查) 执行浏览器
   检查；不新增移动端 E2E、平板断点或小屏专属交互。
 
 ## 5. 后端规范
@@ -332,7 +325,7 @@ test_self_data_scope_filters_records_worklogs_project_summary_and_reminders
 - 权限码只在 `core/permissions.py` 定义，前端镜像放 `constants/permissions.ts`。
 - 角色授权树只返回操作者可授予的菜单和父链，保存时后端必须再次复核。
 - 父子联动授权要区分“级联选择”和“已有独立勾选”的回显，避免保存时扩大权限。
-- 记录、工时、统计、提醒等查询必须经过 `core/data_scope.py`，不能只做菜单鉴权。
+- 记录、项目、工时、资料、统计和提醒等查询必须经过 `core/data_scope.py`，不能只做菜单鉴权。
 - 报工按发生时的项目归属核算。台账换项目时保留已有报工归属，详情逐笔展示项目。
 - 查询参数写成 `Annotated[..., Query(description="...")]`；条件多的列表用 dataclass
   配合 `Depends`。
@@ -351,6 +344,17 @@ def list_items(
     ...
 ```
 
+#### 运维档案安全边界
+
+- 服务器和数据库密码必须加密入库，只以掩码展示；查看明文需要
+  `ops:secret:view` 并写入审计，列表、详情、日志、导出和删除凭证不得出现明文。
+- 变更记录保留字段级旧值和新值；密码只记录“已修改”。彻底删除时业务数据和
+  变更记录一起删除。
+- 锁定只禁止删除，不禁止修改。锁定单位只能通过删除申请进入回收站；
+  待审批期间冻结编辑和附件操作，管理员强制解锁必须填写原因。
+- 删除审批和彻底删除默认只授予系统管理员。删除凭证永久保留，但不得包含密码、
+  服务器地址、业务明细、附件名或字段变更前后值。
+
 ### 5.2 Schema 与模型
 
 - 约束写在 Pydantic `Field` 上，不靠业务代码兜底。
@@ -365,8 +369,8 @@ def list_items(
 ### 5.3 迁移、时间与存储
 
 - 表结构只通过 Alembic 变更，禁止 `create_all`。
-- 可重建阶段优先直接修改 `0001_initial_schema.py`，然后重建数据库验证；
-  进入不可重建阶段后，从 `0002` 起追加迁移。
+- 当前直接维护 `0001_initial_schema.py`，在新的空 PostgreSQL 库验证。步骤见
+  [数据库迁移](guide.md#数据库迁移)。
 - 数据库时间统一存 UTC 且不带时区。
 - 页面上的“今天 / 本周”按 `TIMEZONE` 计算，只使用
   `core/time.py` 的 `local_today` / `local_day_bounds` / `to_local_date`。
@@ -374,18 +378,17 @@ def list_items(
 - 数据库只存相对对象键，不存绝对路径，也不把用户文件名拼进路径。
 - 业务层只调用 `get_storage()`，不直接读写 `settings.storage_dir`。
 - 永久文件和可清理暂存、原文件和派生预览必须分开存放。
-- 对象键按业务域直接归属，不再额外包一层 `attachments` / `documents`：
-  `ledger/<记录ID>/`、`ops/<单位ID>/`、`docs/<资料ID>/v<N>/`、
-  `stage/<批次摘要>/`、`imports/<导入批次>/`。
+- 台账附件使用 `ledger/<记录ID>/`，运维附件使用 `ops/<单位ID>/`。
+- 资料版本放在 `docs/<资料ID>/v<N>/`，派生文件放在版本目录下的 `derived/`。
+- 资料上传暂存使用 `stage/<批次摘要>/`，导入图片暂存使用 `imports/<导入批次>/`。
 
-### 5.4 异常、注释与测试
+### 5.4 注释与测试
 
-- 标准 REST：HTTP 状态码即结果；错误用
-  `HTTPException(detail="中文可读文案")`，不写英文内部错误。
 - 模块写一句中文 docstring；公开类和公开函数说明用途，私有小函数不写空话。
 - 注释只写“为什么”，不写代码已经说明的“做了什么”。
 - 反直觉取舍、绕坑和口径定义必须留一句注释。
-- 改行为要补或改测试；列表新增关系字段时检查加载策略，并更新查询预算测试。
+- 行为变化要补测试，覆盖相关失败路径和权限边界。列表新增关系字段时检查加载策略，
+  并同步 `tests/test_query_budget.py`。
 - Python lint 以 `backend/pyproject.toml` 为准，不通过改配置或绕过规则来消除告警。
 
 ## 6. 新增模块
@@ -411,23 +414,9 @@ def list_items(
 5. 补 `businessRouteMeta` 和 `route.<路由名>` 中英文文案。
 6. 配置详情页的 `hideInMenu` / `activeMenu`，检查菜单高亮和跳转。
 
-交付前按第 7 节和 [development.md](development.md#验证门禁) 自检。
+交付前执行 [验证门禁](guide.md#验证门禁)。
 
-## 7. 交付评审
-
-自动化命令、浏览器检查和 E2E 运行方式见
-[development.md](development.md#验证门禁)，本文不重复维护命令。
-
-提交前从代码层面确认：
-
-- 行为变化已补测试，失败路径和权限路径都有覆盖。
-- 模型、表名、schema、service、路由、前端类型和文案使用同一实体词根。
-- 没有平行目录、别名文件、空目录、无人引用的导出或旧接口。
-- 新增关系字段已检查加载策略，并更新查询预算测试。
-- 前后端接口变化已同步 `service`、`typings` 和接口契约测试。
-- 模型、初始化迁移和种子数据同步更新。
-
-### 7.1 提交信息
+## 7. 提交信息
 
 沿用底座的 Conventional Commits 约定：`<type>(<scope>): <subject>`。
 scope 使用实际模块名，例如 `views` / `components` / `hooks` / `service` / `store` /
@@ -441,7 +430,7 @@ scope 使用实际模块名，例如 `views` / `components` / `hooks` / `service
 | 未闭环 | `pending` / `in_progress` / `on_hold` | `constants/item.ts`、`models/enums.py` |
 | 已结束 | `done` / `wont_do`，不再算超期 | 同上 |
 | 超期 | 有截止日期、尚未结束且已经过期 | `utils/item.ts`、后端同口径 |
-| 停滞 | 超过 `STALE_DAYS`（默认 14 天）没有更新 | `services/ledger/item/query.py` |
+| 停滞 | 超过 `STALE_DAYS_DEFAULT`（默认 14 天）没有更新 | `services/ledger/item/query.py` |
 | 未归类 | `project_id` 为空 | 项目页和台账 |
 | 记录编号 | `TH-<id>` | 记录模型和提交信息 |
 

@@ -7,7 +7,9 @@ from alembic.config import Config
 from sqlalchemy.engine import Engine, make_url
 
 from alembic import command
-from app.core.config import Settings, build_database_url, settings
+from app.core.config import Settings, settings
+
+DATABASE_URL = "postgresql+psycopg://tracehub:Strong-Db-Pass-2026%21@db.example.com:5432/tracehub"
 
 
 def test_default_storage_dir_lives_in_repository_data_directory() -> None:
@@ -35,32 +37,44 @@ def test_comma_separated_cors_origins_are_supported() -> None:
     assert settings.cors_origins == ["http://localhost:9527", "http://127.0.0.1:9527"]
 
 
-def test_database_url_encodes_credentials() -> None:
-    """验证数据库 URL 构造会编码凭据并可回读。"""
-    password = "p@ss:/?#[] word"
-    url = build_database_url("trace user", password, "db.example.com", 5432, "tracehub")
-
-    parsed = make_url(url)
-    assert parsed.username == "trace user"
-    assert parsed.password == password
-    assert parsed.host == "db.example.com"
-    assert parsed.database == "tracehub"
+def test_database_url_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
+    """开发环境缺少连接串时也应立即报错。"""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(ValueError, match="database_url"):
+        Settings(_env_file=None, environment="development")
 
 
-def test_postgres_url_keeps_password() -> None:
-    """验证分项数据库配置会生成未脱敏的连接串。"""
-    settings = Settings(
-        _env_file=None,
-        postgres_user="tracehub",
-        postgres_password="p@ss:/word",
-        postgres_host="127.0.0.1",
-        postgres_port=55432,
-        postgres_db="tracehub",
-    )
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        "",
+        "sqlite:///tracehub",
+        "postgresql://tracehub@db.example.com/tracehub",
+        "postgresql+psycopg://tracehub@db.example.com:bad/tracehub",
+        "postgresql+psycopg://tracehub@db.example.com",
+        f"{DATABASE_URL}?dbname=other_database",
+    ],
+)
+def test_invalid_external_database_url_is_rejected(database_url: str) -> None:
+    """应用要求显式配置可解析的 PostgreSQL 目标。"""
+    with pytest.raises(ValueError, match="DATABASE_URL"):
+        Settings(database_url=database_url)
 
-    parsed = make_url(settings.database_url)
-    assert parsed.password == "p@ss:/word"
-    assert "***" not in settings.database_url
+
+def test_database_urls_can_be_read_from_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """开发与测试连接串均可由同一 .env 显式指定。"""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+    database_url = "postgresql+psycopg://tracehub:p%40ss%3A%2Fword@db.example.com/tracehub?sslmode=require"
+    test_database_url = DATABASE_URL.replace("/tracehub", "/tracehub_test")
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"DATABASE_URL={database_url}\nTEST_DATABASE_URL={test_database_url}\n")
+
+    config = Settings(_env_file=env_file, environment="development")
+
+    assert config.database_url == database_url
+    assert make_url(config.database_url).password == "p@ss:/word"
+    assert config.test_database_url == test_database_url
 
 
 def test_production_rejects_weak_secret_key() -> None:
@@ -69,9 +83,7 @@ def test_production_rejects_weak_secret_key() -> None:
         Settings(
             environment="production",
             secret_key="short-secret",
-            database_url=build_database_url(
-                "tracehub", "Strong-Db-Pass-2026!", "127.0.0.1", 5432, "tracehub"
-            ),
+            database_url=DATABASE_URL,
         )
 
 
@@ -82,9 +94,7 @@ def test_production_rejects_weak_or_short_database_password() -> None:
             Settings(
                 environment="production",
                 secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
-                database_url=build_database_url(
-                    "tracehub", password, "127.0.0.1", 5432, "tracehub"
-                ),
+                database_url=DATABASE_URL.replace("Strong-Db-Pass-2026%21", password),
             )
 
 
