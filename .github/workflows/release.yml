@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify release
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Create GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v6
+
+      - name: Check release tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must use vMAJOR.MINOR.PATCH: $RELEASE_TAG"
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check project versions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          release_tag = os.environ["RELEASE_TAG"]
+          expected = release_tag.removeprefix("v")
+          backend_project = tomllib.loads(Path("backend/pyproject.toml").read_text())["project"]["version"]
+          backend_runtime = re.search(
+              r'__version__\s*=\s*["\']([^"\']+)["\']',
+              Path("backend/app/__init__.py").read_text(),
+          )
+          frontend_version = json.loads(Path("frontend/package.json").read_text())["version"]
+          actual = [backend_project, backend_runtime.group(1) if backend_runtime else None, frontend_version]
+          if actual != [expected, expected, expected]:
+              raise SystemExit(f"Release tag {release_tag} does not match project versions: {actual}")
+          print(f"Project version {expected} matches {release_tag}")
+          PY
+
+      - name: Publish release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "TraceHub $RELEASE_TAG" \
+            --generate-notes

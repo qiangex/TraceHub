@@ -31,5 +31,7 @@ TraceHub 是面向研发与运维的追溯平台，当前以「需求 + 整改�
 | 文档 | 负责内容 |
 | --- | --- |
 | [开发与运维](docs/guide.md) | 本地启动、验证门禁、生产部署和排障 |
+| [发布流程](docs/release.md) | GitHub Actions 检查、版本标签和 GitHub Release |
+| [首次配置 GitHub 发布](docs/github-release-setup.md) | 第一次配置 Actions、分支保护和第一个 Release |
 | [docs/standards.md](docs/standards.md) | 分层、接口契约、权限和编码约定 |
 | [frontend/README.md](frontend/README.md) | 前端底座、路由、请求层、E2E 和构建 |
