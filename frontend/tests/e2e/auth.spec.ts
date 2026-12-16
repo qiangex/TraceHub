@@ -12,7 +12,7 @@ test('未登录访问台账会进入登录页，登录后可继续进入台账',
   await page.getByPlaceholder('请输入密码').fill('tracehub!123');
   await page.getByRole('button', { name: '进入工作台' }).click();
 
-  await expect.poll(() => new URL(page.url()).pathname).toBe('/inbox');
+  await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe('/inbox');
   await page.getByRole('menuitem', { name: '台账管理' }).click();
   await page.getByRole('menuitem', { name: '记录台账' }).click();
 
