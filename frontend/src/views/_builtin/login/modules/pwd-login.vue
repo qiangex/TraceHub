@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
+import { isDev } from '@/constants/env';
 import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
 import { useFormRules, useNaiveForm } from '@/hooks/common/form';
@@ -17,8 +18,8 @@ interface FormModel {
 }
 
 const model: FormModel = reactive({
-  userName: '',
-  password: ''
+  userName: isDev ? 'admin' : '',
+  password: isDev ? 'tracehub!123' : ''
 });
 
 const rules = computed<Record<keyof FormModel, App.Global.FormRule[]>>(() => {

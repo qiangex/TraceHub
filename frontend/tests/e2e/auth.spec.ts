@@ -8,6 +8,8 @@ test('未登录访问台账会进入登录页，登录后可继续进入台账',
   await expect(page.locator('.n-layout-sider')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '登录工作台' })).toBeVisible();
   await expect(page.getByText('让每一次研发与运维动作')).toBeVisible();
+  await expect(page.getByPlaceholder('请输入用户名')).toHaveValue('admin');
+  await expect(page.getByPlaceholder('请输入密码')).toHaveValue('tracehub!123');
   await page.getByPlaceholder('请输入用户名').fill('admin');
   await page.getByPlaceholder('请输入密码').fill('tracehub!123');
   await page.getByRole('button', { name: '进入工作台' }).click();
@@ -86,6 +88,8 @@ test('登录页在超高屏幕上保持紧凑构图并垂直居中', async ({ pa
 
 test('空表单提交只展示校验提示，不产生页面错误', async ({ page, apiMock: _apiMock }) => {
   await page.goto('/login');
+  await page.getByPlaceholder('请输入用户名').fill('');
+  await page.getByPlaceholder('请输入密码').fill('');
 
   await page.getByRole('button', { name: '进入工作台' }).click();
 
