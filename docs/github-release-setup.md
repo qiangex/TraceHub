@@ -1,12 +1,12 @@
-# 首次配置 GitHub 发布流程
+# 首次配置 GitHub 发布流程（仅首次）
 
-这份手册只用于第一次把 TraceHub 的 GitHub 发布链路配置好。配置完成后，日常发布请直接阅读[发布快速上手](release-quickstart.md)；需要查看完整规则、生产更新、回滚和排障时，阅读[发布流程](release.md)。
+这份手册只用于第一次把 TraceHub 的 GitHub 发布链路配置好。配置完成后不要重复执行本手册；日常发布请直接阅读[发布快速上手](release-quickstart.md)，需要查看完整规则、生产更新、回滚和排障时再阅读[发布流程](release.md)。
 
-如果目标仓库已经完成配置或已经存在正式 Release，请先检查仓库当前状态，再从尚未完成的步骤继续；不要重复创建已有的分支、标签或 Release。当前 TraceHub 的首个正式版本是 `v0.1.0`，因此在这个仓库中不要重复创建或推送 `v0.1.0`。
+如果目标仓库已经完成部分配置，或已经存在正式 Release，请先检查仓库当前状态，再从尚未完成的步骤继续；不要重复创建已有的分支、标签或 Release。已有正式版本时，使用下一个版本号，不要移动、删除或复用旧标签。
 
-首次配置需要在本地终端和 GitHub 网页之间切换。终端命令默认在仓库根目录执行；本机当前仓库路径是 `/Users/aqiang/workspace/python/TraceHub`。明确写出 `frontend` 目录时，先执行 `cd frontend`，完成后执行 `cd ..` 返回仓库根目录。
+首次配置需要在本地终端和 GitHub 网页之间切换。终端命令默认在仓库根目录执行。明确写出 `frontend` 目录时，先执行 `cd frontend`，完成后执行 `cd ..` 返回仓库根目录。
 
-完成后，发布链路如下：
+完成后，日常发布链路如下：
 
 ```text
 dev 推送
@@ -55,8 +55,10 @@ GitHub Actions 中有两个 workflow：
 ```bash
 # 查看远程仓库地址，确认目标仓库正确
 git remote get-url origin
+
 # 查看当前所在分支
 git branch --show-current
+
 # 查看当前分支、远程跟踪关系和未提交文件
 git status --short --branch
 ```
@@ -81,6 +83,7 @@ git diff -- path/to/file
 ```bash
 # 只把指定的已跟踪文件暂存到 stash，不影响其他文件
 git stash push -m "wip before GitHub release setup" -- path/to/file
+
 # 查看当前分支、远程跟踪关系和未提交文件
 git status --short --branch
 ```
@@ -98,12 +101,15 @@ GitHub 只有在 workflow 文件已经提交并推送后，才能运行 CI 和 R
 ```bash
 # 更新远程分支引用，并清理远程已经删除的本地引用
 git fetch origin --prune
+
 # 查看远程 dev 最近 5 个提交，确认 workflow 提交是否已经存在
 git log --oneline --decorate -5 origin/dev
+
 # 查看远程 dev 上 CI workflow 的关键配置
-git show origin/dev:.github/workflows/ci.yml | rg -n 'setup-uv|node-version|workflow_call'
+git show origin/dev:.github/workflows/ci.yml | grep -nE 'setup-uv|node-version|workflow_call'
+
 # 查看远程 dev 上 Release workflow 的关键配置
-git show origin/dev:.github/workflows/release.yml | rg -n 'workflow_call|contents: write|gh release create'
+git show origin/dev:.github/workflows/release.yml | grep -nE 'workflow_call|contents: write|gh release create'
 ```
 
 如果命令能显示 workflow 内容，说明文件已经在远程，可以跳过本节，继续第 2 步。本仓库当前的 workflow 已经在 `origin/dev` 上时，使用这个分支即可，不要重复提交。
@@ -113,10 +119,13 @@ git show origin/dev:.github/workflows/release.yml | rg -n 'workflow_call|content
 ```bash
 # 切换到开发分支
 git switch dev
+
 # 只允许快进更新本地 dev，避免自动产生合并提交
 git pull --ff-only origin dev
+
 # 只暂存两个 workflow 文件
 git add -- .github/workflows/ci.yml .github/workflows/release.yml
+
 # 查看暂存区文件名，确认没有混入其他文件
 git diff --cached --name-only
 ```
@@ -126,10 +135,13 @@ git diff --cached --name-only
 ```bash
 # 进入前端目录，使用项目提供的提交工具
 cd frontend
+
 # 交互式创建符合 Conventional Commits 的提交
 corepack pnpm commit:zh
+
 # 检查最近一次提交的说明格式
 corepack pnpm sa git-commit-verify
+
 # 返回仓库根目录
 cd ..
 ```
@@ -153,6 +165,7 @@ ci(release): add GitHub Actions release workflow
 ```bash
 # 查看最近一次提交的摘要和文件统计
 git show --stat --oneline HEAD
+
 # 查看提交后工作区是否还有未处理的文件
 git status --short
 ```
@@ -199,8 +212,10 @@ Release workflow 需要 `contents: write` 才能创建 GitHub Release。仓库�
 ```bash
 # 更新远程分支引用，并清理远程已经删除的本地引用
 git fetch origin --prune
+
 # 查询远程是否存在 main 分支；没有输出表示远程没有 main
 git ls-remote --heads origin main
+
 # 查询本地是否存在 main 分支；没有输出表示本地没有 main
 git branch --list main
 ```
@@ -214,10 +229,13 @@ git branch --list main
 ```bash
 # 切换到开发分支
 git switch dev
+
 # 只允许快进更新本地 dev，避免自动产生合并提交
 git pull --ff-only origin dev
+
 # 从当前 dev 创建本地 main
 git switch -c main
+
 # 首次把 main 推送到远程，并建立跟踪关系
 git push -u origin main
 ```
@@ -229,6 +247,7 @@ git push -u origin main
 ```bash
 # 从远程 main 创建本地跟踪分支
 git switch --track -c main origin/main
+
 # 只允许快进同步远程 main
 git pull --ff-only origin main
 ```
@@ -240,6 +259,7 @@ git pull --ff-only origin main
 ```bash
 # 切换到稳定分支 main
 git switch main
+
 # 只允许快进同步远程 main
 git pull --ff-only origin main
 ```
@@ -251,6 +271,7 @@ git pull --ff-only origin main
 ```bash
 # 切换到稳定分支 main
 git switch main
+
 # 首次把 main 推送到远程，并建立跟踪关系
 git push -u origin main
 ```
@@ -301,9 +322,13 @@ git push -u origin main
 
 保存后回到 Branches 页面，确认规则的分支模式为 `main`，并确认上述选项都已启用。
 
-## 6. 用第一个版本验证完整链路
+## 6. 用首个版本验证完整链路（仅首次且标签不存在时）
 
-首次建立 `main` 后，不需要创建空的 `dev → main` Pull Request。用 `main` 当前提交直接验证第一个版本。当前仓库的三个版本文件应保持同一个版本号：
+首次建立 `main` 后，不需要创建空的 `dev → main` Pull Request，可以用 `main` 当前提交直接验证首个版本。
+
+当前 TraceHub 已经有 `v0.1.0` 和对应的 GitHub Release。如果你是在当前仓库补做配置，请跳过本节，不要重复创建或推送 `v0.1.0`。下面的命令只适用于尚未发布首个版本、且目标标签不存在的仓库。
+
+首个版本的三个版本文件应保持同一个版本号：
 
 ```text
 backend/pyproject.toml
@@ -316,12 +341,15 @@ frontend/package.json
 ```bash
 # 切换到稳定分支 main
 git switch main
+
 # 只允许快进同步远程 main
 git pull --ff-only origin main
+
 # 获取远程标签，确保标签检查使用最新信息
 git fetch --tags origin
+
 # 检查三个版本文件中的版本号
-rg -n '^version\s*=|__version__|"version"' \
+grep -nE '^version[[:space:]]*=|__version__|"version"' \
   backend/pyproject.toml backend/app/__init__.py frontend/package.json
 ```
 
@@ -339,10 +367,13 @@ git tag --list 'v0.1.0'
 ```bash
 # 创建指向当前 main 提交的带注释标签
 git tag -a v0.1.0 -m "release: v0.1.0"
+
 # 查看标签对象，确认它指向预期提交
 git show --no-patch --format=fuller v0.1.0
+
 # 输出 main 当前提交的完整哈希
 git rev-parse main
+
 # 输出标签实际指向提交的完整哈希
 git rev-parse 'v0.1.0^{commit}'
 ```
@@ -361,7 +392,7 @@ git push origin v0.1.0
 
 最后打开 **Releases** 页面，新仓库首次发布时应看到 `TraceHub v0.1.0`。不要手动提前创建同名 Release。当前 TraceHub 仓库已经有此 Release，不要重复创建。
 
-这一步只完成 GitHub 版本发布。要更新生产环境，按[生产部署与运维](guide.md#生产部署与运维)备份、切换标签、迁移、启动并完成健康检查。
+这一步只完成 GitHub 版本发布。要更新生产环境，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、迁移、启动并完成健康检查。
 
 ## 7. 配置完成后的检查清单
 

@@ -1,6 +1,6 @@
-# TraceHub 发布流程
+# TraceHub 发布流程（完整参考）
 
-日常发布请先看[发布快速上手](release-quickstart.md)；第一次配置 GitHub Actions、分支和 Ruleset 请看[首次配置 GitHub 发布](github-release-setup.md)。本文是完整参考，说明发布链路为什么这样安排、哪些步骤自动完成，以及生产更新和失败处理的边界。
+日常发布只需要按[发布快速上手](release-quickstart.md)操作；第一次配置 GitHub Actions、分支和 Ruleset 请看[首次配置 GitHub 发布](github-release-setup.md)。本文是完整参考，用来解释发布链路、自动检查、生产更新、回滚和失败处理。遇到具体操作时，优先回到对应的快速上手或运维章节。
 
 ## 发布链路和操作边界
 
@@ -77,7 +77,7 @@ frontend/package.json
 
 ## 标准发布顺序
 
-具体命令和每一步的通过标准见[发布快速上手](release-quickstart.md)。完整顺序是：
+日常执行命令和每一步的通过标准见[发布快速上手](release-quickstart.md)。这里保留顺序总览，方便查阅：
 
 1. 在 `dev` 修改代码和三个版本号，检查工作区并创建规范提交。
 2. 推送 `dev`，等待 `Backend checks` 和 `Frontend checks` 通过。
@@ -85,13 +85,13 @@ frontend/package.json
 4. 等待 Pull Request 检查通过，审查文件和迁移后人工合并。
 5. 本地同步最新 `main`，确认三个版本号一致，从该提交创建新的版本标签并推送。
 6. 在 **Actions → Release** 中等待 `Verify release` 和 `Create GitHub Release` 成功，在 **Releases** 页面确认版本记录。
-7. 生产环境备份后切换到该 Release 标签，再按运维指南执行更新。
+7. 如果要上线生产，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、迁移、启动并完成健康检查。
 
 首次建立 `main` 时，如果它直接从 CI 已通过的最新 `dev` 创建，两条分支没有差异，不需要创建空的 Pull Request。后续版本都应使用 `dev → main` Pull Request。
 
 ## 生产更新
 
-GitHub Release 创建完成后，生产更新仍由维护者手动完成：
+GitHub Release 创建完成后，生产更新仍由维护者手动完成。日常部署时直接按[开发与运维：更新与备份](guide.md#更新与备份)执行；本节补充切换正式标签和回滚时需要的细节：
 
 1. 在生产服务器备份 PostgreSQL、上传目录和 `.env`，并安排停写窗口；
 2. 获取目标标签并切换到它，例如 `v0.1.1`：
@@ -99,8 +99,10 @@ GitHub Release 创建完成后，生产更新仍由维护者手动完成：
    ```bash
    # 获取远程标签，确保部署使用最新标签引用
    git fetch --tags origin
+
    # 切换到目标 Release 标签；此时会处于 detached HEAD
    git switch --detach v0.1.1
+
    # 确认当前提交正好对应目标标签
    git describe --tags --exact-match HEAD
    ```
@@ -111,8 +113,10 @@ GitHub Release 创建完成后，生产更新仍由维护者手动完成：
    ```bash
    # 构建生产环境镜像或服务
    docker compose build
+
    # 在启动服务前执行数据库迁移
    docker compose run --rm --no-deps api alembic upgrade head
+
    # 启动更新后的 Compose 服务
    docker compose up -d
    ```

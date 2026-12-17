@@ -4,7 +4,7 @@
 - [本地开发](#本地开发) · [验证门禁](#验证门禁) · [浏览器检查](#浏览器检查)
 - [生产部署与运维](#生产部署与运维) · [更新与备份](#更新与备份) · [故障处置](#故障处置)
 
-编码约定见 [开发规范](standards.md)。发布标签、Pull Request 和 GitHub Actions 见[发布快速上手](release-quickstart.md)。下文的 Make 和 Compose 命令默认在仓库根目录执行；进入 `backend` 或 `frontend` 的命令会单独说明。
+编码约定见 [开发规范](standards.md)。日常发布标签、Pull Request 和 GitHub Actions 见[发布快速上手](release-quickstart.md)；第一次配置发布链路见[首次配置 GitHub 发布](github-release-setup.md)。下文的 Make 和 Compose 命令默认在仓库根目录执行；进入 `backend` 或 `frontend` 的命令会单独说明。
 
 ## 先判断要做什么
 
@@ -15,7 +15,7 @@
 | 修改数据库模型或迁移 | 先看[数据库迁移](#数据库迁移)，再执行后端测试和空库迁移验证 |
 | 发布 GitHub 版本 | 阅读[发布快速上手](release-quickstart.md)，不要直接从本页创建标签 |
 | 第一次配置 GitHub 发布 | 阅读[首次配置 GitHub 发布](github-release-setup.md) |
-| 更新生产环境 | 阅读[更新与备份](#更新与备份)，并使用已发布的版本标签 |
+| 更新生产环境 | 阅读[更新与备份](#更新与备份)，并使用已发布的版本标签；标签创建见[发布快速上手](release-quickstart.md) |
 | 处理生产故障 | 先看[故障处置](#故障处置)，需要回滚时同时阅读[发布流程](release.md#回滚) |
 
 ## 本地开发
@@ -80,8 +80,10 @@ make help
 ```bash
 # 进入前端目录
 cd frontend
+
 # 确认 pnpm 与 package.json 声明的 12.10.1 一致
 pnpm --version
+
 # 返回仓库根目录
 cd ..
 ```
@@ -123,8 +125,10 @@ make web
 ```bash
 # 进入后端目录
 cd backend
+
 # 查看 DATABASE_URL 指向数据库的 Alembic 当前版本
 uv run alembic current
+
 # 返回仓库根目录
 cd ..
 ```
@@ -196,6 +200,7 @@ pytest 使用 SQLAlchemy 元数据建表，改表结构后还要在空开发库�
 ```bash
 # 运行后端测试；pytest 会使用 TEST_DATABASE_URL 创建临时测试库
 make test
+
 # 运行目录结构检查和后端 Ruff
 make lint
 ```
@@ -205,8 +210,10 @@ make lint
 ```bash
 # 进入前端目录
 cd frontend
+
 # 安装 Playwright Chromium 浏览器
 pnpm exec playwright install chromium
+
 # 返回仓库根目录
 cd ..
 ```
@@ -216,16 +223,22 @@ cd ..
 ```bash
 # 进入前端目录
 cd frontend
+
 # 检查离线图标产物是否与源码一致
 pnpm icons:check
+
 # 执行 TypeScript 类型检查
 pnpm typecheck
+
 # 构建测试环境前端包
 pnpm build:test
+
 # 执行前端 Lint；该命令可能自动修复文件
 pnpm lint
+
 # 运行使用 mock API 的 Chromium E2E
 pnpm test:e2e
+
 # 返回仓库根目录
 cd ..
 ```
@@ -237,8 +250,10 @@ E2E 默认使用 mock API。验证真实链路时，先在专用开发库运行 
 ```bash
 # 进入前端目录
 cd frontend
+
 # 使用真实开发 API 运行 E2E；不要指向生产环境
 pnpm test:e2e:real
+
 # 返回仓库根目录
 cd ..
 ```
@@ -276,8 +291,10 @@ cd ..
    ```bash
    # 复制生产配置模板；已有 .env 时不要覆盖它
    test -e .env || cp .env.example .env
+
    # 限制只有当前用户可以读写配置文件
    chmod 600 .env
+
    # 生成随机生产密钥，复制结果填入 .env 的 SECRET_KEY
    openssl rand -hex 32
    ```
@@ -288,6 +305,7 @@ cd ..
    ```bash
    # 创建本地上传目录
    mkdir -p data/uploads
+
    # 将目录所有者设为容器内运行应用的 UID 10001
    sudo chown -R 10001:10001 data/uploads
    ```
@@ -297,10 +315,13 @@ cd ..
 ```bash
 # 后续任一步失败时立即停止，避免把失败的迁移当作成功继续启动
 set -e
+
 # 构建 API 镜像
 docker compose build api
+
 # 在空库或已备份的目标库上执行数据库迁移
 docker compose run --rm --no-deps api alembic upgrade head
+
 # 初始化管理员并按提示设置生产管理员密码
 docker compose run --rm --no-deps api python -m app.bootstrap_admin
 ```
@@ -312,10 +333,13 @@ docker compose run --rm --no-deps api python -m app.bootstrap_admin
 ```bash
 # 后续任一步失败时立即停止，避免把未就绪的服务误判为部署成功
 set -e
+
 # 构建并启动 API、资料 Worker 和 Web 前端
 docker compose up -d --build
+
 # 查看各服务状态和健康状态
 docker compose ps
+
 # 检查 API 健康端点；成功时返回健康状态
 curl -fsS http://127.0.0.1:18080/health
 ```
@@ -327,8 +351,10 @@ curl -fsS http://127.0.0.1:18080/health
 ```bash
 # 构建或启动失败时立即停止
 set -e
+
 # 构建 API 和资料 Worker 镜像
 docker compose build api doc-worker
+
 # 启动 API 和资料 Worker
 docker compose up -d api doc-worker
 ```
@@ -351,6 +377,7 @@ docker compose up -d api doc-worker
 ```bash
 # 由宿主机定时任务调用，清理已到期的运维档案
 docker compose exec -T api python -m app.workers.ops_cleanup
+
 # 清理已到期的 AI 调用正文
 docker compose exec -T api python -m app.workers.ai_log_cleanup
 ```
@@ -364,10 +391,13 @@ AI 清理任务只删除到期调用正文，保留审计记录和统计数据�
 ```bash
 # 构建或迁移失败时立即停止，不启动未验证的版本
 set -e
+
 # 构建当前已检出的生产版本
 docker compose build
+
 # 先执行数据库迁移，成功后才继续后面的启动步骤
 docker compose run --rm --no-deps api alembic upgrade head
+
 # 启动更新后的服务
 docker compose up -d
 ```
@@ -377,10 +407,13 @@ docker compose up -d
 ```bash
 # 构建或迁移失败时立即停止，不启动未验证的版本
 set -e
+
 # 构建当前已检出的生产版本
 docker compose build api doc-worker
+
 # 先执行数据库迁移，成功后才继续后面的启动步骤
 docker compose run --rm --no-deps api alembic upgrade head
+
 # 启动更新后的服务
 docker compose up -d api doc-worker
 ```
@@ -408,6 +441,7 @@ docker compose up -d api doc-worker
 ```bash
 # 若启动或就绪检查失败，停止后续命令
 set -e
+
 # 在数据库主机启动 PostgreSQL 16 + pgvector 容器
 docker run -d \
   --name tracehub-postgres \
@@ -471,10 +505,13 @@ docker pull pgvector/pgvector:0.8.2-pg14-trixie
 ```bash
 # 任一步失败时立即停止，避免继续切换未就绪的数据库容器
 set -e
+
 # 停止旧数据库容器
 docker stop postgres14
+
 # 改名保留旧容器，便于必要时回退
 docker rename postgres14 postgres14-before-pgvector
+
 # 使用原数据卷启动带 pgvector 的兼容镜像
 docker run -d \
   --name postgres14 \
@@ -508,10 +545,13 @@ Compose 自带前端容器，将 `/api/` 转发给 API。用宿主机 Nginx 托�
 ```bash
 # 进入前端目录
 cd frontend
+
 # 按锁文件安装与发布版本匹配的依赖
 pnpm install --frozen-lockfile
+
 # 生成生产环境静态文件
 pnpm build
+
 # 返回仓库根目录
 cd ..
 ```
