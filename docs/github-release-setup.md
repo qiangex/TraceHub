@@ -190,7 +190,7 @@ git push -u origin dev
 
 只有两个 Job 都成功，才算本步骤完成。CI 失败时先打开失败步骤和 Playwright artifact，修复后重新推送 `dev`，不要给失败提交创建正式标签。
 
-以前日志中出现的 `Node.js 20 is deprecated` 是 Action 运行时弃用提示，不一定是 Job 失败原因。当前 workflow 使用 Node.js 22，并固定了 `setup-uv` 的版本；以 Job 最终的红叉或绿勾，以及具体失败步骤为准。
+如果日志中出现 `Node.js 20 is deprecated`，说明某个 Action 仍在使用旧的 Node.js 20 运行时。当前 workflow 使用 `actions/setup-python@v7`、`actions/setup-node@v7` 和 Node.js 22；更新后的运行通常不应再出现这条提示。若 Job 仍失败，以最终的红叉和具体失败步骤为准。
 
 ## 3. 检查 Release 的写权限
 
