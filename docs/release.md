@@ -19,10 +19,10 @@ Release workflow 再次运行完整 CI             GitHub Actions 自动
         ↓
 检查版本号并创建 GitHub Release              GitHub Actions 自动
         ↓
-备份、切换标签、迁移、启动生产环境            人工
+备份、切换标签、启动生产环境                  人工
 ```
 
-GitHub Release 是源码版本记录，不是生产部署。当前 workflow 不会自动修改生产服务器，也不会构建或推送 Docker 镜像。生产环境继续按照[开发与运维指南](guide.md#生产部署与运维)使用 Docker Compose，由维护者执行备份、迁移、启动和健康检查。
+GitHub Release 是源码版本记录，不是生产部署。当前 workflow 不会自动修改生产服务器，也不会构建或推送 Docker 镜像。生产环境继续按照[开发与运维指南](guide.md#生产部署与运维)使用 Docker Compose，由维护者执行备份、切换版本、启动和健康检查；数据库迁移由 API 启动时自动执行。
 
 ## Workflow 做什么
 
@@ -85,7 +85,7 @@ frontend/package.json
 4. 等待 Pull Request 检查通过，审查文件和迁移后人工合并。
 5. 本地同步最新 `main`，确认三个版本号一致，从该提交创建新的版本标签并推送。
 6. 在 **Actions → Release** 中等待 `Verify release` 和 `Create GitHub Release` 成功，在 **Releases** 页面确认版本记录。
-7. 如果要上线生产，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、迁移、启动并完成健康检查。
+7. 如果要上线生产，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、启动并完成健康检查；API 启动时会自动执行数据库迁移。
 
 首次建立 `main` 时，如果它直接从 CI 已通过的最新 `dev` 创建，两条分支没有差异，不需要创建空的 Pull Request。后续版本都应使用 `dev → main` Pull Request。
 
@@ -108,23 +108,20 @@ GitHub Release 创建完成后，生产更新仍由维护者手动完成。日�
    ```
 
    `git describe` 应输出目标标签。`detached HEAD` 是按正式标签部署时的预期状态。
-3. 按[生产部署与运维](guide.md#生产部署与运维)构建服务、执行 `alembic upgrade head`、启动 Compose。标准更新顺序如下：
+3. 按[生产部署与运维](guide.md#生产部署与运维)构建并启动 Compose。API 开始监听前会自动执行 `alembic upgrade head`，已应用的迁移不会重放。标准更新顺序如下：
 
    ```bash
    # 构建生产环境镜像或服务
    docker compose build
 
-   # 在启动服务前执行数据库迁移
-   docker compose run --rm --no-deps api alembic upgrade head
-
-   # 启动更新后的 Compose 服务
+   # 启动更新后的 Compose 服务；API 开始监听前会自动执行数据库迁移
    docker compose up -d
    ```
 
 4. 检查 `/health`、登录、关键业务页面和附件访问；
 5. 健康检查通过后恢复定时任务和正常写入。
 
-生产服务器应使用已经发布的标签，不要直接使用 `dev` 或 `main` 的最新提交。Release 不保存生产环境密钥，也不会替代生产服务器上的备份和迁移步骤。
+生产服务器应使用已经发布的标签，不要直接使用 `dev` 或 `main` 的最新提交。Release 不保存生产环境密钥，也不会替代生产服务器上的备份；数据库迁移由新版本 API 启动时自动执行。
 
 ## 回滚
 

@@ -8,8 +8,6 @@ Create Date: 2026-11-03 16:44:27.488201
 
 from collections.abc import Sequence
 
-from secrets import token_urlsafe
-
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.types import UserDefinedType
@@ -1060,6 +1058,12 @@ def upgrade() -> None:
 
 def _seed_initial_data() -> None:
     """写入部门、标签、角色、用户、菜单和 RBAC 关系。"""
+    development = settings.environment == "development"
+    development_or_test = settings.environment in {"development", "test"}
+    initial_admin_password = settings.initial_admin_password
+    if not development_or_test and not initial_admin_password:
+        raise RuntimeError("生产环境首次迁移必须设置 TRACEHUB_INITIAL_ADMIN_PASSWORD")
+
     bind = op.get_bind()
 
     tag_rows = [
@@ -1447,12 +1451,13 @@ def _seed_initial_data() -> None:
             },
         ).scalar_one()
 
-    development = settings.environment == "development"
-    admin_hash = (
-        "$2b$12$cSPky223.75roEdgZUa68u2YKStReHBQ7mqrYuClWHSWMIslOJlTq"
-        if development else hash_password(token_urlsafe(32))
-    )
-    user_rows = [("admin", "管理员", "元果科技", admin_hash, development)]
+    if development_or_test:
+        admin_hash = "$2b$12$cSPky223.75roEdgZUa68u2YKStReHBQ7mqrYuClWHSWMIslOJlTq"
+    elif initial_admin_password:
+        admin_hash = hash_password(initial_admin_password)
+    else:
+        raise RuntimeError("生产环境首次迁移必须设置 TRACEHUB_INITIAL_ADMIN_PASSWORD")
+    user_rows = [("admin", "管理员", "元果科技", admin_hash, True)]
     if development:
         user_rows.append((
             "aqiang", "阿强", "研发部", "$2b$12$2EfrNPbRfGVxvaPWO4rLL.OaSBdpvcdu2QFp07v.eX7WMEViWghwy", True,

@@ -22,6 +22,9 @@ RUN if [ "$PRELOAD_EMBEDDING_MODEL" = "1" ]; then \
 
 COPY . .
 
+COPY docker-entrypoint.sh /usr/local/bin/tracehub-entrypoint
+RUN chmod 755 /usr/local/bin/tracehub-entrypoint
+
 ENV PATH="/app/.venv/bin:$PATH"
 
 RUN useradd --create-home --uid 10001 tracehub \
@@ -32,4 +35,5 @@ USER tracehub
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+ENTRYPOINT ["tracehub-entrypoint"]
+CMD ["serve"]

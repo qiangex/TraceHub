@@ -33,24 +33,7 @@ def require_initialized_admin(db: Session) -> None:
     """生产 API 只在管理员完成初始化后启动。"""
     admin = get_by_username(db, PROTECTED_ADMIN_USERNAME)
     if admin is None or not admin.is_active or verify_password(DEV_ADMIN_PASSWORD, admin.hashed_password):
-        raise RuntimeError("请先执行 python -m app.bootstrap_admin 初始化生产管理员")
-
-
-def bootstrap_admin(db: Session, password: str) -> None:
-    """为尚未初始化的管理员设置密码并启用账号。"""
-    if not 16 <= len(password.encode()) <= 72 or password.strip() != password:
-        raise ValueError("管理员密码须为 16 至 72 字节，首尾不能有空白")
-    admin = db.execute(
-        select(User).where(User.username == PROTECTED_ADMIN_USERNAME).with_for_update(of=User)
-    ).scalar_one_or_none()
-    if admin is None:
-        raise ValueError("请先初始化数据库")
-    if admin.is_active:
-        raise ValueError("管理员已初始化，请在系统管理中修改密码")
-    admin.hashed_password = hash_password(password)
-    admin.is_active = True
-    admin.token_version += 1
-    db.commit()
+        raise RuntimeError("生产管理员未正确初始化，请检查首次数据库迁移和管理员配置")
 
 
 def list_users(
