@@ -50,7 +50,7 @@ CI 使用临时服务容器和测试数据库，不连接开发库或生产库�
 
 1. 通过 `workflow_call` 再次运行完整 CI；
 2. 检查标签严格符合 `vMAJOR.MINOR.PATCH`；
-3. 检查标签版本是否与三个项目版本文件一致；
+3. 检查标签版本是否与三个项目版本声明一致；
 4. 使用 `gh release create --verify-tag --generate-notes` 创建同名 GitHub Release。
 
 Release workflow 的 `publish` Job 需要 `contents: write`。仓库的 Actions 设置和 workflow 文件中的权限必须同时允许写入；首次配置见[首次配置手册](github-release-setup.md#3-检查-release-的写权限)。不要手动提前创建同名 Release。
@@ -71,7 +71,9 @@ backend/app/__init__.py
 frontend/package.json
 ```
 
-例如三个文件都写 `0.1.1`，Git 标签写 `v0.1.1`。Release workflow 会再次检查这三个值；不一致时不会创建 Release。版本提交需要使用项目的 Conventional Commits 工具，避免出现 `git commit message must match the Conventional Commits standard`。
+修改 `backend/pyproject.toml` 后，还必须在 `backend` 目录运行 `uv lock`，提交生成的 `backend/uv.lock`。该文件不能手动修改；如果只改项目版本而没有更新锁文件，CI 的 `uv sync --locked` 会失败。
+
+例如三个声明都写 `0.1.1`，Git 标签写 `v0.1.1`。Release workflow 会再次检查这三个值；不一致或锁文件未同步时不会创建 Release。版本提交需要使用项目的 Conventional Commits 工具，避免出现 `git commit message must match the Conventional Commits standard`。
 
 本地未提交的文件不会进入 GitHub Actions。只有被明确暂存、提交并推送到 `dev`，再合并到 `main` 的内容，才会成为发布候选代码。因此发布前不要使用 `git add .` 把开发中的文件误加入提交。
 
@@ -79,11 +81,11 @@ frontend/package.json
 
 日常执行命令和每一步的通过标准见[发布快速上手](release-quickstart.md)。这里保留顺序总览，方便查阅：
 
-1. 在 `dev` 修改代码和三个版本号，检查工作区并创建规范提交。
+1. 在 `dev` 修改代码和三个版本声明，更新 `backend/uv.lock`，检查工作区并创建规范提交。
 2. 推送 `dev`，等待 `Backend checks` 和 `Frontend checks` 通过。
 3. 创建 `dev → main` Pull Request，确认 **base** 是 `main`、**compare** 是 `dev`。
 4. 等待 Pull Request 检查通过，审查文件和迁移后人工合并。
-5. 本地同步最新 `main`，确认三个版本号一致，从该提交创建新的版本标签并推送。
+5. 本地同步最新 `main`，确认三个版本声明和 `backend/uv.lock` 一致，从该提交创建新的版本标签并推送。
 6. 在 **Actions → Release** 中等待 `Verify release` 和 `Create GitHub Release` 成功，在 **Releases** 页面确认版本记录。
 7. 如果要上线生产，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、启动并完成健康检查；API 启动时会自动执行数据库迁移。
 
@@ -135,7 +137,7 @@ GitHub Release 创建完成后，生产更新仍由维护者手动完成。日�
 | `Backend checks` 或 `Frontend checks` 失败 | 打开失败 Job 的具体步骤；前端 E2E 下载 `playwright-results`。修复后重新推送 `dev`，不要给失败提交打正式标签。 |
 | Pull Request 不能合并 | 检查两个 Job 是否通过、规则集是否要求了不存在的检查，以及 Pull Request 的 **base/compare** 是否填反。 |
 | Ruleset 找不到状态检查 | 先让 `dev` 或 Pull Request 的 CI 成功运行一次，再刷新规则页面；选择 Job 名称 `Backend checks` 和 `Frontend checks`，不要选择 workflow 名称 `CI`。 |
-| Release 没有创建 | 查看 **Actions → Release** 的失败步骤，检查标签格式、三个版本号和 `contents: write` 权限。 |
+| Release 没有创建 | 查看 **Actions → Release** 的失败步骤，检查标签格式、三个版本声明、`backend/uv.lock` 和 `contents: write` 权限。 |
 | 报 `Resource not accessible by integration` | 检查 **Settings → Actions → General → Workflow permissions** 是否允许 **Read and write permissions**；若被组织锁定，请管理员调整。 |
 | 标签已经存在或指向错误提交 | 不要删除、移动或复用正式标签。修复代码、递增补丁版本并使用新的标签。 |
 | 本地有未提交代码 | CI 只检查已经推送的提交。先判断文件是否属于本次版本，逐个暂存或单独 stash，避免使用 `git add .`。 |
