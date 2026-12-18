@@ -1,6 +1,6 @@
 {
   "name": "tracehub-web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TraceHub 研发与运维追溯平台（基于 SoybeanAdmin 的 MIT 模板搭建）",
   "keywords": [
     "admin",

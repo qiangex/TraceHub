@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -14,25 +14,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STORAGE_DIR = PROJECT_ROOT / "data" / "uploads"
 DEFAULT_SECRET_KEY = "dev-only-secret-key-change-me-in-production"
 MIN_PROD_SECRET_KEY_LENGTH = 32
-MIN_PROD_DB_PASSWORD_LENGTH = 12
 WEAK_SECRET_KEYS = {
     "changeme",
     "change-me",
     "dev-only-secret-key-change-me-in-production",
     "password",
     "secret",
-    "tracehub",
-}
-WEAK_DATABASE_PASSWORDS = {
-    "123456",
-    "12345678",
-    "123456789",
-    "admin",
-    "changeme",
-    "password",
-    "postgres",
-    "root",
-    "test",
     "tracehub",
 }
 
@@ -54,6 +41,11 @@ class Settings(BaseSettings):
 
     database_url: str = Field(repr=False)
     test_database_url: str | None = Field(default=None, repr=False)
+    initial_admin_password: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("TRACEHUB_INITIAL_ADMIN_PASSWORD", "initial_admin_password"),
+    )
 
     # 认证
     # HS256 建议密钥不短于 32 字节；生产务必通过环境变量覆盖
@@ -110,6 +102,12 @@ class Settings(BaseSettings):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
+    @field_validator("initial_admin_password", mode="before")
+    @classmethod
+    def _empty_initial_admin_password(cls, value: object) -> object:
+        """Compose 未配置初始密码时传入空字符串，按未设置处理。"""
+        return None if value == "" else value
+
     @field_validator("trusted_proxy_ips")
     @classmethod
     def _validate_trusted_proxies(cls, value: list[str]) -> list[str]:
@@ -165,12 +163,6 @@ class Settings(BaseSettings):
         ):
             raise ValueError("生产环境必须使用至少 32 位且足够随机的 SECRET_KEY")
 
-        password = database.password or ""
-        if (
-            len(password) < MIN_PROD_DB_PASSWORD_LENGTH
-            or password.lower() in WEAK_DATABASE_PASSWORDS
-        ):
-            raise ValueError("生产环境必须使用至少 12 位且非弱口令的数据库密码")
         return self
 
 

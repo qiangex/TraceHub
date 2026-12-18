@@ -135,6 +135,15 @@ cd ..
 
 修改已经执行过的 `0001_initial_schema.py` 后，不要在已有业务数据的库上反复覆盖；应指向全新的空开发库运行 `make migrate`，验证表结构、扩展和默认数据。
 
+`make reset-db` 会删除 `DATABASE_URL` 指向数据库 `public` schema 下的应用表（包括 `alembic_version`），保留 `vector` 和 `pg_trgm` 扩展，然后执行初始化迁移。目标库中的全部数据都会丢失，只能用于专用开发库。执行前先停止 API 和 Worker，避免运行中的进程在重建期间继续连接。默认需要输入数据库名确认；非交互执行时传入 `CONFIRM=<数据库名>`：
+
+```bash
+make reset-db
+make reset-db CONFIRM=tracehub
+```
+
+执行账号需要拥有这些应用表。如果 `DATABASE_URL` 账号不是表所有者，可临时设置具有权限的 `DATABASE_ADMIN_URL`，它必须与 `DATABASE_URL` 指向同一个 PostgreSQL 实例。生产环境重建前还必须设置 `TRACEHUB_INITIAL_ADMIN_PASSWORD`，否则命令会在删除表之前拒绝执行。
+
 ### 后台任务与工具
 
 本地资料任务默认由 API 内联处理。启用独立 Worker 时，确保 Worker 能访问同一个外部开发库。容器日志命令见[生产日常运维](#生产日常运维)。
@@ -299,7 +308,7 @@ cd ..
    openssl rand -hex 32
    ```
 
-   保留 `ENVIRONMENT=production`，配置 `DATABASE_URL`、`SECRET_KEY` 和站点的 `CORS_ORIGINS`。数据库地址须能从容器访问，口令至少 12 个字符，连接串中的特殊字符须做 URL 编码。
+   保留 `ENVIRONMENT=production`，配置 `DATABASE_URL`、`SECRET_KEY` 和站点的 `CORS_ORIGINS`。数据库地址须能从容器访问，连接串中的特殊字符须做 URL 编码。
 3. 创建上传目录，赋予容器用户 `UID 10001` 写权限。自定义 `TRACEHUB_UPLOAD_DIR` 时，先在 `.env` 中填写同一路径，再替换下面命令中的目录。
 
    ```bash
@@ -310,23 +319,18 @@ cd ..
    sudo chown -R 10001:10001 data/uploads
    ```
 
-#### 初始化数据库和管理员
+#### 准备首次管理员密码
+
+生产环境首次迁移必须设置管理员密码。编辑 `.env`，临时加入：
 
 ```bash
-# 后续任一步失败时立即停止，避免把失败的迁移当作成功继续启动
-set -e
-
-# 构建 API 镜像
-docker compose build api
-
-# 在空库或已备份的目标库上执行数据库迁移
-docker compose run --rm --no-deps api alembic upgrade head
-
-# 初始化管理员并按提示设置生产管理员密码
-docker compose run --rm --no-deps api python -m app.bootstrap_admin
+# TRACEHUB_INITIAL_ADMIN_PASSWORD=用于首次创建管理员的管理员密码
 ```
 
-按提示输入两次管理员密码。密码长度为 16 至 72 字节，首尾使用非空白字符。
+该管理员密码与开发环境使用相同规则，没有额外的长度或空白限制，也可以直接使用开发环境的管理员密码。
+生产环境仍通过该变量指定首次管理员管理员密码；未设置该变量时，首次迁移会直接失败，不会创建可登录的管理员。
+下一节的启动命令会让 API 容器先执行幂等迁移，首次迁移时用该值生成管理员密码。迁移完成后，从 `.env` 删除 `TRACEHUB_INITIAL_ADMIN_PASSWORD`。
+如果数据库已经完成迁移，修改该变量不会由 Alembic 重放；后续请在系统管理中修改密码。
 
 #### 启动服务
 
@@ -386,35 +390,29 @@ AI 清理任务只删除到期调用正文，保留审计记录和统计数据�
 
 ### 更新与备份
 
-暂停写入定时任务并停止服务，在同一个停写窗口备份 PostgreSQL、上传目录和 `.env`。生产服务器切换到目标版本标签的命令见[发布流程的生产更新](release.md#生产更新)；确认检出的版本后，再依次构建、迁移和启动服务。
+暂停写入定时任务并停止服务，在同一个停写窗口备份 PostgreSQL、上传目录和 `.env`。生产服务器切换到目标版本标签的命令见[发布流程的生产更新](release.md#生产更新)；确认检出的版本后，再依次构建和启动服务。API 启动前会自动执行幂等迁移，已应用的迁移不会重放。
 
 ```bash
-# 构建或迁移失败时立即停止，不启动未验证的版本
+# 构建或启动失败时立即停止，不启动未验证的版本
 set -e
 
 # 构建当前已检出的生产版本
 docker compose build
 
-# 先执行数据库迁移，成功后才继续后面的启动步骤
-docker compose run --rm --no-deps api alembic upgrade head
-
-# 启动更新后的服务
+# 启动更新后的服务；API 开始监听前会自动执行数据库迁移
 docker compose up -d
 ```
 
 如果使用宿主机 Nginx，更新命令改为：
 
 ```bash
-# 构建或迁移失败时立即停止，不启动未验证的版本
+# 构建或启动失败时立即停止，不启动未验证的版本
 set -e
 
 # 构建当前已检出的生产版本
 docker compose build api doc-worker
 
-# 先执行数据库迁移，成功后才继续后面的启动步骤
-docker compose run --rm --no-deps api alembic upgrade head
-
-# 启动更新后的服务
+# 启动更新后的服务；API 开始监听前会自动执行数据库迁移
 docker compose up -d api doc-worker
 ```
 
@@ -534,7 +532,7 @@ FROM pg_available_extensions
 WHERE name IN ('vector', 'pg_trgm');
 ```
 
-目标库和应用账号尚未创建时，先执行[创建数据库和应用账号](#2-创建数据库和应用账号)中的建库和建用户 SQL。确认扩展可用后，在目标库执行扩展和授权语句。最后配置 `DATABASE_URL`，执行[初始化迁移](#数据库迁移)。
+目标库和应用账号尚未创建时，先执行[创建数据库和应用账号](#2-创建数据库和应用账号)中的建库和建用户 SQL。确认扩展可用后，在目标库执行扩展和授权语句。最后配置 `DATABASE_URL`，按[首次部署](#首次部署)启动 API，启动时会自动执行初始化迁移。
 
 ### 前端托管
 

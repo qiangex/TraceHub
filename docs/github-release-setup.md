@@ -39,7 +39,7 @@ GitHub Release 是版本记录，不是生产部署。Release workflow 不会修
 GitHub Actions 中有两个 workflow：
 
 - **CI**：在 Pull Request，以及推送 `dev`、`main` 时运行 `Backend checks` 和 `Frontend checks`。
-- **Release**：推送版本标签后再次运行完整 CI，检查标签和三个版本文件的版本号，最后自动创建 GitHub Release。
+- **Release**：推送版本标签后再次运行完整 CI，检查标签和三个版本声明，后端 CI 同时验证 `backend/uv.lock`，最后自动创建 GitHub Release。
 
 ## 0. 开始前确认
 
@@ -190,7 +190,7 @@ git push -u origin dev
 
 只有两个 Job 都成功，才算本步骤完成。CI 失败时先打开失败步骤和 Playwright artifact，修复后重新推送 `dev`，不要给失败提交创建正式标签。
 
-以前日志中出现的 `Node.js 20 is deprecated` 是 Action 运行时弃用提示，不一定是 Job 失败原因。当前 workflow 使用 Node.js 22，并固定了 `setup-uv` 的版本；以 Job 最终的红叉或绿勾，以及具体失败步骤为准。
+如果日志中出现 `Node.js 20 is deprecated`，说明某个 Action 仍在使用旧的 Node.js 20 运行时。当前 workflow 使用 `actions/setup-python@v7`、`actions/setup-node@v7` 和 Node.js 22；更新后的运行通常不应再出现这条提示。若 Job 仍失败，以最终的红叉和具体失败步骤为准。
 
 ## 3. 检查 Release 的写权限
 
@@ -336,7 +336,7 @@ backend/app/__init__.py
 frontend/package.json
 ```
 
-先确认它们都是 `0.1.0`：
+`backend/uv.lock` 由 `uv` 生成，也必须与 `backend/pyproject.toml` 中的版本一致。不要手动编辑锁文件；修改后端版本后，在 `backend` 目录运行 `uv lock` 并提交结果。先确认三个版本声明都是 `0.1.0`，且锁文件一致：
 
 ```bash
 # 切换到稳定分支 main
@@ -351,9 +351,13 @@ git fetch --tags origin
 # 检查三个版本文件中的版本号
 grep -nE '^version[[:space:]]*=|__version__|"version"' \
   backend/pyproject.toml backend/app/__init__.py frontend/package.json
+
+# 确认后端锁文件与项目版本一致
+cd backend && uv lock --check
+cd ..
 ```
 
-输出中的三个版本号必须都是 `0.1.0`。如果不一致，回到 `dev` 修改并提交，重新等待 CI，再通过 Pull Request 更新 `main`。
+输出中的三个版本号必须都是 `0.1.0`，且 `uv lock --check` 必须通过。如果不一致，回到 `dev` 修改并提交，重新等待 CI，再通过 Pull Request 更新 `main`。
 
 确认标签不存在后创建并推送：
 
@@ -392,7 +396,7 @@ git push origin v0.1.0
 
 最后打开 **Releases** 页面，新仓库首次发布时应看到 `TraceHub v0.1.0`。不要手动提前创建同名 Release。当前 TraceHub 仓库已经有此 Release，不要重复创建。
 
-这一步只完成 GitHub 版本发布。要更新生产环境，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、迁移、启动并完成健康检查。
+这一步只完成 GitHub 版本发布。要更新生产环境，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、启动并完成健康检查；API 启动时会自动执行数据库迁移。
 
 ## 7. 配置完成后的检查清单
 
@@ -402,7 +406,7 @@ git push origin v0.1.0
 - [ ] `main` 的 Ruleset 状态为 **Active**；
 - [ ] Ruleset 要求两个状态检查通过，并禁止删除和强制推送；
 - [ ] Actions 的 workflow permissions 允许写入内容；
-- [ ] 三个版本文件版本号一致；
+- [ ] 三个版本声明一致，且 `backend/uv.lock` 已同步；
 - [ ] `v0.1.0` 已推送；
 - [ ] `TraceHub v0.1.0` 已出现在 Releases 页面。
 
@@ -415,7 +419,7 @@ git push origin v0.1.0
 | Actions 页面没有 CI | 确认 workflow 已提交并推送到 `dev`，并确认仓库或组织没有禁用 Actions |
 | Ruleset 中找不到状态检查 | 先让 `dev` 或 Pull Request 的 CI 成功运行一次，再刷新规则页面；添加 `Backend checks` 和 `Frontend checks` |
 | Release 报 `Resource not accessible by integration` | 检查 **Settings → Actions → General → Workflow permissions** 是否允许 **Read and write permissions**；若被组织锁定，请管理员调整 |
-| Release 没有创建 | 检查标签格式、三个版本文件和 `contents: write` 权限；查看 **Actions → Release** 的失败步骤 |
+| Release 没有创建 | 检查标签格式、三个版本声明、`backend/uv.lock` 和 `contents: write` 权限；查看 **Actions → Release** 的失败步骤 |
 | 标签格式检查失败 | 标签必须严格为 `v数字.数字.数字`，例如 `v0.1.0` |
-| 标签版本和项目版本不一致 | 在 `dev` 统一三个版本文件，合并到 `main` 后使用新的标签；不要移动已推送的标签 |
+| 标签版本和项目版本不一致 | 在 `dev` 统一三个版本声明并同步 `backend/uv.lock`，合并到 `main` 后使用新的标签；不要移动已推送的标签 |
 | 第一次无法创建 Pull Request | 如果 `main` 直接从最新 `dev` 创建，两条分支没有差异，不需要创建空 Pull Request |

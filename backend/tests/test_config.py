@@ -87,15 +87,54 @@ def test_production_rejects_weak_secret_key() -> None:
         )
 
 
-def test_production_rejects_weak_or_short_database_password() -> None:
-    """验证生产环境会拒绝弱密码或过短密码。"""
+def test_production_accepts_database_password_without_strength_check() -> None:
+    """验证生产环境不在配置加载阶段校验数据库口令强度。"""
     for password in ("tracehub", "short-pass"):
-        with pytest.raises(ValueError, match="数据库密码"):
-            Settings(
-                environment="production",
-                secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
-                database_url=DATABASE_URL.replace("Strong-Db-Pass-2026%21", password),
-            )
+        config = Settings(
+            environment="production",
+            secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
+            database_url=DATABASE_URL.replace("Strong-Db-Pass-2026%21", password),
+        )
+        assert make_url(config.database_url).password == password
+
+
+def test_production_allows_initial_admin_password_rules() -> None:
+    """验证生产初始管理员密码不追加开发环境之外的规则。"""
+    for password in ("short", " leading-and-trailing ", "tracehub!123"):
+        config = Settings(
+            environment="production",
+            secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
+            database_url=DATABASE_URL,
+            initial_admin_password=password,
+        )
+        assert config.initial_admin_password == password
+
+
+def test_empty_initial_admin_password_is_treated_as_unset() -> None:
+    """验证 Compose 的空默认值会被视作未配置。"""
+    config = Settings(
+        environment="production",
+        secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
+        database_url=DATABASE_URL,
+        initial_admin_password="",
+    )
+
+    assert config.initial_admin_password is None
+
+
+def test_initial_admin_password_can_be_read_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证部署环境变量会映射到初始管理员密码配置。"""
+    monkeypatch.setenv("TRACEHUB_INITIAL_ADMIN_PASSWORD", "x" * 16)
+
+    config = Settings(
+        _env_file=None,
+        environment="development",
+        database_url=DATABASE_URL,
+    )
+
+    assert config.initial_admin_password == "x" * 16
 
 
 def test_production_rejects_unencoded_at_sign_in_database_url() -> None:

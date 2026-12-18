@@ -1,5 +1,6 @@
 # TraceHub 部署命令速查，在仓库根目录运行。
-# 首次部署先配置 .env 和外部数据库，再执行迁移和管理员初始化。完整流程见 docs/guide.md 的「首次部署」。
+# 首次部署先配置 .env 和外部数据库；API 启动时自动迁移并按配置初始化管理员。
+# 完整流程见 docs/guide.md 的「首次部署」。
 #
 # 构建并启动，选一种部署方式
 # docker compose up -d --build                # 整套部署（API、Worker、Web）
@@ -45,6 +46,8 @@ services:
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
       AI_LOG_BODY_RETENTION_DAYS: ${AI_LOG_BODY_RETENTION_DAYS:-7}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:9527}
+      # 首次生产迁移必须设置，管理员初始化完成后可从 .env 删除。
+      TRACEHUB_INITIAL_ADMIN_PASSWORD: ${TRACEHUB_INITIAL_ADMIN_PASSWORD:-}
     # API 端口仅绑定宿主机回环地址，供宿主机 Nginx 转发、本地健康检查和 Swagger 使用。
     ports:
       - "127.0.0.1:${TRACEHUB_API_PORT:-18080}:8000"

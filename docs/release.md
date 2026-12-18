@@ -19,10 +19,10 @@ Release workflow 再次运行完整 CI             GitHub Actions 自动
         ↓
 检查版本号并创建 GitHub Release              GitHub Actions 自动
         ↓
-备份、切换标签、迁移、启动生产环境            人工
+备份、切换标签、启动生产环境                  人工
 ```
 
-GitHub Release 是源码版本记录，不是生产部署。当前 workflow 不会自动修改生产服务器，也不会构建或推送 Docker 镜像。生产环境继续按照[开发与运维指南](guide.md#生产部署与运维)使用 Docker Compose，由维护者执行备份、迁移、启动和健康检查。
+GitHub Release 是源码版本记录，不是生产部署。当前 workflow 不会自动修改生产服务器，也不会构建或推送 Docker 镜像。生产环境继续按照[开发与运维指南](guide.md#生产部署与运维)使用 Docker Compose，由维护者执行备份、切换版本、启动和健康检查；数据库迁移由 API 启动时自动执行。
 
 ## Workflow 做什么
 
@@ -50,7 +50,7 @@ CI 使用临时服务容器和测试数据库，不连接开发库或生产库�
 
 1. 通过 `workflow_call` 再次运行完整 CI；
 2. 检查标签严格符合 `vMAJOR.MINOR.PATCH`；
-3. 检查标签版本是否与三个项目版本文件一致；
+3. 检查标签版本是否与三个项目版本声明一致；
 4. 使用 `gh release create --verify-tag --generate-notes` 创建同名 GitHub Release。
 
 Release workflow 的 `publish` Job 需要 `contents: write`。仓库的 Actions 设置和 workflow 文件中的权限必须同时允许写入；首次配置见[首次配置手册](github-release-setup.md#3-检查-release-的写权限)。不要手动提前创建同名 Release。
@@ -71,7 +71,9 @@ backend/app/__init__.py
 frontend/package.json
 ```
 
-例如三个文件都写 `0.1.1`，Git 标签写 `v0.1.1`。Release workflow 会再次检查这三个值；不一致时不会创建 Release。版本提交需要使用项目的 Conventional Commits 工具，避免出现 `git commit message must match the Conventional Commits standard`。
+修改 `backend/pyproject.toml` 后，还必须在 `backend` 目录运行 `uv lock`，提交生成的 `backend/uv.lock`。该文件不能手动修改；如果只改项目版本而没有更新锁文件，CI 的 `uv sync --locked` 会失败。
+
+例如三个声明都写 `0.1.1`，Git 标签写 `v0.1.1`。Release workflow 会再次检查这三个值；不一致或锁文件未同步时不会创建 Release。版本提交需要使用项目的 Conventional Commits 工具，避免出现 `git commit message must match the Conventional Commits standard`。
 
 本地未提交的文件不会进入 GitHub Actions。只有被明确暂存、提交并推送到 `dev`，再合并到 `main` 的内容，才会成为发布候选代码。因此发布前不要使用 `git add .` 把开发中的文件误加入提交。
 
@@ -79,13 +81,13 @@ frontend/package.json
 
 日常执行命令和每一步的通过标准见[发布快速上手](release-quickstart.md)。这里保留顺序总览，方便查阅：
 
-1. 在 `dev` 修改代码和三个版本号，检查工作区并创建规范提交。
+1. 在 `dev` 修改代码和三个版本声明，更新 `backend/uv.lock`，检查工作区并创建规范提交。
 2. 推送 `dev`，等待 `Backend checks` 和 `Frontend checks` 通过。
 3. 创建 `dev → main` Pull Request，确认 **base** 是 `main`、**compare** 是 `dev`。
 4. 等待 Pull Request 检查通过，审查文件和迁移后人工合并。
-5. 本地同步最新 `main`，确认三个版本号一致，从该提交创建新的版本标签并推送。
+5. 本地同步最新 `main`，确认三个版本声明和 `backend/uv.lock` 一致，从该提交创建新的版本标签并推送。
 6. 在 **Actions → Release** 中等待 `Verify release` 和 `Create GitHub Release` 成功，在 **Releases** 页面确认版本记录。
-7. 如果要上线生产，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、迁移、启动并完成健康检查。
+7. 如果要上线生产，按[开发与运维：更新与备份](guide.md#更新与备份)备份、切换标签、启动并完成健康检查；API 启动时会自动执行数据库迁移。
 
 首次建立 `main` 时，如果它直接从 CI 已通过的最新 `dev` 创建，两条分支没有差异，不需要创建空的 Pull Request。后续版本都应使用 `dev → main` Pull Request。
 
@@ -108,23 +110,20 @@ GitHub Release 创建完成后，生产更新仍由维护者手动完成。日�
    ```
 
    `git describe` 应输出目标标签。`detached HEAD` 是按正式标签部署时的预期状态。
-3. 按[生产部署与运维](guide.md#生产部署与运维)构建服务、执行 `alembic upgrade head`、启动 Compose。标准更新顺序如下：
+3. 按[生产部署与运维](guide.md#生产部署与运维)构建并启动 Compose。API 开始监听前会自动执行 `alembic upgrade head`，已应用的迁移不会重放。标准更新顺序如下：
 
    ```bash
    # 构建生产环境镜像或服务
    docker compose build
 
-   # 在启动服务前执行数据库迁移
-   docker compose run --rm --no-deps api alembic upgrade head
-
-   # 启动更新后的 Compose 服务
+   # 启动更新后的 Compose 服务；API 开始监听前会自动执行数据库迁移
    docker compose up -d
    ```
 
 4. 检查 `/health`、登录、关键业务页面和附件访问；
 5. 健康检查通过后恢复定时任务和正常写入。
 
-生产服务器应使用已经发布的标签，不要直接使用 `dev` 或 `main` 的最新提交。Release 不保存生产环境密钥，也不会替代生产服务器上的备份和迁移步骤。
+生产服务器应使用已经发布的标签，不要直接使用 `dev` 或 `main` 的最新提交。Release 不保存生产环境密钥，也不会替代生产服务器上的备份；数据库迁移由新版本 API 启动时自动执行。
 
 ## 回滚
 
@@ -138,7 +137,7 @@ GitHub Release 创建完成后，生产更新仍由维护者手动完成。日�
 | `Backend checks` 或 `Frontend checks` 失败 | 打开失败 Job 的具体步骤；前端 E2E 下载 `playwright-results`。修复后重新推送 `dev`，不要给失败提交打正式标签。 |
 | Pull Request 不能合并 | 检查两个 Job 是否通过、规则集是否要求了不存在的检查，以及 Pull Request 的 **base/compare** 是否填反。 |
 | Ruleset 找不到状态检查 | 先让 `dev` 或 Pull Request 的 CI 成功运行一次，再刷新规则页面；选择 Job 名称 `Backend checks` 和 `Frontend checks`，不要选择 workflow 名称 `CI`。 |
-| Release 没有创建 | 查看 **Actions → Release** 的失败步骤，检查标签格式、三个版本号和 `contents: write` 权限。 |
+| Release 没有创建 | 查看 **Actions → Release** 的失败步骤，检查标签格式、三个版本声明、`backend/uv.lock` 和 `contents: write` 权限。 |
 | 报 `Resource not accessible by integration` | 检查 **Settings → Actions → General → Workflow permissions** 是否允许 **Read and write permissions**；若被组织锁定，请管理员调整。 |
 | 标签已经存在或指向错误提交 | 不要删除、移动或复用正式标签。修复代码、递增补丁版本并使用新的标签。 |
 | 本地有未提交代码 | CI 只检查已经推送的提交。先判断文件是否属于本次版本，逐个暂存或单独 stash，避免使用 `git add .`。 |

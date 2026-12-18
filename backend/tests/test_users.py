@@ -3,7 +3,14 @@
 from factories import create_user as _create
 from factories import login as _login
 
+from app.services.system.user import require_initialized_admin
+
 API = "/api/v1/system/users"
+
+
+def test_production_startup_accepts_default_admin_password(db_session, admin_user) -> None:
+    """验证生产启动不会因为管理员使用开发默认管理员密码而失败。"""
+    require_initialized_admin(db_session)
 
 
 def test_create_then_disable_other_member(client, auth_headers):

@@ -56,12 +56,30 @@ backend/app/__init__.py
 frontend/package.json
 ```
 
+`backend/uv.lock` 也会记录后端项目版本，但它是生成文件，不要手动修改。修改 `backend/pyproject.toml` 后执行：
+
+```bash
+# 更新锁文件中的 tracehub-api 版本
+cd backend
+uv lock
+
+# 验证锁文件与项目声明一致
+uv lock --check
+
+# 返回仓库根目录
+cd ..
+```
+
 核对版本号：
 
 ```bash
 # 检查三个版本文件中的版本号
 grep -nE '^version[[:space:]]*=|__version__|"version"' \
   backend/pyproject.toml backend/app/__init__.py frontend/package.json
+
+# 确认后端锁文件与 pyproject.toml 一致
+cd backend && uv lock --check
+cd ..
 ```
 
 ## 2. 提交并推送 `dev`
@@ -70,7 +88,7 @@ grep -nE '^version[[:space:]]*=|__version__|"version"' \
 
 ```bash
 # 只暂存本次发布的文件；把示例路径替换成实际修改过的文件
-git add -- backend/pyproject.toml backend/app/__init__.py frontend/package.json path/to/changed-file
+git add -- backend/pyproject.toml backend/uv.lock backend/app/__init__.py frontend/package.json path/to/changed-file
 
 # 查看暂存区文件名，确认没有混入其他文件
 git diff --cached --name-only
@@ -105,6 +123,8 @@ git push origin dev
 
 - `Backend checks`
 - `Frontend checks`
+
+`Backend checks` 使用 `uv sync --locked`；如果 `backend/pyproject.toml` 改了版本而 `backend/uv.lock` 没有同步，该 Job 会直接失败。
 
 CI 失败时，修复代码、重新提交并推送 `dev`，不要给失败提交创建正式标签。
 
@@ -171,21 +191,21 @@ git rev-parse "v${RELEASE_VERSION}^{commit}"
 git push origin "v${RELEASE_VERSION}"
 ```
 
-标签格式必须是 `vMAJOR.MINOR.PATCH`，版本号必须与三个版本文件一致。
+标签格式必须是 `vMAJOR.MINOR.PATCH`，版本号必须与三个版本声明一致，且 `backend/uv.lock` 必须同步。
 
 ## 6. 确认 GitHub Release
 
 推送标签后，GitHub 会自动运行 **Actions → Release**：
 
 1. `Verify release` 再次运行后端和前端 CI；
-2. 检查标签格式和三个版本号；
+2. 检查标签格式和三个版本声明，并由后端 CI 验证锁文件；
 3. `Create GitHub Release` 创建版本页面并生成变更说明。
 
 打开 **Releases** 页面，看到对应版本后，GitHub 发布完成。不要手动提前创建同名 Release。
 
 ## 7. 需要上线生产时
 
-按[开发与运维：更新与备份](guide.md#更新与备份)执行备份、切换到刚发布的标签、数据库迁移、启动和健康检查。生产服务器使用已发布的标签，不直接部署 `dev` 或 `main` 的最新提交。
+按[开发与运维：更新与备份](guide.md#更新与备份)执行备份、切换到刚发布的标签、启动和健康检查；API 启动时会自动执行数据库迁移。生产服务器使用已发布的标签，不直接部署 `dev` 或 `main` 的最新提交。
 
 ## 完成标准
 
@@ -205,5 +225,5 @@ GitHub 发布完成需要满足：
 | 提交校验失败 | 在 `frontend` 运行 `corepack pnpm commit:zh`，再运行 `corepack pnpm sa git-commit-verify`。 |
 | CI 失败 | 查看失败 Job，修复后重新推送 `dev`；前端 E2E 失败时下载 `playwright-results`。 |
 | Pull Request 不能合并 | 确认 **base** 是 `main`、**compare** 是 `dev`，并等待两个必需 Job 通过。 |
-| Release 没有创建 | 检查标签格式、三个版本号和 Actions 写入权限。 |
+| Release 没有创建 | 检查标签格式、三个版本声明、`backend/uv.lock` 和 Actions 写入权限。 |
 | 标签已经存在 | 不要移动旧标签，递增补丁版本后创建新标签。 |

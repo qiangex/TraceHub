@@ -171,7 +171,6 @@ Delete / Stats / Summary / Page / Message
 | `production` | `prod` | `MIN_PROD_SECRET_KEY_LENGTH` |
 | `department` | `dept` | `SCOPE_DEPT_CHILDREN_OR_SELF` |
 | `seconds` | `sec` | `DOC_REQUEST_INTERVAL_SEC` |
-| `database` | `db` | `MIN_PROD_DB_PASSWORD_LENGTH` |
 
 缩写只用于确实超长的标识符，不为了追求统一而改短所有名称。核心业务词不能省略到
 难以辨认，也不新增表外缩写；确需新增时先补入本表。改名时同步修改定义、调用、导出、
