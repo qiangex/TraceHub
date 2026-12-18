@@ -1,6 +1,7 @@
 # TraceHub 开发命令入口，都在仓库根目录执行。
 #
 #   make setup     第一次准备：装依赖 + 初始化外部开发库
+#   make reset-db  清空外部开发库应用表并重新初始化（会丢失全部数据）
 #   make api       起后端（http://127.0.0.1:18080）
 #   make web       起前端（http://localhost:9527）
 #   make help      列出全部命令
@@ -18,7 +19,7 @@ PNPM ?= npx -y pnpm@12.10.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup install migrate api web test check-structure lint embed-md
+.PHONY: help setup install migrate reset-db api web test check-structure lint embed-md
 
 ##@ 查看帮助
 help:  ## 列出全部命令
@@ -42,6 +43,9 @@ web:  ## 只启动前端开发服务器，不启动后端和数据库
 ##@ 数据库与迁移
 migrate:  ## 对 DATABASE_URL 指定的数据库执行 Alembic 迁移
 	cd $(BACKEND) && uv run alembic upgrade head
+
+reset-db:  ## 清空 DATABASE_URL 指向数据库的应用表并重新初始化（会丢失全部数据）
+	cd $(BACKEND) && uv run python -m app.reset_db $(if $(CONFIRM),--confirm "$(CONFIRM)",)
 
 ##@ 检查与测试
 test:  ## 用 TEST_DATABASE_URL 指定的实例创建临时库并执行 pytest

@@ -154,12 +154,6 @@ class Settings(BaseSettings):
         if self.environment != "production":
             return self
 
-        if self.initial_admin_password is not None and (
-            not 16 <= len(self.initial_admin_password.encode()) <= 72
-            or self.initial_admin_password.strip() != self.initial_admin_password
-        ):
-            raise ValueError("TRACEHUB_INITIAL_ADMIN_PASSWORD 须为 16 至 72 字节，首尾不能有空白")
-
         secret = self.secret_key.strip()
         if (
             secret == DEFAULT_SECRET_KEY

@@ -135,6 +135,15 @@ cd ..
 
 修改已经执行过的 `0001_initial_schema.py` 后，不要在已有业务数据的库上反复覆盖；应指向全新的空开发库运行 `make migrate`，验证表结构、扩展和默认数据。
 
+`make reset-db` 会删除 `DATABASE_URL` 指向数据库 `public` schema 下的应用表（包括 `alembic_version`），保留 `vector` 和 `pg_trgm` 扩展，然后执行初始化迁移。目标库中的全部数据都会丢失，只能用于专用开发库。执行前先停止 API 和 Worker，避免运行中的进程在重建期间继续连接。默认需要输入数据库名确认；非交互执行时传入 `CONFIRM=<数据库名>`：
+
+```bash
+make reset-db
+make reset-db CONFIRM=tracehub
+```
+
+执行账号需要拥有这些应用表。如果 `DATABASE_URL` 账号不是表所有者，可临时设置具有权限的 `DATABASE_ADMIN_URL`，它必须与 `DATABASE_URL` 指向同一个 PostgreSQL 实例。生产环境重建前还必须设置 `TRACEHUB_INITIAL_ADMIN_PASSWORD`，否则命令会在删除表之前拒绝执行。
+
 ### 后台任务与工具
 
 本地资料任务默认由 API 内联处理。启用独立 Worker 时，确保 Worker 能访问同一个外部开发库。容器日志命令见[生产日常运维](#生产日常运维)。
@@ -315,12 +324,12 @@ cd ..
 生产环境首次迁移必须设置管理员密码。编辑 `.env`，临时加入：
 
 ```bash
-# TRACEHUB_INITIAL_ADMIN_PASSWORD=请替换为16至72字节的管理员密码
+# TRACEHUB_INITIAL_ADMIN_PASSWORD=用于首次创建管理员的管理员密码
 ```
 
-密码长度为 16 至 72 字节，首尾使用非空白字符。未设置该变量时，首次迁移会直接失败，
-不会创建可登录的默认管理员。下一节的启动命令会让 API 容器先执行幂等迁移，首次迁移时
-用该值生成管理员密码。迁移完成后，从 `.env` 删除 `TRACEHUB_INITIAL_ADMIN_PASSWORD`。
+该管理员密码与开发环境使用相同规则，没有额外的长度或空白限制，也可以直接使用开发环境的管理员密码。
+生产环境仍通过该变量指定首次管理员管理员密码；未设置该变量时，首次迁移会直接失败，不会创建可登录的管理员。
+下一节的启动命令会让 API 容器先执行幂等迁移，首次迁移时用该值生成管理员密码。迁移完成后，从 `.env` 删除 `TRACEHUB_INITIAL_ADMIN_PASSWORD`。
 如果数据库已经完成迁移，修改该变量不会由 Alembic 重放；后续请在系统管理中修改密码。
 
 #### 启动服务

@@ -98,16 +98,16 @@ def test_production_accepts_database_password_without_strength_check() -> None:
         assert make_url(config.database_url).password == password
 
 
-def test_production_rejects_invalid_initial_admin_password() -> None:
-    """生产初始管理员密码限定长度并禁止首尾空白。"""
-    for password in ("short", " leading-and-trailing ", "x" * 73):
-        with pytest.raises(ValueError, match="TRACEHUB_INITIAL_ADMIN_PASSWORD"):
-            Settings(
-                environment="production",
-                secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
-                database_url=DATABASE_URL,
-                initial_admin_password=password,
-            )
+def test_production_allows_initial_admin_password_rules() -> None:
+    """验证生产初始管理员密码不追加开发环境之外的规则。"""
+    for password in ("short", " leading-and-trailing ", "tracehub!123"):
+        config = Settings(
+            environment="production",
+            secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
+            database_url=DATABASE_URL,
+            initial_admin_password=password,
+        )
+        assert config.initial_admin_password == password
 
 
 def test_empty_initial_admin_password_is_treated_as_unset() -> None:

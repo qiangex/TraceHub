@@ -26,14 +26,12 @@ from app.db.base import utcnow
 from app.models import Dept, Role, User
 from app.schemas.system.user import UserCreate, UserUpdate
 
-DEV_ADMIN_PASSWORD = "tracehub!123"
-
 
 def require_initialized_admin(db: Session) -> None:
     """生产 API 只在管理员完成初始化后启动。"""
     admin = get_by_username(db, PROTECTED_ADMIN_USERNAME)
-    if admin is None or not admin.is_active or verify_password(DEV_ADMIN_PASSWORD, admin.hashed_password):
-        raise RuntimeError("生产管理员未正确初始化，请检查首次数据库迁移和管理员配置")
+    if admin is None or not admin.is_active:
+        raise RuntimeError("生产管理员未正确初始化，请检查首次数据库迁移")
 
 
 def list_users(
