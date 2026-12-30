@@ -4,7 +4,7 @@
 - [本地开发](#本地开发) · [验证门禁](#验证门禁) · [浏览器检查](#浏览器检查)
 - [生产部署与运维](#生产部署与运维) · [更新与备份](#更新与备份) · [故障处置](#故障处置)
 
-编码约定见 [开发规范](standards.md)。日常发布标签、Pull Request 和 GitHub Actions 见[发布快速上手](release-quickstart.md)；第一次配置发布链路见[首次配置 GitHub 发布](github-release-setup.md)。下文的 Make 和 Compose 命令默认在仓库根目录执行；进入 `backend` 或 `frontend` 的命令会单独说明。
+编码约定见 [开发规范](standards.md)。分支合并与生产部署见[生产部署与运维](#生产部署与运维)和[更新与备份](#更新与备份)。下文的 Make 和 Compose 命令默认在仓库根目录执行；进入 `backend` 或 `frontend` 的命令会单独说明。
 
 ## 先判断要做什么
 
@@ -13,10 +13,9 @@
 | 第一次在本地启动项目 | 阅读[本地开发](#本地开发)的“首次准备”，然后执行 `make setup` |
 | 日常修改代码 | 执行[日常启动](#日常启动)，修改后按[验证门禁](#验证门禁)检查 |
 | 修改数据库模型或迁移 | 先看[数据库迁移](#数据库迁移)，再执行后端测试和空库迁移验证 |
-| 发布 GitHub 版本 | 阅读[发布快速上手](release-quickstart.md)，不要直接从本页创建标签 |
-| 第一次配置 GitHub 发布 | 阅读[首次配置 GitHub 发布](github-release-setup.md) |
-| 更新生产环境 | 阅读[更新与备份](#更新与备份)，并使用已发布的版本标签；标签创建见[发布快速上手](release-quickstart.md) |
-| 处理生产故障 | 先看[故障处置](#故障处置)，需要回滚时同时阅读[发布流程](release.md#回滚) |
+| 把 `dev` 的改动合并到 `main` | 先看[分支与合并](#分支与合并)，通过 `dev → main` Pull Request 合并 |
+| 更新生产环境 | 阅读[更新与备份](#更新与备份)，用 `scripts/deploy.sh` 部署目标提交 |
+| 处理生产故障 | 先看[故障处置](#故障处置)，需要回滚时看[回滚](#回滚) |
 
 ## 本地开发
 
@@ -289,7 +288,18 @@ cd ..
 
 ## 生产部署与运维
 
-应用使用 Docker Engine 和 Compose v2，连接外部 PostgreSQL。API 与 `doc-worker` 共享宿主机的上传目录。
+应用使用 Docker Engine 和 Compose v2，连接外部 PostgreSQL。API 与 `doc-worker` 共享宿主机的上传目录。项目没有需要构建分发的客户端，也不创建 Git 标签或 GitHub Release：合并到 `main` 并通过 CI 后，由维护者把目标提交部署到生产。
+
+### 分支与合并
+
+| 对象 | 规则 |
+| --- | --- |
+| `dev` | 日常开发和集成。推送后 GitHub Actions 运行 `Backend checks` 和 `Frontend checks`。 |
+| `main` | 稳定分支。只通过 `dev → main` Pull Request 更新；Ruleset 要求 Pull Request 和两个检查通过，禁止删除和强制推送。 |
+
+- 创建 Pull Request 时确认 **base** 是 `main`、**compare** 是 `dev`，检查文件列表和迁移内容后合并；不要给失败提交合并。
+- 生产只部署 `main` 上的提交，不部署 `dev`。这一点由 `scripts/deploy.sh` 强制校验：目标提交不在 `origin/main` 历史里时直接拒绝，应急排障才显式加 `--allow-any-commit`。
+- 三个版本声明（`backend/pyproject.toml`、`backend/app/__init__.py`、`frontend/package.json`）仅作展示，不作为发布前提；修改 `backend/pyproject.toml` 的版本后仍需在 `backend` 执行 `uv lock`，否则 CI 的 `uv sync --locked` 会失败。
 
 ### 首次部署
 
@@ -390,35 +400,40 @@ AI 清理任务只删除到期调用正文，保留审计记录和统计数据�
 
 ### 更新与备份
 
-暂停写入定时任务并停止服务，在同一个停写窗口备份 PostgreSQL、上传目录和 `.env`。生产服务器切换到目标版本标签的命令见[发布流程的生产更新](release.md#生产更新)；确认检出的版本后，再依次构建和启动服务。API 启动前会自动执行幂等迁移，已应用的迁移不会重放。
+生产更新由维护者在生产服务器执行。先在同一个停写窗口暂停写入定时任务，并备份 PostgreSQL、上传目录和 `.env`。部署使用脚本 `scripts/deploy.sh`：
 
 ```bash
-# 构建或启动失败时立即停止，不启动未验证的版本
-set -e
+# 确认在生产仓库根目录，且工作区没有本地修改
+git status --short --branch
 
-# 构建当前已检出的生产版本
-docker compose build
+# 部署当前检出的提交（API、Worker、Web 全部服务）
+scripts/deploy.sh
 
-# 启动更新后的服务；API 开始监听前会自动执行数据库迁移
-docker compose up -d
+# 部署 main 的最新提交
+git fetch origin main
+scripts/deploy.sh origin/main
+
+# 使用宿主机 Nginx 托管前端时，只部署后端
+scripts/deploy.sh --services api doc-worker
 ```
 
-如果使用宿主机 Nginx，更新命令改为：
+脚本按以下顺序执行：
 
-```bash
-# 构建或启动失败时立即停止，不启动未验证的版本
-set -e
+1. 确认 `.env` 存在、工作区干净；指定目标版本时先执行 `git checkout --detach <目标>`；
+2. 校验当前提交在 `origin/main` 历史里（`git merge-base --is-ancestor HEAD origin/main`），不在就拒绝部署；只有显式加 `--allow-any-commit` 才会带上醒目警告继续，不要把它当常规参数；
+3. 从 `.deploy-state` 读取上一次部署成功的提交；用 `TRACEHUB_IMAGE_TAG=<提交短哈希>` 构建并启动 `docker compose build`、`docker compose up -d`；
+4. 逐个校验本次实际部署的服务：`api` 探 `/health`（端口取 `TRACEHUB_API_PORT`，默认 `18080`），`web` 探首页（`TRACEHUB_WEB_PORT`，默认 `18081`），`doc-worker` 查容器运行状态和重启次数，全部就绪后再观察一个稳定窗口（`API_STABILIZE_SECONDS`，默认 10 秒）确认没有崩溃重启，然后把当前提交写入 `.deploy-state`；
+5. 构建、启动或校验失败时输出失败服务和日志，并自动检出上一次部署成功的提交重新构建启动。
 
-# 构建当前已检出的生产版本
-docker compose build api doc-worker
+只部署后端（`--services api doc-worker`）时不会校验 `web`；单独部署 `web` 时也不会因为 `api` 本来就在运行而误判成功。
 
-# 启动更新后的服务；API 开始监听前会自动执行数据库迁移
-docker compose up -d api doc-worker
-```
+API 启动前会自动执行幂等迁移，已应用的迁移不会重放。健康检查通过后恢复定时任务，检查 `/health`、登录、关键业务页面和附件访问。
 
-使用宿主机 Nginx 托管前端时，还要重新发布完整的 `frontend/dist`（包括 `file-viewer/`），不要启动 Compose 的 `web` 服务。健康检查通过后恢复定时任务。
+使用宿主机 Nginx 托管前端时，脚本只更新 `api` 和 `doc-worker`；前端静态文件按[前端托管](#前端托管)重新构建并发布完整的 `frontend/dist`（包括 `file-viewer/`），不要启动 Compose 的 `web` 服务。
 
-恢复时采用同一窗口的数据库和附件备份，保留原 `.env` 中的密钥。启动后抽查记录和附件能否访问。
+### 回滚
+
+应用代码回滚使用 `scripts/deploy.sh <上一次部署的提交>`；脚本健康检查失败时也会自动检出 `.deploy-state` 记录的上一次成功提交重新构建启动。数据库迁移要单独评估：如果新版本已经执行不可逆迁移，不能只回退应用代码，应在停写窗口恢复同一窗口的数据库、上传目录和 `.env` 备份，避免 API 代码与数据库结构不一致。恢复时保留原 `.env` 中的密钥，启动后抽查记录和附件能否访问。
 
 ### 故障处置
 
@@ -538,7 +553,7 @@ WHERE name IN ('vector', 'pg_trgm');
 
 Compose 自带前端容器，将 `/api/` 转发给 API。用宿主机 Nginx 托管时，执行 `docker compose up -d --build api doc-worker`，日常启动和应用 `.env` 变更用 `docker compose up -d api doc-worker`。
 
-在有 Node.js 和[项目指定 pnpm](#首次准备)的构建机上，先按[生产更新](release.md#生产更新)检出要部署的正式版本标签，再从仓库根目录运行以下命令：
+在有 Node.js 和[项目指定 pnpm](#首次准备)的构建机上，先按[更新与备份](#更新与备份)检出要部署的提交（与后端部署使用同一个提交），再从仓库根目录运行以下命令：
 
 ```bash
 # 进入前端目录
@@ -554,7 +569,7 @@ pnpm build
 cd ..
 ```
 
-将完整的 `frontend/dist/`（包括 `file-viewer/`）发布到 Nginx 站点的 `root` 目录。当前 Release workflow 不会生成或上传前端构建产物，因此这一步需要由维护者完成。
+将完整的 `frontend/dist/`（包括 `file-viewer/`）发布到 Nginx 站点的 `root` 目录。前端静态文件由维护者在构建机上生成并发布，CI 不产出构建产物。
 在站点的 `server` 中添加以下路由。
 
 ```nginx

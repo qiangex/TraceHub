@@ -27,6 +27,7 @@ dist/
 .vscode/
 
 # --- 工具产物 ---
+.deploy-state
 .playwright-mcp/
 
 # 浏览器实测截图
