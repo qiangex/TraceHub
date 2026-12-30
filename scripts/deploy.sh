@@ -128,6 +128,10 @@ container_restarts() {
   docker inspect -f '{{.RestartCount}}' "tracehub-$1" 2>/dev/null || printf 'unknown'
 }
 
+container_id() {
+  docker inspect -f '{{.Id}}' "tracehub-$1" 2>/dev/null || true
+}
+
 # 只校验本次实际部署的服务，避免「api 健康即整体成功」的假成功。
 check_service() {
   local service=$1
@@ -162,7 +166,13 @@ all_services_ready() {
 
 wait_services() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
-  WORKER_RESTARTS_BASE=$(container_restarts doc-worker)
+  # 构建前记下的旧容器状态：容器被重建时重启次数从 0 起算，否则沿用旧容器已有次数，
+  # 这样启动阶段就崩溃重启的容器也会被算进观察窗口。
+  if [[ "$(container_id doc-worker)" != "$WORKER_ID_BASE" ]]; then
+    WORKER_RESTARTS_BASE=0
+  else
+    WORKER_RESTARTS_BASE=$WORKER_RESTARTS_BEFORE
+  fi
   REASON=""
   while (( SECONDS < deadline )); do
     if all_services_ready; then
@@ -180,6 +190,9 @@ deploy_once() {
   build_and_start "$tag" && wait_services
 }
 
+WORKER_ID_BASE=$(container_id doc-worker)
+WORKER_RESTARTS_BEFORE=$(container_restarts doc-worker)
+
 echo "部署版本：$TARGET_SHA（${SERVICES[*]}）"
 echo "提醒：请确认已在停写窗口内备份 PostgreSQL、上传目录和 .env。"
 
@@ -187,6 +200,9 @@ if deploy_once "$TARGET_TAG"; then
   printf '%s\n' "$TARGET_SHA" > "$STATE_FILE"
   echo "✓ 部署成功：$TARGET_TAG（已校验 ${SERVICES[*]}）"
   docker compose ps
+  if ! git symbolic-ref --quiet HEAD >/dev/null; then
+    echo "提示：仓库当前处于游离状态（部署的是 $TARGET_TAG），下次更新前先切回 main：git switch main"
+  fi
   exit 0
 fi
 
