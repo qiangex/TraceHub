@@ -91,14 +91,14 @@ if [[ -n "$TARGET" ]]; then
   git checkout --detach "$TARGET"
 fi
 
-git fetch --quiet origin main
-if ! git merge-base --is-ancestor HEAD origin/main; then
-  if (( ALLOW_ANY_COMMIT )); then
-    echo "！！警告：$(git rev-parse --short=12 HEAD) 不是 origin/main 上的提交，已按 --allow-any-commit 继续部署，请确认这是有意的应急操作。" >&2
-  else
-    echo "错误：$(git rev-parse --short=12 HEAD) 不在 origin/main 上，生产只部署已合并到 main 的提交；应急排障时显式加 --allow-any-commit。" >&2
-    exit 1
-  fi
+if (( ALLOW_ANY_COMMIT )); then
+  echo "！！警告：已跳过「提交必须来自 origin/main」的校验（--allow-any-commit），当前 HEAD：$(git rev-parse --short=12 HEAD)；这不是常规操作。" >&2
+elif ! git fetch --quiet origin main; then
+  echo "错误：无法从 origin 获取 main 分支，检查远程配置和网络后再部署。" >&2
+  exit 1
+elif ! git merge-base --is-ancestor HEAD origin/main; then
+  echo "错误：$(git rev-parse --short=12 HEAD) 不在 origin/main 上，生产只部署已合并到 main 的提交；应急排障时显式加 --allow-any-commit。" >&2
+  exit 1
 fi
 
 TARGET_SHA=$(git rev-parse HEAD)
