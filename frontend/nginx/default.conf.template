@@ -23,6 +23,18 @@ server {
         try_files $uri =404;
     }
 
+    # nginx 自带的 mime.types 不映射 mjs，而 PDF.js worker 和 file-viewer 的
+    # 模块都是以 ES Module 加载的，MIME 不对浏览器会直接拒绝执行。
+    # 这里按扩展名匹配，/assets/ 和 /file-viewer/ 下的 .mjs 都能正确返回。
+    location ~ \.mjs$ {
+        types {
+            application/javascript mjs;
+        }
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
     # index.html 不缓存，保证发布后能拿到新版本。
     location = /index.html {
         add_header Cache-Control "no-store";
